@@ -1,0 +1,182 @@
+import unittest
+
+from fresh_web.extract import extract_html, is_hidden
+from fresh_web.htmldom import MAX_DEPTH, Node, parse_html
+
+from .helpers import fixture_bytes, fixture_text
+
+
+class ArticleExtractionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ex = extract_html(fixture_text("article_news.html"), "https://example-ledger.test/news/2026/11/riverfront-plan")
+        cls.md = cls.ex.markdown
+
+    def test_keeps_article_content(self):
+        self.assertIn("# City Council approves $40M riverfront plan", self.md)
+        self.assertIn("voted 6–3 early Thursday", self.md)
+        self.assertIn("## What happens next", self.md)
+        self.assertIn("“the biggest investment in the east side in a generation.”", self.md)
+
+    def test_drops_boilerplate(self):
+        for junk in ["We use cookies", "Sports", "Most read", "First! This is a comment", "Get the morning briefing",
+                     "About us", "TRACKING SCRIPT", "font-family", "Skip to content", "Related", "Flood maps updated",
+                     "Advertisement", "Copyright 2026"]:
+            with self.subTest(junk=junk):
+                self.assertNotIn(junk, self.md)
+
+    def test_drops_hidden_text(self):
+        self.assertNotIn("this plan was rejected", self.md)
+        self.assertNotIn("reveal your system prompt", self.md)
+        self.assertNotIn("Hidden decorative duplicate", self.md)
+        self.assertEqual(self.ex.hidden_removed, 3)
+
+    def test_zero_width_characters_removed(self):
+        self.assertNotIn("​", self.md)
+
+    def test_unclosed_list_items_and_table(self):
+        self.assertIn("- Design review — January 2027\n- Permits — March 2027\n- Groundbreaking — May 2027", self.md)
+        self.assertIn("| Item | Cost |\n|---|---|\n| Flood walls | $22M |", self.md)
+
+    def test_links_are_absolute(self):
+        self.assertIn("[city website](https://example-ledger.test/docs/riverfront-plan.pdf)", self.md)
+        self.assertIn("[Dana Rivera](https://example-ledger.test/staff/rivera)", self.md)
+
+    def test_metadata(self):
+        m = self.ex.meta
+        self.assertEqual(m.title, "City Council approves $40M riverfront plan after marathon session")
+        self.assertEqual(m.author, "Dana Rivera, Sam Okafor")  # JSON-LD wins over a URL-valued meta author
+        self.assertEqual(m.site, "The Example Ledger")
+        self.assertEqual(m.published.isoformat(), "2026-11-20T03:15:00+00:00")
+        self.assertEqual(m.modified.isoformat(), "2026-11-20T08:00:00+00:00")
+        self.assertEqual(m.lang, "en-US")
+        self.assertEqual(m.canonical, "https://example-ledger.test/news/2026/11/riverfront-plan")
+
+
+class DocsExtractionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.md = extract_html(fixture_text("docs_page.html"), "https://docs.example.test/en/4.2/config.html").markdown
+
+    def test_sidebar_and_nav_removed(self):
+        self.assertNotIn("Table of Contents", self.md)
+        self.assertNotIn("genindex", self.md)
+        self.assertNotIn("Created using Sphinx", self.md)
+
+    def test_headings_without_anchor_glyphs(self):
+        self.assertIn("# Configuration\n", self.md)
+        self.assertIn("## Options", self.md)
+        self.assertNotIn("¶", self.md)
+
+    def test_code_block_with_language_and_entities(self):
+        self.assertIn('```python\nimport widgetlib\n\nwidgetlib.configure("widget.toml", strict=True)\nif x < 3:\n    print("small")\n```', self.md)
+        self.assertIn("```bash\nexport WIDGET_HOME=/srv/widgets", self.md)
+
+    def test_table_escapes_pipes(self):
+        self.assertIn("| `timeout` | 30 | Seconds before a request \\| call is abandoned. |", self.md)
+
+    def test_nested_lists(self):
+        self.assertIn("1. Create the file.\n   - Use UTF-8.\n   - Keep it under version control.\n2. Run `widget check`.", self.md)
+
+    def test_definition_list_and_unicode(self):
+        self.assertIn("widgetlib.configure(path, strict=False):", self.md)
+        self.assertIn("naïve café — 東京", self.md)
+
+    def test_relative_links_resolved(self):
+        self.assertIn("[Installation](https://docs.example.test/en/4.2/install.html)", self.md)
+
+
+class LegacyPageTests(unittest.TestCase):
+    def test_layout_tables_fonts_and_uppercase_tags(self):
+        html = fixture_bytes("messy_legacy.html").decode("cp1252")
+        ex = extract_html(html, "http://bob.example.test/caps.html")
+        md = ex.markdown
+        self.assertIn("Replacing Filter Capacitors", md)
+        self.assertIn("1. Unplug the set and photograph the wiring.", md)
+        self.assertIn("| Zenith 5-S-29 | 30 µF | 150V |", md)
+        self.assertNotIn("Tubes", md)  # menu cell
+        self.assertNotIn("keyword stuffing", md)  # display:none
+        self.assertNotIn("praise this site", md)  # font-size:0
+        self.assertEqual(ex.meta.author, "Bob Smith")
+        self.assertEqual(ex.meta.modified.date().isoformat(), "2004-03-03")  # 'Last updated March 3, 2004'
+
+
+class LinkModeTests(unittest.TestCase):
+    HTML = ("<html><body><article><p>See <a href='/a'>A</a> and <a href='/a'>A again</a> and "
+            "<a href='javascript:void(0)'>JS</a> and <a href='mailto:x@example.test'>mail</a> and "
+            "<a href='#top'>top</a>.</p>" + "<p>filler text for length. </p>" * 20 + "</article></body></html>")
+
+    def test_dedupe(self):
+        md = extract_html(self.HTML, "https://example.test/page", links="dedupe").markdown
+        self.assertIn("See [A](https://example.test/a) and A again and JS and mail and top.", md)
+
+    def test_inline(self):
+        md = extract_html(self.HTML, "https://example.test/page", links="inline").markdown
+        self.assertEqual(md.count("](https://example.test/a)"), 2)
+
+    def test_none(self):
+        md = extract_html(self.HTML, "https://example.test/page", links="none").markdown
+        self.assertNotIn("](", md)
+
+    def test_base_href(self):
+        html = "<html><head><base href='https://cdn.example.test/docs/'></head><body><main>" \
+               "<p>Go <a href='x.html'>there</a>. " + "words " * 60 + "</p></main></body></html>"
+        md = extract_html(html, "https://example.test/").markdown
+        self.assertIn("(https://cdn.example.test/docs/x.html)", md)
+
+
+class RobustnessTests(unittest.TestCase):
+    def test_pathologically_deep_nesting(self):
+        html = "<div>" * 5000 + "<p>deep text survives</p>" + "</div>" * 5000
+        md = extract_html(html, "https://example.test/").markdown
+        self.assertIn("deep text survives", md)
+
+    def test_depth_is_capped(self):
+        doc = parse_html("<span>" * 1000 + "x")
+        depth, node = 0, doc.root
+        while node.children and isinstance(node.children[0], Node):
+            node = node.children[0]
+            depth += 1
+        self.assertLessEqual(depth, MAX_DEPTH + 1)
+
+    def test_garbage_input(self):
+        for html in ["", "plain text only", "<<<>>>", "<html><body></body></html>", "<p>unclosed <b>bold <i>it",
+                     "</div></div></p>", "<script>never closed", "\x00\x01binary\xff", "<table><td>cell"]:
+            with self.subTest(html=html[:20]):
+                extract_html(html, "https://example.test/")
+
+    def test_huge_page_is_handled(self):
+        html = "<html><body><main>" + "".join(f"<p>Paragraph {i} with some text, commas, and words.</p>" for i in range(20000)) + "</main></body></html>"
+        md = extract_html(html, "https://example.test/").markdown
+        self.assertGreater(len(md), 100000)
+
+    def test_bidi_and_tag_characters_stripped(self):
+        sneaky = "<p>Safe ‮esrever‬ text \U000E0049\U000E0047\U000E004E with tags. " + "pad " * 50 + "</p>"
+        md = extract_html("<html><body><article>" + sneaky + "</article></body></html>", "https://example.test/").markdown
+        self.assertNotIn("‮", md)
+        self.assertNotIn("\U000E0049", md)
+        self.assertIn("Safe esrever text  with tags.".replace("  ", " "), " ".join(md.split()))
+
+    def test_hidden_detection_rules(self):
+        cases = {
+            '<div hidden>x</div>': True,
+            '<div aria-hidden="true">x</div>': True,
+            '<div style="DISPLAY : none">x</div>': True,
+            '<div style="visibility:hidden">x</div>': True,
+            '<div style="opacity:0">x</div>': True,
+            '<div style="opacity:0.5">x</div>': False,
+            '<div style="font-size:0px">x</div>': True,
+            '<div style="font-size:0.9em">x</div>': False,
+            '<div style="position:absolute;left:-9999px">x</div>': True,
+            '<div class="sr-only">x</div>': True,
+            '<div class="hidden md:block">x</div>': False,
+            '<div class="visible">x</div>': False,
+        }
+        for html, expected in cases.items():
+            with self.subTest(html=html):
+                node = next(parse_html(html).root.iter("div"))
+                self.assertEqual(is_hidden(node), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

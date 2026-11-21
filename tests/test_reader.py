@@ -1,0 +1,149 @@
+import json
+import unittest
+import zlib
+
+from fresh_web.cache import DiskCache
+from fresh_web.fetcher import FetchError
+from fresh_web.pdf import extract_pdf_text
+from fresh_web.reader import Reader, decode_body
+
+from .helpers import FakeFetcher, fixture_bytes, test_config, temp_dir
+
+
+def make_pdf(lines, compress=True):
+    content = b"BT /F1 12 Tf 72 720 Td " + b" ".join(
+        b"(" + line.replace(b"(", b"\\(").replace(b")", b"\\)") + b") Tj 0 -14 Td" for line in lines
+    ) + b" ET"
+    stream = zlib.compress(content) if compress else content
+    filt = b"/Filter /FlateDecode " if compress else b""
+    return (
+        b"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        b"3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj\n"
+        b"4 0 obj << " + filt + b"/Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream +
+        b"\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF"
+    )
+
+
+class DecodeTests(unittest.TestCase):
+    def test_priority_order(self):
+        self.assertEqual(decode_body("café".encode("utf-8"), None), "café")
+        self.assertEqual(decode_body("café".encode("cp1252"), None), "café")  # utf-8 fails -> cp1252
+        self.assertEqual(decode_body("café".encode("cp1252"), "iso-8859-1"), "café")
+        self.assertEqual(decode_body(b'<meta charset="koi8-r">' + "мир".encode("koi8-r"), None)[-3:], "мир")
+        self.assertEqual(decode_body(b"\xef\xbb\xbfhi", "latin-1"), "hi")
+        self.assertEqual(decode_body(b"\xff\xfeh\x00i\x00", None), "hi")
+        self.assertEqual(decode_body("ok".encode(), "no-such-charset"), "ok")
+        self.assertEqual(decode_body('<?xml version="1.0" encoding="windows-1251"?>'.encode() + "Да".encode("cp1251"), None)[-2:], "Да")
+
+    def test_wrong_header_charset_falls_back(self):
+        # Header claims UTF-8 but bytes are cp1252: strict decode fails, meta/utf-8 fail, replacement used.
+        out = decode_body("naïve".encode("cp1252"), "utf-8")
+        self.assertTrue(out.startswith("na"))
+
+
+class ReaderTests(unittest.TestCase):
+    def reader(self, routes, **cfg):
+        return Reader(test_config(**cfg), FakeFetcher(routes), DiskCache(None, enabled=False))
+
+    def test_html_page(self):
+        r = self.reader({"https://n.test/a": (200, {"Content-Type": "text/html; charset=utf-8"}, fixture_bytes("article_news.html"))})
+        page = r.read("https://n.test/a")
+        self.assertEqual(page.kind, "html")
+        self.assertIn("riverfront", page.text)
+        self.assertEqual(page.author, "Dana Rivera, Sam Okafor")
+        self.assertTrue(page.published.startswith("2026-11-20T03:15"))
+
+    def test_legacy_charset_from_meta(self):
+        r = self.reader({"http://bob.test/": (200, {"Content-Type": "text/html"}, fixture_bytes("messy_legacy.html"))})
+        page = r.read("http://bob.test/")
+        self.assertIn("30 µF", page.text)
+
+    def test_json_feed_text_binary(self):
+        r = self.reader({
+            "https://j.test/": (200, {"Content-Type": "application/json"}, b'{"b": [1, 2], "a": "\\u00e9"}'),
+            "https://f.test/": (200, {"Content-Type": "application/atom+xml"}, fixture_bytes("feed_atom.xml")),
+            "https://t.test/": (200, {"Content-Type": "text/plain"}, b"line one\nline two"),
+            "https://b.test/": (200, {"Content-Type": "image/png"}, b"\x89PNG\r\n\x1a\n" + b"\x00" * 100),
+            "https://x.test/": (200, {}, b"<?xml version='1.0'?><rss version='2.0'><channel><item><title>T</title><link>https://l.test/</link></item></channel></rss>"),
+        })
+        page = r.read("https://j.test/")
+        self.assertEqual(page.kind, "json")
+        self.assertEqual(json.loads(page.text), {"b": [1, 2], "a": "é"})
+        page = r.read("https://f.test/")
+        self.assertEqual(page.kind, "feed")
+        self.assertIn("1. Shipping v2 of our parser · 2026-11-18T12:00Z", page.text)
+        self.assertEqual(page.title, "Example Engineering Blog")
+        self.assertEqual(r.read("https://t.test/").text, "line one\nline two")
+        page = r.read("https://b.test/")
+        self.assertEqual(page.kind, "binary")
+        self.assertIn("not readable as text", page.notes[-1])
+        self.assertEqual(r.read("https://x.test/").kind, "feed")
+
+    def test_http_errors_and_challenges(self):
+        r = self.reader({
+            "https://e.test/403": (403, {"Content-Type": "text/html"}, b"<title>Just a moment...</title>"),
+            "https://e.test/429": (429, {}, b""),
+            "https://e.test/404": (404, {"Content-Type": "text/html"}, b"<p>nope</p>"),
+        })
+        with self.assertRaises(FetchError) as ctx:
+            r.read("https://e.test/403")
+        self.assertIn("bot challenge", str(ctx.exception))
+        with self.assertRaises(FetchError) as ctx:
+            r.read("https://e.test/429")
+        self.assertIn("rate limited", str(ctx.exception))
+        with self.assertRaises(FetchError) as ctx:
+            r.read("https://e.test/404")
+        self.assertEqual(ctx.exception.status, 404)
+
+    def test_js_only_page_note(self):
+        html = b"<html><head><script src=a.js></script><script src=b.js></script><script>x</script></head><body><div id=\"root\"></div></body></html>"
+        r = self.reader({"https://spa.test/": (200, {"Content-Type": "text/html"}, html)})
+        page = r.read("https://spa.test/")
+        self.assertTrue(any("JavaScript" in n for n in page.notes))
+
+    def test_google_news_links_explained(self):
+        r = self.reader({})
+        with self.assertRaises(FetchError) as ctx:
+            r.read("https://news.google.com/rss/articles/CBMiXYZ?oc=5")
+        self.assertEqual(ctx.exception.kind, "unsupported")
+
+    def test_pdf(self):
+        pdf = make_pdf([b"Quarterly report (draft)", b"Revenue grew 12 percent year over year.", b"Costs were flat."])
+        r = self.reader({"https://p.test/r.pdf": (200, {"Content-Type": "application/pdf"}, pdf)})
+        page = r.read("https://p.test/r.pdf")
+        self.assertEqual(page.kind, "pdf")
+        self.assertIn("Quarterly report (draft)", page.text)
+        self.assertIn("Revenue grew 12 percent", page.text)
+
+    def test_cache_roundtrip(self):
+        with temp_dir() as d:
+            from pathlib import Path
+
+            fetcher = FakeFetcher({"https://c.test/": (200, {"Content-Type": "text/plain"}, b"cached body text")})
+            reader = Reader(test_config(cache_enabled=True), fetcher, DiskCache(Path(d)))
+            first = reader.read("https://c.test/")
+            second = reader.read("https://c.test/")
+            self.assertEqual(first.text, second.text)
+            self.assertEqual(len(fetcher.calls), 1)
+            self.assertIn("served from cache", second.notes)
+
+
+class PdfTests(unittest.TestCase):
+    def test_uncompressed_and_tj_arrays(self):
+        content = b"BT [(Hel) 20 (lo) -300 (World)] TJ ET"
+        pdf = b"%PDF-1.4\n4 0 obj << /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream endobj"
+        pdf = pdf + b"\n" + make_pdf([b"Second stream has more readable words in it."], compress=False)[8:]
+        text = extract_pdf_text(pdf)
+        self.assertIn("Hello World", text)
+
+    def test_unreadable_returns_none(self):
+        self.assertIsNone(extract_pdf_text(b"not a pdf"))
+        self.assertIsNone(extract_pdf_text(b"%PDF-1.7\n" + bytes(range(256)) * 10))
+        garbage = make_pdf([bytes([0x01, 0x02, 0x03, 0x04]) * 20])
+        self.assertIsNone(extract_pdf_text(garbage))
+        self.assertIsNone(extract_pdf_text(make_pdf([b"encrypted"]) + b"/Encrypt 5 0 R"))
+
+
+if __name__ == "__main__":
+    unittest.main()

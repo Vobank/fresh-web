@@ -141,6 +141,6 @@ def truncate(text: str, limit: int) -> str:
         return text
     cut = text[: max(0, limit - 1)]
     space = cut.rfind(" ")
-    if space > limit * 0.6:
+    if space > limit * 0.5:
         cut = cut[:space]
     return cut.rstrip(" ,;:.-") + "…"

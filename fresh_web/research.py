@@ -56,6 +56,9 @@ def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[s
         if para.startswith(("```", "~~~")) and len(para) > hard_max:
             para = para[:hard_max] + "\n…"
         if len(para) > hard_max:
+            if buf:
+                passages.append(buf)
+                buf = ""
             sentences = re.split(r"(?<=[.!?])\s+", para)
             chunk = ""
             for s in sentences:
@@ -75,7 +78,10 @@ def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[s
         # Keep a heading attached to the paragraph that follows it.
         buf = f"{buf}\n\n{para}" if buf else para
     if buf:
-        passages.append(buf)
+        if len(buf) <= 30 and passages and len(passages[-1]) < hard_max:
+            passages[-1] += "\n\n" + buf  # don't lose a short closing paragraph
+        else:
+            passages.append(buf)
     return [p for p in passages if len(p) > 30 or p.startswith("#")]
 
 
@@ -278,5 +284,5 @@ def run_research(
     for s in sources:
         s.passages = [(0, 0.0, t) for t in select(s, budget)]
     read_urls = {canonical(s.result.url) for s in sources} | {canonical(c.url) for c, _ in failures}
-    unread = [r for r in results if canonical(r.url) not in read_urls][:4]
+    unread = [r for r in results if canonical(r.url) not in read_urls and _readable(r)][:4]
     return ResearchResult(question, freshness, outcomes, sources, failures, unread, time.monotonic() - started)

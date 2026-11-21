@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Engineering Blog</title>
+  <link href="https://blog.example.test/"/>
+  <updated>2026-11-18T12:00:00Z</updated>
+  <entry>
+    <title type="html">Shipping &lt;em&gt;v2&lt;/em&gt; of our parser</title>
+    <link rel="alternate" href="https://blog.example.test/posts/parser-v2"/>
+    <link rel="edit" href="https://blog.example.test/api/posts/42"/>
+    <id>tag:blog.example.test,2026:42</id>
+    <published>2026-11-18T12:00:00Z</published>
+    <updated>2026-11-18T15:30:00Z</updated>
+    <summary type="html">&lt;p&gt;We rewrote the parser for &lt;b&gt;3x&lt;/b&gt; speed.&lt;/p&gt;</summary>
+  </entry>
+  <entry>
+    <title>Postmortem: the October outage</title>
+    <link href="https://blog.example.test/posts/outage"/>
+    <id>tag:blog.example.test,2026:41</id>
+    <updated>2026-10-30T09:00:00+02:00</updated>
+    <content type="html">&lt;p&gt;A config push took down the edge for 14 minutes.&lt;/p&gt;</content>
+  </entry>
+</feed>

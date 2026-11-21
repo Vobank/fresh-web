@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Configuration — Widgetlib 4.2 documentation</title>
+<meta name="generator" content="Sphinx">
+</head>
+<body>
+<div class="related" role="navigation" aria-label="Related">
+  <ul><li><a href="genindex.html">index</a></li><li><a href="modules.html">modules</a></li><li><a href="next.html">next</a></li></ul>
+</div>
+<div class="sphinxsidebar" role="complementary">
+  <h3>Table of Contents</h3>
+  <ul><li><a href="#">Configuration</a><ul><li><a href="#options">Options</a></li><li><a href="#env">Environment</a></li></ul></li></ul>
+  <div id="searchbox" role="search"><form action="search.html"><input type="text" name="q"></form></div>
+</div>
+<div class="document">
+<div class="body" role="main">
+<section id="configuration">
+<h1>Configuration<a class="headerlink" href="#configuration" title="Link to this heading">¶</a></h1>
+<p>Widgetlib reads settings from <code class="docutils literal">widget.toml</code> and the environment. See <a class="reference internal" href="install.html">Installation</a> first.</p>
+<div class="admonition note"><p class="admonition-title">Note</p><p>Settings are read once at startup.</p></div>
+<section id="options">
+<h2>Options<a class="headerlink" href="#options" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="widgetlib.configure"><span class="sig-name">widgetlib.configure</span>(<em>path</em>, <em>strict=False</em>)</dt>
+<dd><p>Load configuration from <em>path</em>. Raises <code>ConfigError</code> when <em>strict</em> is true and a key is unknown.</p></dd>
+</dl>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span> <span class="nn">widgetlib</span>
+
+<span class="n">widgetlib</span><span class="o">.</span><span class="n">configure</span><span class="p">(</span><span class="s2">"widget.toml"</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">x</span> <span class="o">&lt;</span> <span class="mi">3</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"small"</span><span class="p">)</span>
+</pre></div></div>
+<table class="docutils align-default">
+<thead><tr class="row-odd"><th class="head"><p>Key</p></th><th class="head"><p>Default</p></th><th class="head"><p>Meaning</p></th></tr></thead>
+<tbody>
+<tr class="row-even"><td><p><code>timeout</code></p></td><td><p>30</p></td><td><p>Seconds before a request | call is abandoned.</p></td></tr>
+<tr class="row-odd"><td><p><code>retries</code></p></td><td><p>3</p></td><td><p>How many times to retry.</p></td></tr>
+</tbody>
+</table>
+<ol>
+<li><p>Create the file.</p>
+<ul><li><p>Use UTF-8.</p></li><li><p>Keep it under version control.</p></li></ul>
+</li>
+<li><p>Run <kbd>widget check</kbd>.</p></li>
+</ol>
+</section>
+<section id="env">
+<h2>Environment<a class="headerlink" href="#env" title="Link to this heading">¶</a></h2>
+<p>Set <code>WIDGET_HOME</code> to override the data directory. Unicode works: naïve café — 東京.</p>
+<pre class="language-bash"><code>export WIDGET_HOME=/srv/widgets
+widget serve --port 8080</code></pre>
+</section>
+</section>
+</div>
+</div>
+<div class="footer" role="contentinfo">© Copyright 2026, Widget Authors. Created using Sphinx.</div>
+</body>
+</html>

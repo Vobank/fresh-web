@@ -326,8 +326,11 @@ def _web_read(rt: Runtime, args: Dict[str, Any]) -> str:
     url = _str(args, "url", required=True).strip()
     if "://" not in url and "." in url.split("/")[0] and " " not in url:
         url = "https://" + url
-    page = rt.reader.read(url, links=_enum(args, "links", ("dedupe", "inline", "none"), "dedupe"))
-    return format_page(page, _int(args, "start", 0, 0, 10**9), _int(args, "max_chars", 12000, 500, 100000), rt.config.flag_injection)
+    links = _enum(args, "links", ("dedupe", "inline", "none"), "dedupe")
+    start = _int(args, "start", 0, 0, 10**9)
+    max_chars = _int(args, "max_chars", 12000, 500, 100000)
+    page = rt.reader.read(url, links=links)
+    return format_page(page, start, max_chars, rt.config.flag_injection)
 
 
 def _web_research(rt: Runtime, args: Dict[str, Any]) -> str:

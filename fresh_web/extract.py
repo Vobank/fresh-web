@@ -54,7 +54,18 @@ _BOILERPLATE = {
     "subscribe", "sign up", "log in", "sign in", "menu", "close", "print", "email", "copy link",
     "loading...", "loading…", "toggle navigation", "back to top", "cookie settings", "accept cookies",
     "open in app", "listen", "save", "follow", "share this article", "read more", "[edit]",
+    "leave a comment", "show caption", "hide caption", "you may also like", "related articles",
+    "recommended", "recommended for you", "more stories", "most popular", "trending", "comments",
+    "facebook twitter email", "share on facebook", "share on x", "share on twitter", "free article",
 }
+_BOILERPLATE_RE = re.compile(
+    r"^(#+\s*)?(©|\(c\)|photo:|image:|credit:|photograph:|getty images|ap photo)\b.{0,80}$"
+    r"|^getting your .{0,30}player ready"
+    r"|^(#+\s*)?(you may also like|related( stories| articles)?|recommended( for you)?|read next|more from)\s*:?$"
+    r"|^(facebook|twitter|x|email|linkedin|reddit|whatsapp|pinterest|print|copy link)"
+    r"(\s+(facebook|twitter|x|email|linkedin|reddit|whatsapp|pinterest|print|copy link))+$",
+    re.IGNORECASE,
+)
 INLINE_CODE_TAGS = {"code", "kbd", "samp", "tt"}
 SKIP_RENDER = {"img", "br", "hr", "wbr", "area", "col", "colgroup", "param", "script", "style"}
 
@@ -520,7 +531,8 @@ def _tidy(markdown: str) -> str:
         if in_code:
             out.append(line)
             continue
-        if line.strip().lower() in _BOILERPLATE:
+        bare = line.strip().lower()
+        if bare in _BOILERPLATE or (len(bare) < 120 and _BOILERPLATE_RE.match(bare)):
             continue
         if line and line == prev_para and not line.startswith(("|", "-", ">")):
             continue  # repeated paragraph (common with responsive duplicates)
@@ -532,10 +544,34 @@ def _tidy(markdown: str) -> str:
     return text.strip()
 
 
+_VISIBLE_DATE = re.compile(
+    r"\b(?:last\s+)?(?:updated|modified|published|posted|revised)(?:\s+on)?\s*:?\s*"
+    r"([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{4}|\d{4}-\d{2}-\d{2})",
+    re.IGNORECASE,
+)
+
+
+def _visible_date(doc: Document):
+    """Fallback for pages without metadata: 'Last updated March 3, 2004' in the visible text."""
+    from .dates import parse_date
+
+    body = doc.find("body") or doc.root
+    text = " ".join(body.text().split())
+    for chunk in (text[:3000], text[-3000:]):
+        m = _VISIBLE_DATE.search(chunk)
+        if m:
+            dt = parse_date(m.group(1))
+            if dt:
+                return dt
+    return None
+
+
 def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optional[Dict[str, str]] = None) -> Extraction:
     """Extract the main content of *html* as Markdown plus metadata."""
     doc = parse_html(html)
     meta = extract_meta(doc, headers)
+    if meta.published is None and meta.modified is None:
+        meta.modified = _visible_date(doc)
     base = base_url
     if doc.base_href:
         base = absolutize(base_url, doc.base_href) or base_url

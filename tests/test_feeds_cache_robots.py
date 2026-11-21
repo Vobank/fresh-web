@@ -1,0 +1,170 @@
+import json
+import os
+import time
+import unittest
+from pathlib import Path
+
+from fresh_web.cache import DiskCache
+from fresh_web.feeds import is_feed, parse_feed, strip_tags
+from fresh_web.ratelimit import HostRateLimiter
+from fresh_web.robots import RobotsPolicy, build_parser
+
+from .helpers import FakeFetcher, fixture_text, temp_dir
+
+
+class FeedTests(unittest.TestCase):
+    def test_rss_with_namespaced_fields(self):
+        items = parse_feed(fixture_text("bing_news.rss"))
+        self.assertEqual(len(items), 3)
+        self.assertEqual(items[0].title, "Grid-scale solar storage record set in Nevada")
+        self.assertIn("apiclick.aspx", items[0].link)
+        self.assertEqual(items[0].date.isoformat(), "2026-11-20T14:36:47+00:00")
+        self.assertTrue(items[0].summary.endswith("said …"))
+
+    def test_google_source_element(self):
+        items = parse_feed(fixture_text("google_news.rss"))
+        self.assertEqual(items[0].source, "Example News")
+        self.assertEqual(items[0].source_url, "https://www.example-news.test")
+        self.assertEqual(items[0].summary, "Grid-scale solar storage record set in Nevada Example News")
+
+    def test_atom(self):
+        items = parse_feed(fixture_text("feed_atom.xml"))
+        self.assertEqual([i.link for i in items], ["https://blog.example.test/posts/parser-v2", "https://blog.example.test/posts/outage"])
+        self.assertEqual(items[0].title, "Shipping v2 of our parser")
+        self.assertEqual(items[0].summary, "We rewrote the parser for 3x speed.")
+        self.assertEqual(items[1].date.isoformat(), "2026-10-30T07:00:00+00:00")
+
+    def test_malformed_feed_uses_lenient_parser(self):
+        items = parse_feed(fixture_text("feed_malformed.rss"))
+        self.assertEqual(len(items), 3)
+        self.assertEqual(items[0].title, "Tom & Jerry return")
+        self.assertEqual(items[0].summary, "Classic cartoon back on air.")
+        self.assertEqual(items[1].link, "https://example.test/second")
+        self.assertEqual(items[1].date.date().isoformat(), "2026-11-16")
+
+    def test_entity_bomb_is_not_expanded(self):
+        start = time.monotonic()
+        items = parse_feed(fixture_text("feed_entity_bomb.xml"))
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertTrue(all(len(i.title) < 100 for i in items))
+
+    def test_garbage(self):
+        for text in ["", "not xml", "<rss><channel>", "<<<"]:
+            self.assertIsInstance(parse_feed(text), list)
+
+    def test_helpers(self):
+        self.assertTrue(is_feed(fixture_text("feed_atom.xml")))
+        self.assertFalse(is_feed("<html><body>hi</body></html>"))
+        self.assertEqual(strip_tags("<p>a &amp; <b>b</b></p>"), "a & b")
+
+
+class CacheTests(unittest.TestCase):
+    def test_roundtrip_ttl_and_disable(self):
+        with temp_dir() as d:
+            cache = DiskCache(Path(d), enabled=True)
+            cache.set("ns", "key", {"a": [1, 2], "u": "ünï"})
+            self.assertEqual(cache.get("ns", "key", ttl=60), {"a": [1, 2], "u": "ünï"})
+            self.assertIsNone(cache.get("ns", "other", ttl=60))
+            self.assertIsNone(cache.get("ns", "key", ttl=0))
+            path = cache._path("ns", "key")
+            old = time.time() - 120
+            os.utime(path, (old, old))
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["t"] = old
+            path.write_text(json.dumps(record), encoding="utf-8")
+            self.assertIsNone(cache.get("ns", "key", ttl=60))
+            off = DiskCache(Path(d), enabled=False)
+            off.set("ns", "k2", 1)
+            self.assertIsNone(off.get("ns", "k2", ttl=60))
+
+    def test_corrupt_file_is_a_miss(self):
+        with temp_dir() as d:
+            cache = DiskCache(Path(d))
+            cache.set("ns", "key", 1)
+            cache._path("ns", "key").write_text("{not json", encoding="utf-8")
+            self.assertIsNone(cache.get("ns", "key", ttl=60))
+
+    def test_prune_respects_size_cap(self):
+        with temp_dir() as d:
+            cache = DiskCache(Path(d), max_mb=1)
+            blob = "x" * 200_000
+            for i in range(10):
+                cache.set("ns", f"k{i}", blob)
+                path = cache._path("ns", f"k{i}")
+                t = time.time() - 100 + i
+                os.utime(path, (t, t))
+            cache.prune()
+            total = sum(p.stat().st_size for p in Path(d).rglob("*.json"))
+            self.assertLessEqual(total, 1024 * 1024)
+            self.assertIsNotNone(cache.get("ns", "k9", ttl=1e9))  # newest survive
+            self.assertIsNone(cache.get("ns", "k0", ttl=1e9))
+
+    def test_unwritable_dir_does_not_raise(self):
+        with temp_dir() as d:
+            blocker = Path(d) / "file"
+            blocker.write_text("x")
+            cache = DiskCache(blocker / "sub")
+            cache.set("ns", "k", 1)
+            self.assertIsNone(cache.get("ns", "k", 60))
+
+    def test_clear(self):
+        with temp_dir() as d:
+            cache = DiskCache(Path(d))
+            cache.set("a", "1", 1)
+            cache.set("b", "2", 2)
+            self.assertEqual(cache.clear(), 2)
+
+
+class RateLimiterTests(unittest.TestCase):
+    def test_spacing_per_host(self):
+        clock = [100.0]
+        slept = []
+
+        def sleep(s):
+            slept.append(s)
+            clock[0] += s
+
+        rl = HostRateLimiter(1.0, clock=lambda: clock[0], sleep=sleep)
+        self.assertTrue(rl.acquire("a.test", 10))
+        self.assertTrue(rl.acquire("a.test", 10))
+        self.assertTrue(rl.acquire("b.test", 10))
+        self.assertEqual(slept, [1.0])
+        self.assertFalse(rl.acquire("a.test", 0.5))  # would need to wait 1s
+
+    def test_disabled(self):
+        rl = HostRateLimiter(0)
+        self.assertTrue(all(rl.acquire("x", 0) for _ in range(5)))
+
+
+class RobotsTests(unittest.TestCase):
+    ROBOTS = "User-agent: *\nDisallow: /private/\n\nUser-agent: fresh-web\nDisallow: /no-bots/\nAllow: /\n"
+
+    def test_parser(self):
+        p = build_parser(self.ROBOTS)
+        self.assertTrue(p.can_fetch("fresh-web", "https://s.test/public"))
+        self.assertFalse(p.can_fetch("fresh-web", "https://s.test/no-bots/x"))
+        self.assertTrue(build_parser(None).can_fetch("fresh-web", "https://s.test/anything"))
+
+    def test_policy_with_fake_fetcher(self):
+        fetcher = FakeFetcher({
+            "https://s.test/robots.txt": (200, {"Content-Type": "text/plain"}, self.ROBOTS.encode()),
+            "https://missing.test/robots.txt": (404, {"Content-Type": "text/html"}, b"nope"),
+            "https://html.test/robots.txt": (200, {"Content-Type": "text/html"}, b"<html>Disallow: /</html>"),
+        })
+        policy = RobotsPolicy(DiskCache(None, enabled=False))
+        policy.fetcher = fetcher
+        self.assertIsNone(policy.check("https://s.test/ok", 5))
+        self.assertIn("disallows", policy.check("https://s.test/no-bots/page", 5))
+        self.assertIsNone(policy.check("https://missing.test/x", 5))
+        self.assertIsNone(policy.check("https://html.test/x", 5))
+        self.assertIsNone(policy.check("https://down.test/x", 5))  # network error -> allow
+        robots_calls = [u for u, _ in fetcher.calls if u == "https://s.test/robots.txt"]
+        self.assertEqual(len(robots_calls), 1)  # memoised
+
+    def test_disabled_policy(self):
+        policy = RobotsPolicy(DiskCache(None, enabled=False), enabled=False)
+        self.assertIsNone(policy.check("https://s.test/no-bots/x", 5))
+
+
+if __name__ == "__main__":
+    unittest.main()

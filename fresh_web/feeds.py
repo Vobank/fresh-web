@@ -14,6 +14,10 @@ from .sanitize import clean, collapse_ws
 
 _DOCTYPE_ENTITY = re.compile(r"<!ENTITY", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]{0,2000}>")
+_BLOCK_TAG_RE = re.compile(
+    r"</?(?:p|div|br|li|ul|ol|tr|td|th|table|h[1-6]|blockquote|pre|section|article|hr|font)\b[^>]{0,2000}>",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -28,7 +32,8 @@ class FeedItem:
 
 def strip_tags(fragment: str) -> str:
     """Turn an HTML fragment (e.g. an RSS description) into plain text."""
-    text = _TAG_RE.sub(" ", fragment or "")
+    text = _BLOCK_TAG_RE.sub(" ", fragment or "")
+    text = _TAG_RE.sub("", text)
     return collapse_ws(clean(html.unescape(text)))
 
 
