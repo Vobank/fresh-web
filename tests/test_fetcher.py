@@ -62,6 +62,7 @@ class FetcherTests(unittest.TestCase):
         s.add_handler("/slow", slow)
 
         def post_redirect(h):
+            h.rfile.read(int(h.headers.get("Content-Length") or 0))  # unread bodies make Windows send RST
             h.send_response(303)
             h.send_header("Location", "/method")
             h.send_header("Content-Length", "0")
@@ -157,7 +158,139 @@ class FetcherTests(unittest.TestCase):
         self.assertEqual(fetcher.get(self.url("/hello")).status, 200)  # not checked unless asked
 
 
+def _trickle_body(h):
+    h.send_response(200)
+    h.send_header("Content-Type", "text/plain")
+    h.send_header("Content-Length", "100000")
+    h.end_headers()
+    try:
+        for _ in range(200):
+            h.wfile.write(b"a")
+            h.wfile.flush()
+            time.sleep(0.1)
+    except OSError:
+        pass
+
+
+def _trickle_headers(h):
+    try:
+        h.wfile.write(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+        for _ in range(200):
+            h.wfile.write(b"a")
+            h.wfile.flush()
+            time.sleep(0.1)
+    except OSError:
+        pass
+    h.close_connection = True
+
+
+class SlowLorisTests(unittest.TestCase):
+    """A server that trickles bytes must not hold a fetch past its overall deadline."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = LocalServer().__enter__()
+        cls.server.add_handler("/trickle-body", _trickle_body)
+        cls.server.add_handler("/trickle-headers", _trickle_headers)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.__exit__(None, None, None)
+
+    def _assert_times_out(self, path):
+        start = time.monotonic()
+        with self.assertRaises(FetchError) as ctx:
+            make_fetcher().get(self.server.base + path, timeout=1.5)
+        elapsed = time.monotonic() - start
+        self.assertEqual(ctx.exception.kind, "timeout")
+        self.assertLess(elapsed, 3.0)
+
+    def test_trickled_body_hits_the_deadline(self):
+        self._assert_times_out("/trickle-body")
+
+    def test_trickled_headers_hit_the_deadline(self):
+        self._assert_times_out("/trickle-headers")
+
+    def test_web_read_returns_an_error_within_the_timeout(self):
+        from fresh_web.runtime import Runtime
+        from fresh_web.tools import call_tool
+
+        rt = Runtime(test_config(allow_private=True, timeout=2.0))
+        start = time.monotonic()
+        text, is_error = call_tool(rt, "web_read", {"url": self.server.base + "/trickle-body"})
+        self.assertTrue(is_error, text)
+        self.assertIn("timeout", text)
+        self.assertLess(time.monotonic() - start, 3.5)
+
+
+class RedirectCredentialTests(unittest.TestCase):
+    """API keys and request bodies must not follow a redirect to another origin."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.a = LocalServer().__enter__()
+        cls.b = LocalServer().__enter__()
+
+        def echo(h):
+            length = int(h.headers.get("Content-Length") or 0)
+            got = h.rfile.read(length) if length else b""
+            body = ("auth=%s token=%s cookie=%s method=%s body=%s" % (
+                h.headers.get("Authorization"), h.headers.get("X-Subscription-Token"), h.headers.get("Cookie"),
+                h.command, got.decode())).encode()
+            h.send_response(200)
+            h.send_header("Content-Type", "text/plain")
+            h.send_header("Content-Length", str(len(body)))
+            h.end_headers()
+            h.wfile.write(body)
+
+        for srv in (cls.a, cls.b):
+            srv.add_handler("/echo", echo)
+        cls.a.add("/cross", status=302, headers={"Location": cls.b.base + "/echo"})
+        cls.a.add("/cross307", status=307, headers={"Location": cls.b.base + "/echo"})
+        cls.a.add("/same307", status=307, headers={"Location": "/echo"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.a.__exit__(None, None, None)
+        cls.b.__exit__(None, None, None)
+
+    HEADERS = {"Authorization": "Bearer SECRET", "X-Subscription-Token": "SECRET2", "Cookie": "sid=SECRET3"}
+
+    def test_credentials_are_dropped_on_cross_origin_redirect(self):
+        resp = make_fetcher().get(self.a.base + "/cross", headers=self.HEADERS)
+        self.assertEqual(resp.status, 200)
+        self.assertIn(b"auth=None token=None cookie=None", resp.body)
+        self.assertNotIn(b"SECRET", resp.body)
+
+    def test_body_is_not_resent_to_another_origin(self):
+        with self.assertRaises(FetchError) as ctx:
+            make_fetcher().request(self.a.base + "/cross307", method="POST", data=b'{"q":"x"}',
+                                   headers=self.HEADERS)
+        self.assertEqual(ctx.exception.kind, "redirects")
+
+    def test_same_origin_307_keeps_method_body_and_headers(self):
+        resp = make_fetcher().request(self.a.base + "/same307", method="POST", data=b"q=1", headers=self.HEADERS)
+        self.assertIn(b"auth=Bearer SECRET", resp.body)
+        self.assertIn(b"method=POST body=q=1", resp.body)
+
+
 class GzipHelperTests(unittest.TestCase):
+    def test_multi_member_gzip_is_fully_decoded(self):
+        with LocalServer() as srv:
+            payload = gzip.compress(b"first member. ") + gzip.compress(b"second member.")
+
+            def handle(h):
+                h.send_response(200)
+                h.send_header("Content-Type", "text/plain")
+                h.send_header("Content-Encoding", "gzip")
+                h.send_header("Content-Length", str(len(payload)))
+                h.end_headers()
+                h.wfile.write(payload)
+
+            srv.add_handler("/multi", handle)
+            resp = make_fetcher().get(srv.base + "/multi")
+        self.assertEqual(resp.body, b"first member. second member.")
+
     def test_truncated_gzip_stream_still_decodes_prefix(self):
         from fresh_web.fetcher import _decoder
 

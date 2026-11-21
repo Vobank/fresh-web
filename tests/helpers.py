@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import http.server
 import socketserver
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -75,13 +76,20 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class _QuietServer(socketserver.ThreadingTCPServer):
+    def handle_error(self, request, client_address) -> None:
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return  # the client hung up on purpose (timeouts, size caps)
+        super().handle_error(request, client_address)
+
+
 class LocalServer:
     """A threaded HTTP server on 127.0.0.1 with programmable routes."""
 
     def __init__(self) -> None:
         handler = type("H", (_Handler,), {"routes": {}})
         self.routes = handler.routes
-        self.httpd = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
+        self.httpd = _QuietServer(("127.0.0.1", 0), handler)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)

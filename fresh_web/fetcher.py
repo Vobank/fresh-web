@@ -2,7 +2,10 @@
 
 * http/https only, no embedded credentials
 * every hop (including redirects) is resolved and checked by :class:`NetGuard`
-* overall deadline, per-host pacing, response and decompression size caps
+* hard overall deadline: a watchdog shuts the socket down when it passes, so a server that
+  trickles bytes (slow-loris) cannot hold a fetch open
+* credentials and request bodies never follow a redirect to another origin
+* per-host pacing, response and decompression size caps
 * optional robots.txt check per hop
 """
 
@@ -10,7 +13,9 @@ from __future__ import annotations
 
 import http.client
 import logging
+import socket
 import ssl
+import threading
 import time
 import zlib
 from dataclasses import dataclass, field
@@ -25,6 +30,8 @@ log = logging.getLogger("fresh_web.fetch")
 
 _REDIRECTS = {301, 302, 303, 307, 308}
 _CHUNK = 64 * 1024
+# Request headers that carry credentials: dropped when a redirect leaves the original origin.
+_CREDENTIAL_HEADERS = {"authorization", "proxy-authorization", "cookie", "x-subscription-token", "x-api-key", "api-key"}
 
 
 class FetchError(Exception):
@@ -102,6 +109,81 @@ def _decoder(encoding: str):
     return None
 
 
+def _gunzip(data: bytes, limit: int) -> bytes:
+    """Decode a gzip body, including multi-member streams; at most *limit* bytes are produced."""
+    out = bytearray()
+    first = True
+    while data and len(out) < limit:
+        d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        try:
+            out += d.decompress(data, limit - len(out))
+        except zlib.error:
+            if first:
+                raise
+            break  # trailing garbage after a complete member
+        first = False
+        if not d.eof:
+            break  # truncated stream or output limit reached
+        data = d.unused_data.lstrip(b"\0")
+    return bytes(out)
+
+
+def _origin(url: str) -> Tuple[str, str, int]:
+    scheme, host, port = validate_url(url)
+    return scheme, host.lower(), port
+
+
+class _Watchdog:
+    """Shuts the connection's socket down at the deadline, whatever http.client is blocked in.
+
+    Socket timeouts only bound a single recv(); a server sending one byte per second never
+    trips them. The watchdog keeps a duplicate of the socket (shutdown acts on the connection,
+    not on the descriptor, so it also interrupts a TLS socket wrapped around the original).
+    """
+
+    def __init__(self, deadline: float) -> None:
+        self.fired = False
+        self._lock = threading.Lock()
+        self._sock: Optional[socket.socket] = None
+        self._done = False
+        self._timer = threading.Timer(max(0.0, deadline - time.monotonic()), self._fire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def attach(self, sock: socket.socket) -> None:
+        with self._lock:
+            if self._done:
+                return
+            try:
+                self._sock = sock.dup()
+            except OSError:
+                self._sock = None
+            if self.fired:
+                self._shutdown()
+
+    def _shutdown(self) -> None:
+        if self._sock is not None:
+            try:
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def _fire(self) -> None:
+        with self._lock:
+            if self._done:
+                return
+            self.fired = True
+            self._shutdown()
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+        with self._lock:
+            self._done = True
+            if self._sock is not None:
+                self._sock.close()
+                self._sock = None
+
+
 def _inflate_deflate(data: bytes, limit: int) -> bytes:
     for wbits in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
         try:
@@ -110,6 +192,16 @@ def _inflate_deflate(data: bytes, limit: int) -> bytes:
         except zlib.error:
             continue
     raise FetchError("decode", "invalid deflate body")
+
+
+def _network_error(host: str, exc: Exception) -> FetchError:
+    if isinstance(exc, http.client.HTTPException):
+        return FetchError("network", f"{host}: HTTP protocol error: {exc!r}")
+    if "timed out" in str(exc).lower():  # socket.timeout is an OSError subclass
+        return FetchError("timeout", f"{host}: timed out")
+    if isinstance(exc, ssl.SSLError):
+        return FetchError("tls", f"{host}: TLS error: {exc.reason or exc}")
+    return FetchError("network", f"{host}: {exc}")
 
 
 class Fetcher:
@@ -145,6 +237,8 @@ class Fetcher:
         current = url.strip()
         redirects: List[str] = []
         method = method.upper()
+        send_headers: Dict[str, str] = dict(headers or {})
+        first_origin = _origin(current)
         for _hop in range(self.config.max_redirects + 1):
             scheme, host, port = validate_url(current)
             if check_robots and self.robots_check is not None:
@@ -157,14 +251,26 @@ class Fetcher:
             if pace and not self.limiter.acquire(host, max_wait=remaining):
                 raise FetchError("rate_limited", f"per-host rate limit for {host} exceeds the time budget")
             status, resp_headers, body, truncated = self._one(
-                scheme, host, port, current, method, data, headers or {}, cap, deadline
+                scheme, host, port, current, method, data, send_headers, cap, deadline
             )
             location = resp_headers.get("location")
             if status in _REDIRECTS and location:
                 nxt = urljoin(current, location.strip())
-                redirects.append(nxt)
                 if status == 303 or (status in (301, 302) and method == "POST"):
                     method, data = "GET", None
+                    send_headers = {k: v for k, v in send_headers.items()
+                                    if k.lower() not in ("content-type", "content-length")}
+                try:
+                    cross = _origin(nxt) != first_origin
+                except FetchError:
+                    cross = True  # validated (and refused) at the top of the next hop
+                if cross:
+                    if data is not None:
+                        raise FetchError("redirects", f"refusing to resend a {method} body to another origin "
+                                                      f"after HTTP {status} (from {host})")
+                    # Never forward API keys, tokens or cookies to a different origin (or to plain http).
+                    send_headers = {k: v for k, v in send_headers.items() if k.lower() not in _CREDENTIAL_HEADERS}
+                redirects.append(nxt)
                 current = nxt
                 continue
             return Response(url, current, status, resp_headers, body, truncated, redirects)
@@ -185,14 +291,22 @@ class Fetcher:
         cap: int,
         deadline: float,
     ) -> Tuple[int, Dict[str, str], bytes, bool]:
-        timeout = max(0.5, deadline - time.monotonic())
+        timeout = max(0.05, deadline - time.monotonic())
         conn: http.client.HTTPConnection
         if scheme == "https":
             conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=self._ssl)
         else:
             conn = http.client.HTTPConnection(host, port, timeout=timeout)
-        # Route the socket through the guard: resolve once, validate, dial that exact IP.
-        conn._create_connection = self.guard.create_connection  # type: ignore[attr-defined]
+        watchdog = _Watchdog(deadline)
+
+        def connect(address, timeout=None, source_address=None):
+            # Route the socket through the guard: resolve once, validate, dial that exact IP.
+            remaining = max(0.05, deadline - time.monotonic())
+            sock = self.guard.create_connection(address, min(timeout or remaining, remaining), source_address)
+            watchdog.attach(sock)
+            return sock
+
+        conn._create_connection = connect  # type: ignore[attr-defined]
         req_headers = {
             "User-Agent": self.config.user_agent,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
@@ -203,6 +317,7 @@ class Fetcher:
         req_headers.update(headers)
         if data is not None:
             req_headers.setdefault("Content-Length", str(len(data)))
+        resp: Optional[http.client.HTTPResponse] = None
         try:
             conn.request(method, _request_target(url), body=data, headers=req_headers)
             resp = conn.getresponse()
@@ -211,20 +326,21 @@ class Fetcher:
             if status in _REDIRECTS and resp_headers.get("location"):
                 return status, resp_headers, b"", False
             body, truncated = self._read_body(resp, resp_headers, cap, deadline)
+            if watchdog.fired:  # the shutdown can look like a clean end of the body
+                raise FetchError("timeout", f"{host}: timed out")
             return status, resp_headers, body, truncated
         except BlockedAddressError as exc:
             raise FetchError("blocked", str(exc)) from None
         except FetchError:
             raise
-        except (TimeoutError, OSError) as exc:  # socket.timeout is an OSError subclass
-            if "timed out" in str(exc).lower():
-                raise FetchError("timeout", f"{host}: timed out") from None
-            if isinstance(exc, ssl.SSLError):
-                raise FetchError("tls", f"{host}: TLS error: {exc.reason or exc}") from None
-            raise FetchError("network", f"{host}: {exc}") from None
-        except http.client.HTTPException as exc:
-            raise FetchError("network", f"{host}: HTTP protocol error: {exc!r}") from None
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            if watchdog.fired:
+                raise FetchError("timeout", f"{host}: timed out (no complete response before the deadline)") from None
+            raise _network_error(host, exc) from None
         finally:
+            watchdog.cancel()
+            if resp is not None:
+                resp.close()  # an aborted body read leaves the socket referenced by the response
             conn.close()
 
     def _read_body(
@@ -242,9 +358,8 @@ class Fetcher:
         truncated = False
         while True:
             if time.monotonic() > deadline:
-                truncated = True
-                break
-            chunk = resp.read(_CHUNK)
+                raise FetchError("timeout", "timed out while reading the response body")
+            chunk = resp.read1(_CHUNK)
             if not chunk:
                 break
             chunks.append(chunk)
@@ -259,7 +374,7 @@ class Fetcher:
             if decoder == "deflate":
                 out = _inflate_deflate(raw, cap + 1)
             else:
-                out = decoder.decompress(raw, cap + 1)
+                out = _gunzip(raw, cap + 1)
         except zlib.error as exc:
             raise FetchError("decode", f"could not decompress body: {exc}") from None
         if len(out) > cap:
