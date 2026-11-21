@@ -1,4 +1,5 @@
 import json
+import time
 import unittest
 import zlib
 
@@ -143,6 +144,32 @@ class PdfTests(unittest.TestCase):
         garbage = make_pdf([bytes([0x01, 0x02, 0x03, 0x04]) * 20])
         self.assertIsNone(extract_pdf_text(garbage))
         self.assertIsNone(extract_pdf_text(make_pdf([b"encrypted"]) + b"/Encrypt 5 0 R"))
+
+    def test_hostile_pdfs_parse_quickly(self):
+        five_mb = 5_000_000
+        cases = {
+            "dict openers": b"%PDF-1.4\n" + b"<<" * (five_mb // 2),
+            "stream keywords": b"%PDF-1.4\n" + b"<< >>stream\n" * (five_mb // 12) + b"endstream",
+            "many tiny streams": b"%PDF-1.4\n" + b"1 0 obj << >>\nstream\nBT (x) Tj ET\nendstream endobj\n" * 60000,
+        }
+        for name, data in cases.items():
+            with self.subTest(name=name):
+                started = time.monotonic()
+                extract_pdf_text(data)
+                self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_hostile_content_stream_is_cut_by_the_time_budget(self):
+        from fresh_web import pdf
+
+        data = b"%PDF-1.4\n1 0 obj << >>\nstream\nBT " + b"(a(b" * 1_250_000 + b"\nendstream"
+        started = time.monotonic()
+        extract_pdf_text(data)
+        self.assertLess(time.monotonic() - started, getattr(pdf, "_TIME_BUDGET", 0.0) + 0.5)
+
+    def test_streams_after_a_hostile_prefix_still_found(self):
+        words = b"Readable words that come after a large amount of junk."
+        pdf = b"%PDF-1.4\n" + b"<<" * 50000 + b"\n" + make_pdf([words], compress=True)[8:]
+        self.assertIn(words.decode(), extract_pdf_text(pdf) or "")
 
 
 if __name__ == "__main__":

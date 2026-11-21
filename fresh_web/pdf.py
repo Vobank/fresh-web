@@ -4,17 +4,25 @@ Handles the common case of FlateDecode content streams that draw text with
 simple (single-byte) fonts. PDFs that use CID/Identity-H fonts, images of text
 or encryption cannot be decoded without a real PDF library; for those we return
 ``None`` and the caller explains the limitation instead of emitting garbage.
+
+The input is hostile: the scan is linear (find each ``stream`` keyword, look a bounded distance back
+for its dictionary, resume after ``endstream``) and the whole extraction has a time budget, so a
+crafted file cannot pin a CPU core or hold the GIL for long.
 """
 
 from __future__ import annotations
 
 import re
+import time
 import zlib
 from typing import List, Optional
 
-_STREAM_RE = re.compile(rb"<<(.{0,2000}?)>>\s*stream\r?\n", re.DOTALL)
+_STREAM_KW = re.compile(rb"(?<![A-Za-z])stream\r?\n")
+_DICT_LOOKBACK = 4096  # a stream dictionary longer than this is not a text content stream
+_MAX_CANDIDATES = 20000  # "stream" keywords examined, accepted or not
 _MAX_STREAMS = 3000
 _MAX_OUT = 4_000_000
+_TIME_BUDGET = 2.0  # seconds for one document
 
 
 def _unescape_literal(raw: bytes) -> str:
@@ -76,12 +84,14 @@ _TOKEN_RE = re.compile(
 )
 
 
-def _content_text(stream: bytes) -> str:
+def _content_text(stream: bytes, deadline: float = float("inf")) -> str:
     out: List[str] = []
     operands: List[object] = []
     in_array: Optional[List[object]] = None
     in_text = False
-    for m in _TOKEN_RE.finditer(stream):
+    for count, m in enumerate(_TOKEN_RE.finditer(stream)):
+        if count & 0x3FF == 0 and time.monotonic() > deadline:
+            break
         tok = m.group(0)
         first = tok[:1]
         if first == b"(":
@@ -142,22 +152,47 @@ def _readable(text: str) -> bool:
     return len(sample.strip()) > 40 and letters / max(1, len(sample)) > 0.85
 
 
+def _stream_dict(data: bytes, kw: int) -> Optional[bytes]:
+    """The dictionary text in front of the ``stream`` keyword at *kw*, or None if there is none.
+
+    Only the bytes after the object's ``obj`` keyword (or the look-back window) are returned; they are
+    searched for /Filter, /Subtype and similar keys, so a little slack at the front is harmless.
+    """
+    lo = max(0, kw - _DICT_LOOKBACK)
+    gt = data.rfind(b">>", lo, kw)
+    if gt < 0 or data[gt + 2:kw].strip():
+        return None
+    obj = data.rfind(b"obj", lo, gt)
+    return data[obj + 3 if obj >= 0 else lo:gt]
+
+
 def extract_pdf_text(data: bytes) -> Optional[str]:
     """Return extracted text, or None when the PDF cannot be decoded reliably."""
     if not data.lstrip()[:8].startswith(b"%PDF"):
         return None
     if b"/Encrypt" in data[-20000:]:  # encrypted documents: content streams are ciphertext
         return None
+    deadline = time.monotonic() + _TIME_BUDGET
     pieces: List[str] = []
     total = 0
-    for count, m in enumerate(_STREAM_RE.finditer(data)):
-        if count > _MAX_STREAMS or total > _MAX_OUT:
+    streams = 0
+    pos = 0
+    for _ in range(_MAX_CANDIDATES):
+        if streams > _MAX_STREAMS or total > _MAX_OUT or time.monotonic() > deadline:
             break
-        header = m.group(1)
+        m = _STREAM_KW.search(data, pos)
+        if m is None:
+            break
+        pos = m.end()
+        header = _stream_dict(data, m.start())
+        if header is None:
+            continue
         start = m.end()
         end = data.find(b"endstream", start)
         if end < 0:
             break
+        pos = end + 9  # streams do not nest: the next one starts after this endstream
+        streams += 1
         if re.search(rb"/(Subtype\s*/(Image|XML)|Type\s*/(XObject|XRef|EmbeddedFile|Metadata))", header):
             continue
         if re.search(rb"/Length1|/FontFile|/Subtype\s*/Type1C|/Subtype\s*/CIDFontType0C|/Subtype\s*/OpenType", header):
@@ -172,7 +207,7 @@ def extract_pdf_text(data: bytes) -> Optional[str]:
             continue  # other filters (DCT, LZW, ...) are not text we can use
         if b"BT" not in raw:
             continue
-        text = _content_text(raw)
+        text = _content_text(raw, deadline)
         if text.strip():
             pieces.append(text)
             total += len(text)
