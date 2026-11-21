@@ -297,6 +297,9 @@ class Reader:
             except ValueError:
                 page.text = clean(text)
                 notes.append("body is not valid JSON; shown as text")
+            except RecursionError:
+                page.text = clean(text)
+                notes.append("JSON is nested too deeply to pretty-print; shown as text")
         else:
             page.text = clean(text)
         if not page.text.strip() and kind == "html":

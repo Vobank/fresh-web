@@ -59,7 +59,7 @@ class Backend:
         resp = self._get(url, **kwargs)
         try:
             return json.loads(resp.body.decode("utf-8", errors="replace"))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise BackendError("response is not JSON (the API may have changed)") from None
 
 

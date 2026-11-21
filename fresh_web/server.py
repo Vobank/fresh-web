@@ -85,7 +85,8 @@ class Server:
         self._out = out if out is not None else sys.stdout.buffer
         self._write_lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="fw-tool")
-        self._cancelled: Set[JsonId] = set()
+        self._inflight: Set[JsonId] = set()
+        self._cancelled: Set[JsonId] = set()  # always a subset of _inflight
         self._cancel_lock = threading.Lock()
         self.protocol_version = LATEST_VERSION
         self.initialized = False
@@ -128,6 +129,9 @@ class Server:
             message = json.loads(line.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
             self.send(_error(None, PARSE_ERROR, f"Parse error: {exc}"))
+            return
+        except RecursionError:
+            self.send(_error(None, PARSE_ERROR, "Parse error: message is nested too deeply"))
             return
         if isinstance(message, list):
             if not message:
@@ -174,6 +178,8 @@ class Server:
                 name, arguments = self._tool_params(params)
                 if inline:
                     return _result(id_, self._run_tool(name, arguments))
+                with self._cancel_lock:
+                    self._inflight.add(id_)
                 self._pool.submit(self._run_tool_async, id_, name, arguments)
                 return None
             if method == "logging/setLevel":
@@ -192,7 +198,8 @@ class Server:
             rid = params.get("requestId")
             if _valid_id(rid):
                 with self._cancel_lock:
-                    self._cancelled.add(rid)
+                    if rid in self._inflight:  # ids that already finished or never existed are not kept
+                        self._cancelled.add(rid)
         else:
             log.debug("ignoring notification %s", method)
 
@@ -236,6 +243,7 @@ class Server:
     def _run_tool_async(self, id_: JsonId, name: str, arguments: Dict[str, Any]) -> None:
         result = self._run_tool(name, arguments)
         with self._cancel_lock:
+            self._inflight.discard(id_)
             if id_ in self._cancelled:
                 self._cancelled.discard(id_)
                 return

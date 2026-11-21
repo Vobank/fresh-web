@@ -82,6 +82,20 @@ class ReaderTests(unittest.TestCase):
         self.assertIn("server Last-Modified: 2026-11-21T08:00Z", out)
         self.assertNotIn("Modified: 2026-11-21T08:00Z (4h ago)\n", out)
 
+    def test_deeply_nested_json_falls_back_to_text(self):
+        deep = b"[" * 100000 + b"]" * 100000
+        html = (b"<html><head><script type=\"application/ld+json\">" + deep + b"</script></head><body><article><p>"
+                + b"Readable article text. " * 20 + b"</p></article></body></html>")
+        r = self.reader({
+            "https://j.test/deep.json": (200, {"Content-Type": "application/json"}, deep),
+            "https://j.test/page": (200, {"Content-Type": "text/html"}, html),
+        })
+        page = r.read("https://j.test/deep.json")
+        self.assertEqual(page.kind, "json")
+        self.assertTrue(page.text.startswith("[[[["))
+        self.assertTrue(any("nested" in n for n in page.notes), page.notes)
+        self.assertIn("Readable article text.", r.read("https://j.test/page").text)
+
     def test_legacy_charset_from_meta(self):
         r = self.reader({"http://bob.test/": (200, {"Content-Type": "text/html"}, fixture_bytes("messy_legacy.html"))})
         page = r.read("http://bob.test/")

@@ -76,7 +76,7 @@ def _json_ld(doc: Document) -> Dict[str, Any]:
     for raw in doc.json_ld[:20]:
         try:
             data = json.loads(raw.strip().rstrip(";"))
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         for obj in _walk_json(data):
             types = _types(obj)
