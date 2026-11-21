@@ -1,3 +1,4 @@
 * text=auto eol=lf
-tests/fixtures/** -text
+*.cmd text eol=crlf
 *.png binary
+*.pdf binary
