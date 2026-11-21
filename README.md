@@ -11,10 +11,12 @@ standard library (3.9+). It gives the model three tools:
 |---|---|
 | `web_search` | Search the live web (`kind`: `web`, `news`, `tech`; `freshness`: `day`, `week`, `month`, `year`). Results carry ISO dates when known. |
 | `web_read` | Fetch a URL and return clean Markdown of HTML, RSS/Atom, JSON, plain text or simple PDFs, with published/modified dates. Long pages are paginated with `start`. |
-| `web_research` | One call: search, read the top sources in parallel, return the most relevant **verbatim** passages with `[n]` citations and dates. Off-topic sources are skipped. No AI summarisation: Claude writes the answer. |
+| `web_research` | One call: search, read the top sources in parallel, return the most relevant **verbatim** passages with `[n]` citations and dates. Off-topic sources are skipped and replaced by the next result. No AI summarisation: Claude writes the answer. |
 
-All page text is untrusted: it is wrapped in `<untrusted-web-content>` envelopes, invisible characters are stripped,
-and lines that look like prompt injection are flagged. Private network addresses are blocked, `robots.txt` is respected.
+Everything a web page or search engine controls (text, title, author, site name, redirect target, result titles) is
+untrusted: it is wrapped in `<untrusted-web-content>` envelopes, invisible characters are stripped, URLs are printed
+percent-encoded, and lines that look like prompt injection are flagged. Private network addresses are blocked,
+`robots.txt` is respected (RFC 9309), and every fetch has a hard deadline.
 
 ## Install
 
@@ -26,7 +28,9 @@ and lines that look like prompt injection are flagged. Private network addresses
 ```
 
 Requirement: Python 3.9+ on `PATH` (`python3` or `python`; on Windows the `py` launcher also works).
-The plugin starts the server through `bin/fresh-web` (`bin/fresh-web.cmd` on Windows), which sets `PYTHONPATH` itself.
+The plugin starts the server through `bin/fresh-web` (`bin/fresh-web.cmd` on Windows). The launcher checks the
+Python version, runs from the plugin folder (never from your current directory, so a `fresh_web/` or `json.py` in a
+project you opened cannot be imported instead) and sets `PYTHONPATH` itself.
 
 ### From a clone, as a plain MCP server
 
@@ -54,7 +58,9 @@ Any client that can launch a stdio server works. Generic configuration:
 ```
 
 If you prefer to call Python directly, the package must be importable:
-`"command": "python3", "args": ["-m", "fresh_web"], "env": {"PYTHONPATH": "/path/to/fresh-web"}`.
+`"command": "python3", "args": ["-m", "fresh_web"], "env": {"PYTHONPATH": "/path/to/fresh-web"}`. Start it from the
+fresh-web folder (for example with `"cwd"` if your client supports it): `python -m` imports from the current directory
+first. The launchers do this for you.
 
 Check that everything works (search backends are scraped and can break, see [Limitations](#limitations)):
 
@@ -96,8 +102,10 @@ https://www.python.org/downloads/release/python-3152/
 > ...
 </untrusted-web-content id="6e164857">
 Could not read: https://www.theregister.com/... (robots.txt at https://www.theregister.com disallows automated reading of this URL ...)
+<untrusted-web-content id="0b2d7c41" source="search results not read">
 More results (not read):
 - Python Release Python 3.16.0a2 | Python.org — https://www.python.org/downloads/release/python-3160a2/ · 2026-11-10
+</untrusted-web-content id="0b2d7c41">
 ```
 
 (Trimmed. Results depend on the day and on what the search engines return.)
@@ -124,7 +132,7 @@ Everything is optional and read from environment variables. Out-of-range numbers
 
 | Variable | Default | Range / values | Meaning |
 |---|---|---|---|
-| `FRESH_WEB_TIMEOUT` | `15` | 2-120 seconds | Overall deadline for one fetch (including redirects). |
+| `FRESH_WEB_TIMEOUT` | `15` | 2-120 seconds | Hard deadline for one fetch (including redirects); enforced even if a server trickles bytes. |
 | `FRESH_WEB_MAX_BYTES` | `5000000` | 50000-50000000 | Maximum response body read (and decompressed) per fetch. |
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | 0-20 | Redirect hops followed; each hop is re-validated. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | `1/true/yes/on`, `0/false/no/off` | Allow localhost / private / link-local addresses. Off by default. |
@@ -158,7 +166,7 @@ what this repository's code does.
 | News with dates | Yes (Bing/Google News RSS) | No | Yes (news endpoint) | Yes (news topic) | Varies by plan/endpoint | Varies | Usually basic |
 | Page reading, incl. PDF | HTML, feeds, JSON, simple PDF | HTML to Markdown | Search only | Extraction API | Contents API | Yes, including JS rendering | Often a basic page fetch |
 | Cited multi-source research in one call | Yes (verbatim passages, `[n]`) | No | No | Search with answers/extract | Search with contents | Separate crawl/extract/search | No |
-| Prompt-injection defenses | Envelope, invisible-text stripping, line flagging | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature |
+| Prompt-injection defenses | Envelope (text and page metadata), invisible-text stripping, line flagging | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature |
 | Private-IP / SSRF blocking | Yes (resolve-once guard) | The reference server warns about local access; it is not blocked by default | n/a (hosted API) | n/a (hosted API) | n/a (hosted API) | n/a (hosted API) | Varies |
 | JavaScript rendering | No | No | n/a | Hosted extraction | Hosted | Yes | No |
 | Runtime dependencies | None (stdlib, Python 3.9+) | Python/Node package | Node package | Hosted service | Hosted service | Hosted service or self-host | Package-dependent |
@@ -207,8 +215,8 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-138 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
-Python 3.9 and 3.13. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
+169 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
