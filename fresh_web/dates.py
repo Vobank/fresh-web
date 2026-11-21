@@ -146,6 +146,18 @@ def freshness_window(freshness: str) -> Optional[timedelta]:
     return timedelta(days=days) if days else None
 
 
+_URL_DATE = re.compile(r"/((?:19|20)\d{2})[/-](0[1-9]|1[0-2])[/-](0[1-9]|[12]\d|3[01])(?=[/._-]|$)")
+
+
+def date_from_url(url: str, now: Optional[datetime] = None) -> Optional[datetime]:
+    """A publication date written into the URL path, such as /2014/03/12/ or /2014-03-12-title."""
+    path = url.split("?", 1)[0].split("#", 1)[0]
+    m = _URL_DATE.search(path)
+    if not m:
+        return None
+    return parse_date("-".join(m.groups()), now)
+
+
 def find_date_in_text(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     """Find an explicit date near the start of a snippet ('Nov 19, 2026 ...')."""
     head = text[:80]

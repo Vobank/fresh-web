@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Union
 
+from .dates import date_from_url
 from .htmldom import BLOCK, Document, Node, parse_html
 from .meta import PageMeta, extract_meta
 from .sanitize import clean
@@ -570,8 +571,13 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
     """Extract the main content of *html* as Markdown plus metadata."""
     doc = parse_html(html)
     meta = extract_meta(doc, headers)
+    notes: List[str] = []
     if meta.published is None and meta.modified is None:
         meta.modified = _visible_date(doc)
+    if meta.published is None and meta.modified is None:
+        meta.published = date_from_url(base_url)
+        if meta.published:
+            notes.append("published date taken from the URL path (none in the page itself)")
     base = base_url
     if doc.base_href:
         base = absolutize(base_url, doc.base_href) or base_url
@@ -579,7 +585,6 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
     main = _pick_main(doc, _TextLen())
     renderer = _Renderer(base, links)
     markdown = _tidy(clean(renderer.block(main)))
-    notes: List[str] = []
     if hidden:
         notes.append(f"removed {hidden} hidden element(s) containing text")
     if len(markdown) < 200:

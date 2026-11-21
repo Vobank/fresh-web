@@ -234,10 +234,15 @@ def format_page(page: Page, start: int, max_chars: int, flag: bool = True, now: 
         dates.append(f"Published: {_date_label(page.published_dt, now)}")
     if page.modified_dt:
         dates.append(f"Modified: {_date_label(page.modified_dt, now)}")
+    server_lm = page.server_modified_dt
     if dates:
         head.append(" · ".join(dates))
-    elif page.kind == "html":
-        head.append("Date: unknown (no publish/modified date found in the page)")
+    elif page.kind == "html" or server_lm:
+        line = "Date: unknown (no publish/modified date found in the page)" if page.kind == "html" else "Date: unknown"
+        if server_lm:
+            line += (f" · server Last-Modified: {_date_label(server_lm, now)} "
+                     "(HTTP header: when the server last changed the file, not necessarily the content date)")
+        head.append(line)
     head.append(f"Fetched: {iso(now.replace(second=0, microsecond=0))} · type: {page.kind} · {total:,} chars")
     if past_end:
         head.append(f"start={start:,} is past the end of the content ({total:,} chars); "

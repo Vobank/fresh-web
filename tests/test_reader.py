@@ -55,6 +55,33 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(page.author, "Dana Rivera, Sam Okafor")
         self.assertTrue(page.published.startswith("2026-11-20T03:15"))
 
+    def test_http_last_modified_is_not_the_article_date(self):
+        from datetime import datetime, timezone
+
+        from fresh_web.tools import format_page
+
+        body = b"<html><head><title>Old story</title></head><body><article><p>" + b"An old article. " * 40 + b"</p></article></body></html>"
+        fresh = {"Content-Type": "text/html", "Last-Modified": "Sat, 21 Nov 2026 08:00:00 GMT"}
+        r = self.reader({
+            "https://news.test/2014/03/12/old-story": (200, fresh, body),
+            "https://news.test/undated": (200, fresh, body),
+        })
+        now = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
+
+        dated = r.read("https://news.test/2014/03/12/old-story")
+        self.assertEqual(dated.modified, "")
+        self.assertTrue(dated.published.startswith("2014-03-12"), dated.published)
+        out = format_page(dated, 0, 5000, now=now)
+        self.assertNotIn("Modified: 2026-11-21", out)
+        self.assertIn("Published: 2014-03-12", out)
+
+        undated = r.read("https://news.test/undated")
+        self.assertEqual((undated.published, undated.modified), ("", ""))
+        out = format_page(undated, 0, 5000, now=now)
+        self.assertIn("Date: unknown", out)
+        self.assertIn("server Last-Modified: 2026-11-21T08:00Z", out)
+        self.assertNotIn("Modified: 2026-11-21T08:00Z (4h ago)\n", out)
+
     def test_legacy_charset_from_meta(self):
         r = self.reader({"http://bob.test/": (200, {"Content-Type": "text/html"}, fixture_bytes("messy_legacy.html"))})
         page = r.read("http://bob.test/")

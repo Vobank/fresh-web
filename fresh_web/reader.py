@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 from . import __version__
 from .cache import DiskCache
 from .config import Config
-from .dates import iso
+from .dates import iso, parse_date
 from .extract import extract_html
 from .feeds import is_feed, parse_feed
 from .fetcher import FetchError, Fetcher, Response
@@ -90,6 +90,7 @@ class Page:
     description: str = ""
     published: str = ""  # full ISO 8601 or ""
     modified: str = ""
+    server_modified: str = ""  # HTTP Last-Modified: when the server last changed the file, not the article date
     lang: str = ""
     notes: List[str] = field(default_factory=list)
     hidden_removed: int = 0
@@ -110,6 +111,10 @@ class Page:
     @property
     def modified_dt(self) -> Optional[datetime]:
         return _dt(self.modified)
+
+    @property
+    def server_modified_dt(self) -> Optional[datetime]:
+        return _dt(self.server_modified)
 
 
 def _dt(value: str) -> Optional[datetime]:
@@ -241,6 +246,8 @@ class Reader:
 
         page = Page(url=url, final_url=resp.final_url, status=resp.status, content_type=_safe_ctype(resp.content_type),
                     kind=kind, text="", notes=notes, truncated=resp.truncated)
+        server_lm = parse_date(resp.headers.get("last-modified"))
+        page.server_modified = server_lm.isoformat() if server_lm else ""
         if kind == "pdf":
             extracted = extract_pdf_text(resp.body)
             if extracted:

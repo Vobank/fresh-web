@@ -108,6 +108,9 @@ def _first_time(doc: Document) -> Optional[str]:
 
 
 def extract_meta(doc: Document, http_headers: Optional[Dict[str, str]] = None) -> PageMeta:
+    """Metadata written in the page. The HTTP Last-Modified header is deliberately not used as the
+    article date: servers update it whenever a page is regenerated, which makes old articles look new
+    (the reader reports it separately as the server's Last-Modified)."""
     m = _metas(doc)
     ld = _json_ld(doc)
     meta = PageMeta()
@@ -177,7 +180,6 @@ def extract_meta(doc: Document, http_headers: Optional[Dict[str, str]] = None) -
         m.get("datemodified"),
         m.get("last-modified"),
         m.get("dcterms.modified"),
-        (http_headers or {}).get("last-modified"),
     ):
         if isinstance(raw, str) and raw.strip():
             dt = parse_date(raw)
