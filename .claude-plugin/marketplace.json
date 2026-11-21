@@ -1,0 +1,24 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "vobank-web",
+  "description": "Vobank's Claude Code plugins for working with the live web.",
+  "owner": {
+    "name": "Vobank",
+    "url": "https://github.com/Vobank"
+  },
+  "plugins": [
+    {
+      "name": "fresh-web",
+      "source": "./",
+      "description": "Free, keyless internet for Claude: date-aware search, clean page reading and quick cited research (pure Python stdlib MCP server).",
+      "version": "0.1.0",
+      "author": {
+        "name": "Vobank"
+      },
+      "license": "MIT",
+      "category": "productivity",
+      "homepage": "https://github.com/Vobank/fresh-web",
+      "keywords": ["mcp", "web-search", "news", "fetch", "research", "keyless"]
+    }
+  ]
+}

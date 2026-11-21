@@ -1,0 +1,556 @@
+"""Readability-style main-content extraction from HTML to compact Markdown.
+
+Pipeline: parse -> metadata -> drop junk and hidden elements -> pick the main
+content node -> render Markdown (headings, paragraphs, lists, tables, code,
+links with absolute URLs) -> tidy.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Set, Union
+
+from .htmldom import BLOCK, Document, Node, parse_html
+from .meta import PageMeta, extract_meta
+from .sanitize import clean
+from .urls import absolutize
+
+# Elements that never carry main content.
+JUNK_TAGS = {
+    "nav", "aside", "form", "button", "input", "select", "option", "optgroup", "iframe", "svg",
+    "canvas", "video", "audio", "object", "embed", "dialog", "menu", "map", "head", "link",
+    "meta", "footer", "label", "datalist", "math", "picture", "source", "track", "frame", "frameset",
+}
+JUNK_ROLES = {
+    "navigation", "contentinfo", "complementary", "search", "dialog", "alertdialog", "menu",
+    "menubar", "toolbar", "tablist", "banner", "tooltip", "status", "marquee",
+}
+_NEG = re.compile(
+    r"(?:^|[\s_-])(?:nav|navbar|navigation|menu|menus|sidebar|side-bar|footer|breadcrumbs?|cookies?|"
+    r"consent|gdpr|banner|advert|advertisement|ads?|adslot|ad-container|ad-wrapper|sponsor|sponsored|"
+    r"promo|promos|newsletter|subscribe|subscription|signup|social|share|sharing|sharebar|related|"
+    r"recommended|recirc|comments?|disqus|popup|modal|overlay|skip|skiplink|toc|outbrain|taboola|"
+    r"paywall|masthead|widget|widgets|tagcloud|pagination|pager|author-bio|noprint|print-hide|"
+    r"mw-editsection|navbox|catlinks|printfooter|reflist|mw-jump-link|hatnote|ambox|sistersitebox|"
+    r"vector-header|site-header|global-header|header-nav|top-bar|topbar|toolbar|feedback|rating|"
+    r"jump-to|on-this-page|edit-this-page|prev-next|newsletter-signup|dropdown|mw-portlet|"
+    r"interlanguage|language-selector|langlinks|vector-menu|vector-page-toolbar)(?:$|[\s_-])",
+    re.IGNORECASE,
+)
+_POS = re.compile(r"article|body|content|entry|main|post|story|text|markdown|prose|blog|docs?\b|documentation", re.I)
+_HIDDEN_STYLE = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*(hidden|collapse)|font-size\s*:\s*0(?![.\d])|opacity\s*:\s*0(?![.\d])"
+    r"|(?:left|top|text-indent)\s*:\s*-\d{4,}px|clip\s*:\s*rect\(\s*0",
+    re.IGNORECASE,
+)
+_HIDDEN_CLASSES = {
+    "sr-only", "visually-hidden", "visuallyhidden", "screen-reader-text", "screen-reader-only",
+    "hidden", "d-none", "is-hidden", "invisible", "hide", "u-hidden", "a11y-hidden", "offscreen",
+}
+_RESPONSIVE_SHOW = re.compile(r"^(sm|md|lg|xl|2xl):(block|flex|grid|inline|inline-block|table)$|^d-(sm|md|lg|xl)-(block|flex|inline)")
+_BOILERPLATE = {
+    "advertisement", "skip to content", "skip to main content", "skip to navigation", "share", "tweet",
+    "subscribe", "sign up", "log in", "sign in", "menu", "close", "print", "email", "copy link",
+    "loading...", "loading…", "toggle navigation", "back to top", "cookie settings", "accept cookies",
+    "open in app", "listen", "save", "follow", "share this article", "read more", "[edit]",
+}
+INLINE_CODE_TAGS = {"code", "kbd", "samp", "tt"}
+SKIP_RENDER = {"img", "br", "hr", "wbr", "area", "col", "colgroup", "param", "script", "style"}
+
+
+@dataclass
+class Extraction:
+    markdown: str
+    meta: PageMeta
+    hidden_removed: int = 0
+    notes: List[str] = field(default_factory=list)
+
+
+def is_hidden(node: Node) -> bool:
+    a = node.attrs
+    if "hidden" in a or a.get("aria-hidden", "").strip().lower() == "true":
+        return True
+    if node.tag == "input" and a.get("type", "").lower() == "hidden":
+        return True
+    style = a.get("style")
+    if style and _HIDDEN_STYLE.search(style):
+        return True
+    classes = a.get("class", "").split()
+    if classes and _HIDDEN_CLASSES.intersection(c.lower() for c in classes):
+        if not any(_RESPONSIVE_SHOW.match(c) for c in classes):
+            return True
+    return False
+
+
+class _TextLen:
+    """Memoised normalised text length per node."""
+
+    def __init__(self) -> None:
+        self._memo: Dict[int, int] = {}
+
+    def __call__(self, node: Node) -> int:
+        key = id(node)
+        if key not in self._memo:
+            self._memo[key] = len(" ".join(node.text().split()))
+        return self._memo[key]
+
+    def link_density(self, node: Node) -> float:
+        total = self(node)
+        if not total:
+            return 1.0
+        links = sum(self(a) for a in node.iter("a"))
+        return min(1.0, links / total)
+
+
+def _junk_by_name(node: Node) -> bool:
+    ident = f"{node.get('class')} {node.get('id')}".strip()
+    if not ident:
+        return False
+    return bool(_NEG.search(ident)) and not _POS.search(ident)
+
+
+def _prune(doc: Document) -> int:
+    """Remove junk and hidden elements in place. Returns the number of hidden elements removed."""
+    body = doc.find("body") or doc.root
+    total = max(1, len(" ".join(body.text().split())))
+    hidden = 0
+    stack: List[Node] = [doc.root]
+    while stack:
+        node = stack.pop()
+        for child in list(node.children):
+            if not isinstance(child, Node):
+                continue
+            tag = child.tag
+            if is_hidden(child):
+                if child.text().strip():
+                    hidden += 1
+                child.remove()
+                continue
+            if tag in JUNK_TAGS or child.get("role").lower() in JUNK_ROLES:
+                child.remove()
+                continue
+            if tag == "header" and not any(a.tag in ("article", "main") for a in child.ancestors()):
+                child.remove()
+                continue
+            if tag not in ("html", "body", "main", "article") and _junk_by_name(child):
+                size = len(" ".join(child.text().split()))
+                if size < 0.4 * total:
+                    child.remove()
+                    continue
+            if tag in ("ul", "ol") and _nav_like_list(child, total):
+                child.remove()
+                continue
+            stack.append(child)
+    return hidden
+
+
+def _nav_like_list(node: Node, total: int) -> bool:
+    """Long lists made only of short links (language pickers, menus, link farms)."""
+    items = [c for c in node.children if isinstance(c, Node) and c.tag == "li"]
+    if len(items) < 8:
+        return False
+    text = " ".join(node.text().split())
+    if not text or len(text) > 0.3 * total:
+        return False
+    link_chars = sum(len(" ".join(a.text().split())) for a in node.iter("a"))
+    return link_chars / len(text) >= 0.9 and len(text) / len(items) < 40
+
+
+def _pick_main(doc: Document, tlen: _TextLen) -> Node:
+    body = doc.find("body") or doc.root
+    total = tlen(body)
+    floor = max(150, int(0.15 * total))
+
+    for node in body.iter():
+        if node.get("itemprop").lower() == "articlebody" and tlen(node) >= floor:
+            return node
+    articles = sorted((a for a in body.iter("article")), key=tlen, reverse=True)
+    if articles and tlen(articles[0]) >= floor:
+        if len(articles) == 1 or tlen(articles[0]) >= 2 * tlen(articles[1]):
+            return articles[0]
+    for node in body.iter():
+        if node.tag == "main" or node.get("role").lower() == "main":
+            if tlen(node) >= floor:
+                return node
+
+    # Readability-style scoring of paragraph containers.
+    scores: Dict[int, float] = {}
+    nodes: Dict[int, Node] = {}
+    for node in body.iter():
+        if node.tag not in ("p", "pre", "td", "blockquote", "li", "div", "section"):
+            continue
+        if node.tag in ("div", "section") and any(isinstance(c, Node) and c.tag in BLOCK for c in node.children):
+            continue
+        length = tlen(node)
+        if length < 25:
+            continue
+        score = 1.0 + node.text().count(",") + min(length // 100, 3)
+        parent = node.parent
+        if parent is None:
+            continue
+        for anc, weight in ((parent, 1.0), (parent.parent, 0.5)):
+            if anc is None or anc.tag == "#root":
+                continue
+            nodes[id(anc)] = anc
+            scores[id(anc)] = scores.get(id(anc), 0.0) + score * weight
+    if not scores:
+        return body
+    best_node = body
+    best_score = 0.0
+    for key, score in scores.items():
+        node = nodes[key]
+        ident = f"{node.get('class')} {node.get('id')}"
+        if _POS.search(ident):
+            score += 25
+        if _NEG.search(ident):
+            score -= 25
+        score *= 1.0 - tlen.link_density(node)
+        if score > best_score:
+            best_node, best_score = node, score
+    # Pull in the parent when siblings carry comparable content (multi-column article bodies).
+    parent = best_node.parent
+    if parent is not None and parent.tag != "#root":
+        sibling_score = sum(
+            scores.get(id(c), 0.0) for c in parent.children if isinstance(c, Node) and c is not best_node
+        )
+        if sibling_score >= 0.5 * best_score:
+            best_node = parent
+    if tlen(best_node) < 0.2 * total and total < 20000:
+        return body
+    return best_node
+
+
+def _code_lang(node: Node) -> str:
+    for n in [node] + [c for c in node.children if isinstance(c, Node)] + list(node.ancestors())[:2]:
+        for cls in n.classes:
+            low = cls.lower()
+            for prefix in ("language-", "lang-", "highlight-source-", "highlight-"):
+                if low.startswith(prefix) and len(low) > len(prefix):
+                    lang = low[len(prefix):]
+                    if re.fullmatch(r"[a-z0-9+#._-]{1,20}", lang):
+                        return lang
+    return ""
+
+
+def _raw_text(node: Node) -> str:
+    parts: List[str] = []
+    stack: List[Union[Node, str]] = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            parts.append(item)
+        elif item.tag == "br":
+            parts.append("\n")
+        else:
+            if item.tag in ("div", "p", "li", "tr") and parts and not parts[-1].endswith("\n"):
+                parts.append("\n")
+            stack.extend(reversed(item.children))
+    return "".join(parts)
+
+
+_WS = re.compile(r"[ \t\r\f\v\n]+")
+_BR = "\x02"
+
+
+def _collapse_inline(text: str) -> str:
+    text = _WS.sub(" ", text)
+    if _BR in text:
+        text = re.sub(r" *\x02 *", "\n", text)
+    return text.strip()
+
+
+_ANCHOR_GLYPHS = {"¶", "#", "§", "🔗", "link", "permalink", "anchor"}
+
+
+def _compact_lines(content: str) -> List[str]:
+    """Drop blank lines (list items stay tight) except inside fenced code blocks."""
+    out: List[str] = []
+    in_code = False
+    for line in content.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            in_code = not in_code
+        if line.strip() or in_code:
+            out.append(line)
+    return out or [""]
+
+
+class _Renderer:
+    def __init__(self, base_url: str, links: str) -> None:
+        self.base_url = base_url
+        self.links = links  # "dedupe" | "inline" | "none"
+        self.seen: Set[str] = set()
+        self._block_memo: Dict[int, bool] = {}
+
+    def has_block(self, node: Node) -> bool:
+        key = id(node)
+        if key not in self._block_memo:
+            self._block_memo[key] = any(n is not node and n.tag in BLOCK for n in node.iter())
+        return self._block_memo[key]
+
+    # -- inline ----------------------------------------------------------------
+    def inline(self, node: Node) -> str:
+        parts: List[str] = []
+        for child in node.children:
+            if isinstance(child, str):
+                parts.append(child)
+                continue
+            tag = child.tag
+            if tag == "br":
+                parts.append(_BR)
+            elif tag == "img":
+                continue
+            elif tag == "a":
+                parts.append(self.link(child))
+            elif tag in INLINE_CODE_TAGS and node.tag != "pre":
+                code = " ".join(child.text().split())
+                parts.append(f"`{code}`" if code and "`" not in code else code)
+            elif tag in BLOCK:
+                parts.append(" " + self.inline(child) + " ")
+            else:
+                parts.append(self.inline(child))
+        return "".join(parts)
+
+    def link(self, node: Node) -> str:
+        text = " ".join(self.inline(node).replace(_BR, " ").split())
+        if not text:
+            img = next(node.iter("img"), None)
+            text = " ".join((img.get("alt") if img is not None else "").split())
+        href = node.get("href").strip()
+        if not text or (text.lower() in _ANCHOR_GLYPHS and (href.startswith("#") or "headerlink" in node.get("class"))):
+            return ""
+        url = absolutize(self.base_url, href)
+        if self.links == "none" or not url or url.lower().startswith("mailto:") or len(url) > 500:
+            return text
+        if self.links == "dedupe":
+            if url in self.seen:
+                return text
+            self.seen.add(url)
+        if text == url:
+            return f"<{url}>"
+        text = text.replace("[", "(").replace("]", ")")
+        return f"[{text}]({url.replace(' ', '%20').replace(')', '%29')})"
+
+    # -- blocks ----------------------------------------------------------------
+    def container(self, node: Node) -> str:
+        blocks: List[str] = []
+        pending: List[str] = []
+
+        def flush() -> None:
+            text = _collapse_inline("".join(pending))
+            pending.clear()
+            if text:
+                blocks.append(text)
+
+        for child in node.children:
+            if isinstance(child, str):
+                pending.append(child)
+                continue
+            tag = child.tag
+            if tag == "br":
+                pending.append(_BR)
+                continue
+            if tag in SKIP_RENDER:
+                continue
+            if tag == "a" and not self.has_block(child):
+                pending.append(self.link(child))
+                continue
+            if tag not in BLOCK and not self.has_block(child):
+                if tag in INLINE_CODE_TAGS:
+                    code = " ".join(child.text().split())
+                    pending.append(f"`{code}`" if code and "`" not in code else code)
+                else:
+                    pending.append(self.inline(child))
+                continue
+            flush()
+            rendered = self.block(child)
+            if rendered:
+                blocks.append(rendered)
+        flush()
+        return "\n\n".join(b for b in blocks if b.strip())
+
+    def block(self, node: Node) -> str:
+        tag = node.tag
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            text = " ".join(self.inline(node).replace(_BR, " ").split())
+            return f"{'#' * int(tag[1])} {text}" if text else ""
+        if tag in ("ul", "ol", "menu", "dir"):
+            return self.list_block(node, ordered=(tag == "ol"))
+        if tag == "pre":
+            return self.pre(node)
+        if tag == "blockquote":
+            inner = self.container(node)
+            return "\n".join(("> " + line) if line else ">" for line in inner.split("\n")) if inner else ""
+        if tag == "table":
+            return self.table(node)
+        if tag == "dl":
+            return self.dl(node)
+        if tag == "hr":
+            return ""
+        return self.container(node)
+
+    def list_block(self, node: Node, ordered: bool) -> str:
+        lines: List[str] = []
+        index = 1
+        try:
+            index = int(node.get("start") or 1)
+        except ValueError:
+            index = 1
+        for child in node.children:
+            if isinstance(child, str):
+                if child.strip():
+                    lines.append("- " + " ".join(child.split()))
+                continue
+            if child.tag in SKIP_RENDER:
+                continue
+            content = self.container(child) if child.tag == "li" else self.block(child)
+            if not content:
+                continue
+            marker = f"{index}. " if ordered else "- "
+            index += 1
+            sub = _compact_lines(content)
+            pad = " " * len(marker)
+            lines.append(marker + sub[0])
+            lines.extend((pad + ln) if ln else "" for ln in sub[1:])
+        return "\n".join(lines)
+
+    def pre(self, node: Node) -> str:
+        code = _raw_text(node).strip("\n")
+        code = "\n".join(line.rstrip() for line in code.split("\n"))
+        if not code.strip():
+            return ""
+        fence = "~~~" if "```" in code else "```"
+        return f"{fence}{_code_lang(node)}\n{code}\n{fence}"
+
+    def dl(self, node: Node) -> str:
+        lines: List[str] = []
+        for child in node.iter():
+            if child.tag == "dt":
+                lines.append(" ".join(self.inline(child).replace(_BR, " ").split()) + ":")
+            elif child.tag == "dd":
+                text = self.container(child).replace("\n\n", "\n")
+                lines.extend("  " + ln for ln in text.split("\n") if ln.strip())
+        return "\n".join(lines)
+
+    def _rows(self, table: Node) -> List[Node]:
+        rows: List[Node] = []
+        for child in table.children:
+            if not isinstance(child, Node):
+                continue
+            if child.tag == "tr":
+                rows.append(child)
+            elif child.tag in ("thead", "tbody", "tfoot"):
+                rows.extend(c for c in child.children if isinstance(c, Node) and c.tag == "tr")
+        return rows
+
+    def table(self, node: Node) -> str:
+        rows = self._rows(node)
+        grid: List[List[str]] = []
+        header_row = False
+        layout = False
+        for r_index, row in enumerate(rows):
+            cells = [c for c in row.children if isinstance(c, Node) and c.tag in ("td", "th")]
+            if not cells:
+                continue
+            if r_index == 0 and all(c.tag == "th" for c in cells):
+                header_row = True
+            values: List[str] = []
+            for cell in cells:
+                if any(n.tag == "table" for n in cell.iter() if n is not cell):
+                    layout = True
+                text = self.container(cell)
+                if len(text) > 400 or text.count("\n\n") > 2:
+                    layout = True
+                values.append(" ".join(text.replace("|", "\\|").split()))
+                try:
+                    span = min(int(cell.get("colspan") or 1), 20)
+                except ValueError:
+                    span = 1
+                values.extend([""] * (span - 1))
+            grid.append(values)
+        if not grid:
+            return ""
+        width = max(len(r) for r in grid)
+        if layout or width < 2:
+            return self.container_of_cells(rows)
+        if len(grid) == 1 and not header_row:
+            return " | ".join(v for v in grid[0] if v)
+        for r in grid:
+            r.extend([""] * (width - len(r)))
+        caption = next((c for c in node.children if isinstance(c, Node) and c.tag == "caption"), None)
+        out: List[str] = []
+        if caption is not None:
+            cap = " ".join(caption.text().split())
+            if cap:
+                out.append(f"Table: {cap}")
+        out.append("| " + " | ".join(grid[0]) + " |")
+        out.append("|" + "---|" * width)
+        out.extend("| " + " | ".join(r) + " |" for r in grid[1:])
+        return "\n".join(out)
+
+    def container_of_cells(self, rows: List[Node]) -> str:
+        """Layout tables / infoboxes: 'label: value' for two-cell rows, paragraphs otherwise."""
+        parts: List[str] = []
+        kv_run: List[str] = []
+        for row in rows:
+            cells = [c for c in row.children if isinstance(c, Node) and c.tag in ("td", "th")]
+            texts = [t for t in (self.container(c) for c in cells) if t]
+            if len(texts) == 2 and len(texts[0]) <= 80 and len(texts[1]) <= 400:
+                kv_run.append(f"{' '.join(texts[0].split())}: {' '.join(texts[1].split())}")
+                continue
+            if kv_run:
+                parts.append("\n".join(kv_run))
+                kv_run = []
+            parts.extend(texts)
+        if kv_run:
+            parts.append("\n".join(kv_run))
+        return "\n\n".join(parts)
+
+
+def _tidy(markdown: str) -> str:
+    out: List[str] = []
+    in_code = False
+    prev_para = None
+    for raw in markdown.split("\n"):
+        line = raw.rstrip()
+        if line.lstrip().startswith(("```", "~~~")):
+            in_code = not in_code
+            out.append(line)
+            continue
+        if in_code:
+            out.append(line)
+            continue
+        if line.strip().lower() in _BOILERPLATE:
+            continue
+        if line and line == prev_para and not line.startswith(("|", "-", ">")):
+            continue  # repeated paragraph (common with responsive duplicates)
+        if line:
+            prev_para = line
+        out.append(line)
+    text = "\n".join(out)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optional[Dict[str, str]] = None) -> Extraction:
+    """Extract the main content of *html* as Markdown plus metadata."""
+    doc = parse_html(html)
+    meta = extract_meta(doc, headers)
+    base = base_url
+    if doc.base_href:
+        base = absolutize(base_url, doc.base_href) or base_url
+    hidden = _prune(doc)
+    main = _pick_main(doc, _TextLen())
+    renderer = _Renderer(base, links)
+    markdown = _tidy(clean(renderer.block(main)))
+    notes: List[str] = []
+    if hidden:
+        notes.append(f"removed {hidden} hidden element(s) containing text")
+    if len(markdown) < 200:
+        # Some pages put everything in odd containers: retry with the whole body.
+        body = doc.find("body") or doc.root
+        if body is not main:
+            fallback = _tidy(clean(_Renderer(base, links).block(body)))
+            if len(fallback) > len(markdown):
+                markdown = fallback
+    return Extraction(markdown=markdown, meta=meta, hidden_removed=hidden, notes=notes)

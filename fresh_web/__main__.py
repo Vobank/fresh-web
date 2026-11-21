@@ -1,0 +1,126 @@
+"""Command line: ``python -m fresh_web`` starts the MCP server; subcommands help debugging.
+
+    python -m fresh_web                      # stdio MCP server (what MCP clients launch)
+    python -m fresh_web search "query" --kind news --freshness day
+    python -m fresh_web read https://example.com --max-chars 4000
+    python -m fresh_web research "question" --freshness week
+    python -m fresh_web doctor               # check Python, cache dir and each backend
+    python -m fresh_web clear-cache
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+from typing import List, Optional
+
+from . import __version__
+from .config import Config
+
+
+def _setup_logging(level: str) -> None:
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=getattr(logging, level.upper(), logging.WARNING),
+        format="fresh-web %(levelname)s %(name)s: %(message)s",
+    )
+
+
+def _print(text: str) -> None:
+    data = (text + "\n").encode("utf-8", errors="replace")
+    sys.stdout.buffer.write(data)
+    sys.stdout.flush()
+
+
+def _doctor(config: Config) -> int:
+    from .runtime import Runtime
+
+    rt = Runtime(config)
+    _print(f"fresh-web {__version__} on Python {sys.version.split()[0]} ({sys.platform})")
+    _print(f"cache: {'on' if rt.cache.enabled else 'off'} {config.cache_dir}")
+    _print(f"robots.txt: {'respected' if config.respect_robots else 'ignored'} · private addresses: "
+           f"{'ALLOWED' if config.allow_private else 'blocked'}")
+    keyed = [n for n, v in (("brave", config.brave_api_key), ("tavily", config.tavily_api_key), ("searxng", config.searxng_url)) if v]
+    _print(f"optional backends configured: {', '.join(keyed) or 'none'}")
+    failures = 0
+    for kind in ("web", "news", "tech"):
+        started = time.monotonic()
+        try:
+            outcome = rt.search.search("python programming language", kind=kind, freshness="any" if kind != "news" else "week", max_results=3)
+        except Exception as exc:  # pragma: no cover - diagnostic output
+            _print(f"  {kind:5} ERROR {exc}")
+            failures += 1
+            continue
+        ok = ", ".join(f"{k}={v}" for k, v in outcome.succeeded.items()) or "-"
+        bad = "; ".join(f"{k}: {v}" for k, v in outcome.failed.items())
+        _print(f"  {kind:5} {time.monotonic() - started:5.1f}s ok[{ok}]" + (f" failed[{bad}]" if bad else ""))
+        failures += 0 if outcome.succeeded else 1
+    return 1 if failures else 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="fresh-web", description="Keyless web search/read/research MCP server.")
+    parser.add_argument("--version", action="version", version=f"fresh-web {__version__}")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("serve", help="run the stdio MCP server (default)")
+    p = sub.add_parser("search", help="run web_search and print the tool output")
+    p.add_argument("query")
+    p.add_argument("--kind", default="web", choices=["web", "news", "tech"])
+    p.add_argument("--freshness", default="any", choices=["any", "day", "week", "month", "year"])
+    p.add_argument("--max-results", type=int, default=8)
+    p = sub.add_parser("read", help="run web_read and print the tool output")
+    p.add_argument("url")
+    p.add_argument("--max-chars", type=int, default=12000)
+    p.add_argument("--start", type=int, default=0)
+    p.add_argument("--links", default="dedupe", choices=["dedupe", "inline", "none"])
+    p = sub.add_parser("research", help="run web_research and print the tool output")
+    p.add_argument("question")
+    p.add_argument("--freshness", default="any", choices=["any", "day", "week", "month", "year"])
+    p.add_argument("--max-sources", type=int, default=5)
+    p.add_argument("--kind", default="auto", choices=["auto", "web", "news", "tech"])
+    p.add_argument("--max-chars", type=int, default=9000)
+    sub.add_parser("doctor", help="check configuration and backend reachability")
+    sub.add_parser("clear-cache", help="delete the on-disk cache")
+    args = parser.parse_args(argv)
+
+    config = Config.from_env()
+    _setup_logging(config.log_level)
+    command = args.command or "serve"
+    if command == "serve":
+        if sys.stdin.isatty():
+            sys.stderr.write("fresh-web: MCP server on stdio. It is meant to be launched by an MCP client; Ctrl+C to quit.\n")
+        from .server import run_stdio
+
+        run_stdio()
+        return 0
+    if command == "doctor":
+        return _doctor(config)
+    if command == "clear-cache":
+        from .cache import DiskCache
+
+        removed = DiskCache(config.cache_dir, True).clear()
+        _print(f"removed {removed} cache file(s) from {config.cache_dir}")
+        return 0
+
+    from .runtime import Runtime
+    from .tools import call_tool
+
+    rt = Runtime(config)
+    if command == "search":
+        tool_args = {"query": args.query, "kind": args.kind, "freshness": args.freshness, "max_results": args.max_results}
+        text, err = call_tool(rt, "web_search", tool_args)
+    elif command == "read":
+        tool_args = {"url": args.url, "max_chars": args.max_chars, "start": args.start, "links": args.links}
+        text, err = call_tool(rt, "web_read", tool_args)
+    else:
+        tool_args = {"question": args.question, "freshness": args.freshness, "max_sources": args.max_sources,
+                     "kind": args.kind, "max_chars": args.max_chars}
+        text, err = call_tool(rt, "web_research", tool_args)
+    _print(text)
+    return 1 if err else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

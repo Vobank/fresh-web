@@ -1,0 +1,13 @@
+{
+  "name": "fresh-web",
+  "version": "0.1.0",
+  "description": "Free, keyless internet for Claude: date-aware web/news/tech search, clean page reading and quick cited research. Pure Python stdlib MCP server with SSRF protection and prompt-injection flagging.",
+  "author": {
+    "name": "Vobank",
+    "url": "https://github.com/Vobank"
+  },
+  "homepage": "https://github.com/Vobank/fresh-web",
+  "repository": "https://github.com/Vobank/fresh-web",
+  "license": "MIT",
+  "keywords": ["mcp", "web-search", "search", "news", "fetch", "research", "keyless", "no-api-key", "readability"]
+}

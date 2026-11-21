@@ -1,0 +1,141 @@
+"""Namespace-agnostic RSS / Atom / RDF parsing with a lenient fallback for broken feeds."""
+
+from __future__ import annotations
+
+import html
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from datetime import datetime
+from typing import List, Optional
+
+from .dates import parse_date
+from .sanitize import clean, collapse_ws
+
+_DOCTYPE_ENTITY = re.compile(r"<!ENTITY", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]{0,2000}>")
+
+
+@dataclass
+class FeedItem:
+    title: str
+    link: str
+    date: Optional[datetime]
+    summary: str
+    source: str = ""
+    source_url: str = ""
+
+
+def strip_tags(fragment: str) -> str:
+    """Turn an HTML fragment (e.g. an RSS description) into plain text."""
+    text = _TAG_RE.sub(" ", fragment or "")
+    return collapse_ws(clean(html.unescape(text)))
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def _child(el: ET.Element, *names: str) -> Optional[ET.Element]:
+    for child in el:
+        if _local(child.tag) in names:
+            return child
+    return None
+
+
+def _text(el: Optional[ET.Element]) -> str:
+    if el is None:
+        return ""
+    return "".join(el.itertext()).strip()
+
+
+def _link(item: ET.Element) -> str:
+    fallback = ""
+    for child in item:
+        if _local(child.tag) != "link":
+            continue
+        href = child.get("href")
+        if href:
+            rel = (child.get("rel") or "alternate").lower()
+            if rel == "alternate":
+                return href.strip()
+            fallback = fallback or href.strip()
+        elif (child.text or "").strip():
+            return child.text.strip()
+    guid = _child(item, "guid", "id")
+    if guid is not None and (guid.text or "").strip().startswith(("http://", "https://")):
+        return guid.text.strip()
+    return fallback
+
+
+def is_feed(text: str) -> bool:
+    head = text[:2000].lower()
+    return "<rss" in head or "<feed" in head or ("<rdf:rdf" in head and "rss" in head)
+
+
+def parse_feed(text: str) -> List[FeedItem]:
+    """Parse a feed. Never raises; returns an empty list if nothing usable is found."""
+    if not text:
+        return []
+    if _DOCTYPE_ENTITY.search(text[:20000]):
+        # Entity declarations enable "billion laughs" style attacks: don't hand them to expat.
+        return _lenient(text)
+    try:
+        root = ET.fromstring(text.encode("utf-8") if isinstance(text, str) else text)
+    except ET.ParseError:
+        return _lenient(text)
+    items: List[FeedItem] = []
+    for el in root.iter():
+        if _local(el.tag) not in ("item", "entry"):
+            continue
+        title = strip_tags(_text(_child(el, "title")))
+        link = _link(el)
+        date_el = _child(el, "pubdate", "published", "updated", "date", "issued", "created", "modified")
+        summary_el = _child(el, "description", "summary", "content", "encoded")
+        source_el = _child(el, "source")
+        items.append(
+            FeedItem(
+                title=title,
+                link=link,
+                date=parse_date(_text(date_el)),
+                summary=strip_tags(_text(summary_el)),
+                source=collapse_ws(_text(source_el)) if source_el is not None else "",
+                source_url=(source_el.get("url") or "") if source_el is not None else "",
+            )
+        )
+        if len(items) >= 200:
+            break
+    return items
+
+
+def _field(block: str, name: str) -> str:
+    m = re.search(rf"<{name}\b[^>]*>(.*?)</{name}>", block, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return ""
+    value = m.group(1).strip()
+    cdata = re.fullmatch(r"<!\[CDATA\[(.*?)\]\]>", value, re.DOTALL)
+    return cdata.group(1) if cdata else value
+
+
+def _lenient(text: str) -> List[FeedItem]:
+    """Regex fallback for malformed feeds (unescaped '&', truncated documents, ...)."""
+    items: List[FeedItem] = []
+    for m in re.finditer(r"<(item|entry)\b[^>]*>(.*?)(?:</\1>|(?=<(?:item|entry)\b)|\Z)", text, re.IGNORECASE | re.DOTALL):
+        block = m.group(2)
+        link = _field(block, "link")
+        if not link:
+            href = re.search(r"<link\b[^>]*href=[\"']([^\"']+)", block, re.IGNORECASE)
+            link = href.group(1) if href else ""
+        date_raw = _field(block, "pubDate") or _field(block, "published") or _field(block, "updated") or _field(block, "dc:date")
+        items.append(
+            FeedItem(
+                title=strip_tags(_field(block, "title")),
+                link=html.unescape(strip_tags(link)),
+                date=parse_date(strip_tags(date_raw)),
+                summary=strip_tags(_field(block, "description") or _field(block, "summary")),
+                source=strip_tags(_field(block, "source")),
+            )
+        )
+        if len(items) >= 200:
+            break
+    return [i for i in items if i.title or i.link]

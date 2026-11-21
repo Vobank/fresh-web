@@ -1,0 +1,292 @@
+"""Fetch a URL and turn it into clean text (HTML, feeds, JSON, plain text, PDF)."""
+
+from __future__ import annotations
+
+import codecs
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from . import __version__
+from .cache import DiskCache
+from .config import Config
+from .dates import iso
+from .extract import extract_html
+from .feeds import is_feed, parse_feed
+from .fetcher import FetchError, Fetcher, Response
+from .pdf import extract_pdf_text
+from .sanitize import clean, collapse_ws, truncate
+from .urls import canonical, host_of
+
+_META_CHARSET = re.compile(rb"""<meta[^>]{0,200}?charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]{2,40})""", re.IGNORECASE)
+_XML_ENCODING = re.compile(rb"""^\s*<\?xml[^>]{0,200}?encoding\s*=\s*["']([A-Za-z0-9_.:-]{2,40})""", re.IGNORECASE)
+_LATIN1_ALIASES = {"iso-8859-1", "iso8859-1", "latin1", "latin-1", "l1", "us-ascii", "ascii", "iso_8859-1"}
+_HTML_TYPES = {"text/html", "application/xhtml+xml"}
+_TEXT_TYPES = {"text/plain", "text/markdown", "text/x-markdown", "text/csv", "text/x-rst", "text/css", "text/javascript", "application/javascript"}
+_JSON_TYPES = {"application/json", "application/ld+json", "application/problem+json", "text/json"}
+_XML_TYPES = {"application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "application/rdf+xml"}
+
+GOOGLE_NEWS_ARTICLE = re.compile(r"^https?://news\.google\.com/(rss/)?articles/", re.IGNORECASE)
+
+
+def _codec(name: Optional[str]) -> Optional[str]:
+    if not name:
+        return None
+    name = name.strip().strip("\"'").lower()
+    if name in _LATIN1_ALIASES:
+        return "cp1252"  # WHATWG: these labels mean windows-1252
+    try:
+        return codecs.lookup(name).name
+    except LookupError:
+        return None
+
+
+def decode_body(body: bytes, header_charset: Optional[str]) -> str:
+    """Decode bytes using BOM > HTTP charset > <meta>/<?xml?> > UTF-8 > windows-1252."""
+    for bom, enc in ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")):
+        if body.startswith(bom):
+            return body[len(bom):].decode(enc, errors="replace")
+    candidates: List[str] = []
+    for name in (header_charset,):
+        enc = _codec(name)
+        if enc:
+            candidates.append(enc)
+    head = body[:4096]
+    for rx in (_META_CHARSET, _XML_ENCODING):
+        m = rx.search(head)
+        if m:
+            enc = _codec(m.group(1).decode("ascii", "ignore"))
+            if enc and enc not in candidates:
+                candidates.append(enc)
+    for enc in candidates:
+        try:
+            return body.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    try:
+        return body.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    if candidates:
+        return body.decode(candidates[0], errors="replace")
+    return body.decode("cp1252", errors="replace")
+
+
+@dataclass
+class Page:
+    url: str
+    final_url: str
+    status: int
+    content_type: str
+    kind: str  # html | feed | json | text | xml | pdf | binary
+    text: str
+    title: str = ""
+    author: str = ""
+    site: str = ""
+    description: str = ""
+    published: str = ""  # full ISO 8601 or ""
+    modified: str = ""
+    lang: str = ""
+    notes: List[str] = field(default_factory=list)
+    hidden_removed: int = 0
+    truncated: bool = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Page":
+        known = {f: data[f] for f in cls.__dataclass_fields__ if f in data}  # type: ignore[attr-defined]
+        return cls(**known)
+
+    @property
+    def published_dt(self) -> Optional[datetime]:
+        return _dt(self.published)
+
+    @property
+    def modified_dt(self) -> Optional[datetime]:
+        return _dt(self.modified)
+
+
+def _dt(value: str) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _sniff(resp: Response, text_head: str) -> str:
+    ctype = resp.content_type
+    body = resp.body.lstrip()[:16]
+    if body.startswith(b"%PDF") or ctype == "application/pdf":
+        return "pdf"
+    lower = text_head.lstrip()[:1000].lower()
+    if ctype in _HTML_TYPES:
+        return "feed" if is_feed(text_head) and "<html" not in lower else "html"
+    if ctype in _JSON_TYPES or ctype.endswith("+json"):
+        return "json"
+    if ctype in _XML_TYPES or ctype.endswith("+xml"):
+        return "feed" if is_feed(text_head) else "xml"
+    if ctype in _TEXT_TYPES or ctype.startswith("text/"):
+        if lower.startswith(("<!doctype html", "<html")):
+            return "html"
+        return "text"
+    if not ctype or ctype in ("application/octet-stream", "binary/octet-stream"):
+        if lower.startswith(("<!doctype html", "<html", "<head")):
+            return "html"
+        if lower.startswith("<?xml") or lower.startswith("<rss") or lower.startswith("<feed"):
+            return "feed" if is_feed(text_head) else "xml"
+        if lower.startswith(("{", "[")):
+            return "json"
+        if resp.body and b"\x00" not in resp.body[:2048]:
+            return "text"
+    return "binary"
+
+
+def _challenge(text: str) -> bool:
+    low = text[:20000].lower()
+    return (
+        "just a moment..." in low
+        or "cf-chl" in low
+        or "challenge-platform" in low
+        or "attention required! | cloudflare" in low
+        or "please enable cookies" in low and "cloudflare" in low
+        or "captcha-delivery.com" in low
+        or "px-captcha" in low
+    )
+
+
+def _needs_js(html: str, extracted: str) -> bool:
+    if len(extracted) >= 400:
+        return False
+    low = html.lower()
+    scripts = low.count("<script")
+    return scripts >= 3 or "enable javascript" in low or "requires javascript" in low or 'id="root"></div>' in low or 'id="__next"' in low
+
+
+def _format_feed(text: str) -> str:
+    items = parse_feed(text)
+    if not items:
+        return ""
+    lines: List[str] = []
+    for i, item in enumerate(items, 1):
+        head = f"{i}. {item.title or '(untitled)'}"
+        if item.date:
+            head += f" · {iso(item.date)}"
+        lines.append(head)
+        if item.link:
+            lines.append(f"   {item.link}")
+        if item.summary:
+            lines.append(f"   {truncate(item.summary, 300)}")
+    return "\n".join(lines)
+
+
+class Reader:
+    def __init__(self, config: Config, fetcher: Fetcher, cache: DiskCache) -> None:
+        self.config = config
+        self.fetcher = fetcher
+        self.cache = cache
+
+    def read(self, url: str, links: str = "dedupe", use_cache: bool = True, timeout: Optional[float] = None) -> Page:
+        url = url.strip()
+        if GOOGLE_NEWS_ARTICLE.match(url):
+            raise FetchError(
+                "unsupported",
+                "news.google.com article links are JavaScript redirects and cannot be read directly; "
+                "use the publisher URL (search with kind='news' returns Bing News results with direct links)",
+            )
+        key = f"v{__version__}|{canonical(url)}|{links}|{url}"
+        if use_cache:
+            hit = self.cache.get("page", key, self.config.read_ttl)
+            if isinstance(hit, dict):
+                try:
+                    page = Page.from_dict(hit)
+                    page.notes = list(page.notes) + ["served from cache"]
+                    return page
+                except TypeError:
+                    pass
+        page = self._fetch_and_parse(url, links, timeout)
+        if use_cache and page.status < 400 and page.kind != "binary":
+            self.cache.set("page", key, page.to_dict())
+        return page
+
+    def _fetch_and_parse(self, url: str, links: str, timeout: Optional[float]) -> Page:
+        resp = self.fetcher.get(url, check_robots=self.config.respect_robots, timeout=timeout)
+        head_text = decode_body(resp.body[:8192], resp.charset)
+        kind = _sniff(resp, head_text)
+        notes: List[str] = []
+        if resp.redirects:
+            notes.append(f"redirected to {resp.final_url}")
+        if resp.truncated:
+            notes.append(f"response truncated at {len(resp.body):,} bytes (size cap)")
+        if not resp.ok():
+            text = decode_body(resp.body, resp.charset) if kind in ("html", "text") else ""
+            hint = ""
+            if _challenge(text):
+                hint = " — the site serves a bot challenge (needs a real browser, e.g. Playwright MCP)"
+            elif resp.status in (401, 403):
+                hint = " — the site refuses automated clients or requires login"
+            elif resp.status == 429:
+                hint = " — rate limited by the site; try later"
+            raise FetchError("http", f"HTTP {resp.status} from {host_of(resp.final_url)}{hint}", resp.status)
+
+        page = Page(url=url, final_url=resp.final_url, status=resp.status, content_type=resp.content_type or "unknown",
+                    kind=kind, text="", notes=notes, truncated=resp.truncated)
+        if kind == "pdf":
+            extracted = extract_pdf_text(resp.body)
+            if extracted:
+                page.text = clean(extracted)
+                notes.append("PDF text extracted with a minimal parser; layout, tables and some characters may be lost")
+            else:
+                page.text = ""
+                notes.append(
+                    "PDF text could not be decoded reliably with the built-in parser "
+                    "(embedded font encodings, scans or encryption). Try an HTML version of the document "
+                    "(e.g. arxiv.org/abs/... instead of /pdf/...)."
+                )
+            page.title = url.rsplit("/", 1)[-1][:200]
+            return page
+        if kind == "binary":
+            notes.append(f"binary content ({page.content_type}, {len(resp.body):,} bytes) is not readable as text")
+            return page
+
+        text = decode_body(resp.body, resp.charset)
+        if kind == "html":
+            if _challenge(text) and len(text) < 60000:
+                notes.append("the site served a bot-challenge page; content is probably missing (needs a real browser)")
+            ex = extract_html(text, resp.final_url, links=links, headers=resp.headers)
+            page.text = ex.markdown
+            page.title = ex.meta.title
+            page.author = ex.meta.author
+            page.site = ex.meta.site
+            page.description = ex.meta.description
+            page.published = ex.meta.published.isoformat() if ex.meta.published else ""
+            page.modified = ex.meta.modified.isoformat() if ex.meta.modified else ""
+            page.lang = ex.meta.lang
+            page.hidden_removed = ex.hidden_removed
+            notes.extend(ex.notes)
+            if _needs_js(text, ex.markdown):
+                notes.append(
+                    "page appears to be rendered by JavaScript; extracted text may be incomplete "
+                    "(fresh-web does not run JS — use a browser tool such as Playwright MCP for this site)"
+                )
+        elif kind == "feed":
+            page.text = _format_feed(text) or clean(text)
+            m = re.search(r"<title[^>]*>(.*?)</title>", text[:5000], re.IGNORECASE | re.DOTALL)
+            page.title = collapse_ws(clean(re.sub(r"<!\[CDATA\[|\]\]>", "", m.group(1)))) if m else ""
+        elif kind == "json":
+            try:
+                data = json.loads(text)
+                page.text = clean(json.dumps(data, indent=1, ensure_ascii=False)) if len(text) < 2_000_000 else clean(text)
+            except ValueError:
+                page.text = clean(text)
+                notes.append("body is not valid JSON; shown as text")
+        else:
+            page.text = clean(text)
+        if not page.text.strip() and kind == "html":
+            notes.append("no readable text found on the page")
+        return page

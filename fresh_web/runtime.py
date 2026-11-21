@@ -1,0 +1,33 @@
+"""Wires configuration, cache, safety and network components together (one per process)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Optional
+
+from .cache import DiskCache
+from .config import Config
+from .fetcher import Fetcher
+from .netguard import NetGuard
+from .ratelimit import HostRateLimiter
+from .reader import Reader
+from .robots import RobotsPolicy
+from .search import SearchEngine
+
+
+class Runtime:
+    def __init__(self, config: Optional[Config] = None) -> None:
+        self.config = config or Config.from_env()
+        c = self.config
+        self.cache = DiskCache(c.cache_dir, c.cache_enabled, c.cache_max_mb)
+        self.limiter = HostRateLimiter(c.host_interval)
+        self.robots = RobotsPolicy(self.cache, c.respect_robots)
+        self.fetcher = Fetcher(c, self.limiter, NetGuard(c.allow_private), robots_check=self.robots.check)
+        self.robots.fetcher = self.fetcher
+        private_fetcher = None
+        if c.searxng_url:
+            # The operator explicitly configured this instance (often on localhost or a LAN):
+            # allow private addresses for it, but never follow redirects away from it.
+            private_fetcher = Fetcher(replace(c, max_redirects=0), self.limiter, NetGuard(True))
+        self.search = SearchEngine(c, self.fetcher, self.cache, private_fetcher)
+        self.reader = Reader(c, self.fetcher, self.cache)

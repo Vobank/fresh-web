@@ -1,0 +1,282 @@
+"""web_research: search, read the best sources in parallel, extract relevant passages with citations.
+
+No LLM calls: passages are verbatim excerpts ranked with BM25 plus small bonuses.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from .fetcher import FetchError
+from .reader import GOOGLE_NEWS_ARTICLE, Page
+from .runtime import Runtime
+from .search import SearchOutcome, SearchResult
+from .urls import canonical, host_of
+
+STOPWORDS = set(
+    """a an the and or but if then else of to in on at by for with from into onto about as is are was were be been
+    being do does did doing have has had having i you he she it we they me him her us them my your his its our their
+    this that these those what which who whom whose when where why how all any both each few more most other some
+    such no nor not only own same so than too very can will just should now there here up down out over under again
+    further once also vs versus get got latest new news recent recently today current currently please tell me
+    explain give find show list best way ways use using""".split()
+)
+_QUESTION_NUMERIC = re.compile(r"\b(when|latest|recent|new|release[sd]?|version|price|cost|how (many|much)|date|year|number|percent|rate)\b", re.I)
+_UNREADABLE_HOSTS = ("youtube.com", "youtu.be", "x.com", "twitter.com", "instagram.com", "facebook.com", "tiktok.com", "linkedin.com")
+_WORD = re.compile(r"[^\W_][\w'+#.-]*", re.UNICODE)
+
+READ_DEADLINE = 40.0
+
+
+def tokenize(text: str) -> List[str]:
+    out = []
+    for raw in _WORD.findall(text.lower()):
+        w = raw.strip(".'-")
+        if len(w) < 2 or w in STOPWORDS:
+            continue
+        if len(w) > 4 and w.endswith("ies"):
+            w = w[:-3] + "y"
+        elif len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+            w = w[:-1]
+        out.append(w)
+    return out
+
+
+def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
+    """Split Markdown into passages of roughly *target* chars along paragraph/sentence boundaries."""
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    passages: List[str] = []
+    buf = ""
+    for para in paragraphs:
+        if para.startswith(("```", "~~~")) and len(para) > hard_max:
+            para = para[:hard_max] + "\n…"
+        if len(para) > hard_max:
+            sentences = re.split(r"(?<=[.!?])\s+", para)
+            chunk = ""
+            for s in sentences:
+                if chunk and len(chunk) + len(s) > target:
+                    passages.append(chunk.strip())
+                    chunk = ""
+                chunk += (" " if chunk else "") + s
+                while len(chunk) > hard_max:
+                    passages.append(chunk[:hard_max].strip())
+                    chunk = chunk[hard_max:]
+            if chunk.strip():
+                passages.append(chunk.strip())
+            continue
+        if buf and len(buf) + len(para) > target:
+            passages.append(buf)
+            buf = ""
+        # Keep a heading attached to the paragraph that follows it.
+        buf = f"{buf}\n\n{para}" if buf else para
+    if buf:
+        passages.append(buf)
+    return [p for p in passages if len(p) > 30 or p.startswith("#")]
+
+
+@dataclass
+class SourcePassages:
+    index: int
+    result: SearchResult
+    page: Page
+    passages: List[Tuple[int, float, str]] = field(default_factory=list)  # (position, score, text)
+
+
+class BM25:
+    def __init__(self, docs: Sequence[List[str]], k1: float = 1.2, b: float = 0.75) -> None:
+        self.k1, self.b = k1, b
+        self.n = len(docs)
+        self.avgdl = (sum(len(d) for d in docs) / self.n) if self.n else 0.0
+        self.df: Dict[str, int] = {}
+        for d in docs:
+            for term in set(d):
+                self.df[term] = self.df.get(term, 0) + 1
+
+    def score(self, query: Sequence[str], doc: List[str]) -> float:
+        if not doc or not self.n:
+            return 0.0
+        tf: Dict[str, int] = {}
+        for t in doc:
+            tf[t] = tf.get(t, 0) + 1
+        s = 0.0
+        for term in set(query):
+            f = tf.get(term)
+            if not f:
+                continue
+            idf = math.log(1 + (self.n - self.df.get(term, 0) + 0.5) / (self.df.get(term, 0) + 0.5))
+            s += idf * f * (self.k1 + 1) / (f + self.k1 * (1 - self.b + self.b * len(doc) / (self.avgdl or 1)))
+        return s
+
+
+def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, List[str]]) -> None:
+    q_terms = tokenize(question)
+    q_bigrams = set(zip(q_terms, q_terms[1:]))
+    wants_numbers = bool(_QUESTION_NUMERIC.search(question))
+    all_docs: List[List[str]] = []
+    tokens: Dict[Tuple[int, int], List[str]] = {}
+    for src in sources:
+        for pos, passage in enumerate(raw[src.index]):
+            toks = tokenize(passage)
+            tokens[(src.index, pos)] = toks
+            all_docs.append(toks)
+    bm25 = BM25(all_docs)
+    for src in sources:
+        for pos, passage in enumerate(raw[src.index]):
+            toks = tokens[(src.index, pos)]
+            s = bm25.score(q_terms, toks)
+            if s > 0:
+                bigrams = set(zip(toks, toks[1:]))
+                s += 0.6 * len(q_bigrams & bigrams)
+                coverage = len(set(q_terms) & set(toks)) / max(1, len(set(q_terms)))
+                s *= 0.6 + 0.8 * coverage
+                if wants_numbers and re.search(r"\d", passage):
+                    s *= 1.15
+                if passage.lstrip().startswith(("|", "```")):
+                    s *= 0.85  # tables/code are dense; prefer prose unless clearly better
+            if pos == 0:
+                s += 0.05  # tiny lead bias for tie-breaking
+            src.passages.append((pos, s, passage))
+
+
+def select(src: SourcePassages, budget: int) -> List[str]:
+    chosen: List[Tuple[int, str]] = []
+    used = 0
+    ranked = sorted(src.passages, key=lambda p: p[1], reverse=True)
+    for pos, score, text in ranked:
+        if score <= 0.05 and chosen:
+            break
+        if len(text) > 900:
+            text = text[:900].rsplit(" ", 1)[0] + " …"
+        if used + len(text) > budget and chosen:
+            continue
+        chosen.append((pos, text))
+        used += len(text)
+        if used >= budget:
+            break
+    chosen.sort()
+    return [t for _, t in chosen]
+
+
+def _readable(r: SearchResult) -> bool:
+    if GOOGLE_NEWS_ARTICLE.match(r.url):
+        return False
+    host = host_of(r.url)
+    return not any(host == h or host.endswith("." + h) for h in _UNREADABLE_HOSTS)
+
+
+def pick_candidates(results: List[SearchResult], limit: int) -> List[SearchResult]:
+    """Prefer readable URLs and domain diversity, keeping rank order."""
+    seen_urls, seen_hosts = set(), set()
+    first: List[SearchResult] = []
+    second: List[SearchResult] = []
+    for r in results:
+        key = canonical(r.url)
+        if key in seen_urls or not _readable(r):
+            continue
+        seen_urls.add(key)
+        host = host_of(r.url)
+        (second if host in seen_hosts else first).append(r)
+        seen_hosts.add(host)
+    return (first + second)[:limit]
+
+
+def interleave(outcomes: List[SearchOutcome]) -> List[SearchResult]:
+    out: List[SearchResult] = []
+    lists = [o.results for o in outcomes]
+    for i in range(max((len(x) for x in lists), default=0)):
+        for lst in lists:
+            if i < len(lst):
+                out.append(lst[i])
+    return out
+
+
+@dataclass
+class ResearchResult:
+    question: str
+    freshness: str
+    outcomes: List[SearchOutcome]
+    sources: List[SourcePassages]
+    failures: List[Tuple[SearchResult, str]]
+    unread: List[SearchResult]
+    elapsed: float
+
+
+def run_research(
+    rt: Runtime,
+    question: str,
+    freshness: str = "any",
+    max_sources: int = 5,
+    kind: str = "auto",
+    max_chars: int = 9000,
+) -> ResearchResult:
+    started = time.monotonic()
+    question = " ".join(question.split())[:500]
+    if not question:
+        raise ValueError("question must not be empty")
+    max_sources = max(1, min(int(max_sources), 8))
+    kinds = [kind] if kind in ("web", "news", "tech") else ["web"]
+    if kind == "auto" and freshness in ("day", "week", "month"):
+        kinds.append("news")
+    with ThreadPoolExecutor(max_workers=len(kinds)) as pool:
+        futures = [pool.submit(rt.search.search, question, k, freshness, max(10, max_sources * 2)) for k in kinds]
+        outcomes = [f.result() for f in futures]
+    results = interleave(outcomes)
+    candidates = pick_candidates(results, max_sources + 3)
+
+    pages: Dict[int, Page] = {}
+    failures: List[Tuple[SearchResult, str]] = []
+    deadline = started + READ_DEADLINE
+    pool = ThreadPoolExecutor(max_workers=min(5, max(1, len(candidates))), thread_name_prefix="fw-read")
+    try:
+        futures = {}
+        queue = list(enumerate(candidates))
+        # Start max_sources reads; start a spare whenever one fails.
+        def launch() -> None:
+            idx, cand = queue.pop(0)
+            futures[pool.submit(rt.reader.read, cand.url, "none", True, rt.config.timeout)] = (idx, cand)
+
+        for _ in range(min(max_sources, len(queue))):
+            launch()
+        while futures and len(pages) < max_sources:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, _ = wait(list(futures), timeout=remaining, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for fut in done:
+                idx, cand = futures.pop(fut)
+                try:
+                    page = fut.result()
+                    if len(page.text.strip()) < 200:
+                        raise FetchError("empty", "no readable text (JavaScript-only page, paywall or binary)")
+                    pages[idx] = page
+                except FetchError as exc:
+                    failures.append((cand, str(exc)))
+                    if queue:
+                        launch()
+                except Exception as exc:  # defensive: one broken page must not sink the brief
+                    failures.append((cand, f"internal error: {type(exc).__name__}"))
+                    if queue:
+                        launch()
+        for fut, (idx, cand) in futures.items():
+            if not fut.done():
+                failures.append((cand, "timed out"))
+    finally:
+        pool.shutdown(wait=False)
+
+    ordered = sorted(pages)[:max_sources]
+    sources = [SourcePassages(i + 1, candidates[idx], pages[idx]) for i, idx in enumerate(ordered)]
+    raw = {s.index: split_passages(s.page.text[:80000]) for s in sources}
+    score_passages(question, sources, raw)
+    budget = max(400, max_chars // max(1, len(sources))) if sources else 0
+    for s in sources:
+        s.passages = [(0, 0.0, t) for t in select(s, budget)]
+    read_urls = {canonical(s.result.url) for s in sources} | {canonical(c.url) for c, _ in failures}
+    unread = [r for r in results if canonical(r.url) not in read_urls][:4]
+    return ResearchResult(question, freshness, outcomes, sources, failures, unread, time.monotonic() - started)

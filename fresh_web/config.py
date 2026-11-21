@@ -1,0 +1,118 @@
+"""Configuration, read once from environment variables into an immutable object."""
+
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import FrozenSet, Mapping, Optional
+
+from . import __version__
+
+DEFAULT_USER_AGENT = f"fresh-web/{__version__} (+https://github.com/Vobank/fresh-web)"
+
+_TRUE = {"1", "true", "yes", "on"}
+_FALSE = {"0", "false", "no", "off"}
+
+
+def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
+    raw = env.get(name, "").strip().lower()
+    if raw in _TRUE:
+        return True
+    if raw in _FALSE:
+        return False
+    return default
+
+
+def _float(env: Mapping[str, str], name: str, default: float, lo: float, hi: float) -> float:
+    raw = env.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return min(max(value, lo), hi)
+
+
+def _int(env: Mapping[str, str], name: str, default: int, lo: int, hi: int) -> int:
+    return int(_float(env, name, float(default), float(lo), float(hi)))
+
+
+def _names(env: Mapping[str, str], name: str) -> FrozenSet[str]:
+    raw = env.get(name, "")
+    return frozenset(p.strip().lower() for p in raw.split(",") if p.strip())
+
+
+def default_cache_dir(env: Mapping[str, str]) -> Path:
+    """Per-user cache directory following platform conventions."""
+    if sys.platform.startswith("win"):
+        base = env.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "fresh-web" / "Cache"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "fresh-web"
+    base = env.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "fresh-web"
+
+
+@dataclass(frozen=True)
+class Config:
+    """All tunables. Construct with :meth:`from_env` or directly in tests."""
+
+    timeout: float = 15.0
+    max_bytes: int = 5_000_000
+    max_redirects: int = 5
+    allow_private: bool = False
+    respect_robots: bool = True
+    cache_enabled: bool = True
+    cache_dir: Optional[Path] = None
+    cache_max_mb: int = 200
+    read_ttl: int = 3600
+    search_ttl: int = 900
+    host_interval: float = 1.0
+    user_agent: str = DEFAULT_USER_AGENT
+    region: str = "en-US"
+    wiki_lang: str = "en"
+    enabled_backends: FrozenSet[str] = field(default_factory=frozenset)
+    disabled_backends: FrozenSet[str] = field(default_factory=frozenset)
+    brave_api_key: str = ""
+    tavily_api_key: str = ""
+    searxng_url: str = ""
+    flag_injection: bool = True
+    log_level: str = "WARNING"
+
+    @classmethod
+    def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Config":
+        env = dict(os.environ if env is None else env)
+        cache_dir_raw = env.get("FRESH_WEB_CACHE_DIR", "").strip()
+        region = env.get("FRESH_WEB_REGION", "").strip() or "en-US"
+        return cls(
+            timeout=_float(env, "FRESH_WEB_TIMEOUT", 15.0, 2.0, 120.0),
+            max_bytes=_int(env, "FRESH_WEB_MAX_BYTES", 5_000_000, 50_000, 50_000_000),
+            max_redirects=_int(env, "FRESH_WEB_MAX_REDIRECTS", 5, 0, 20),
+            allow_private=_bool(env, "FRESH_WEB_ALLOW_PRIVATE", False),
+            respect_robots=env.get("FRESH_WEB_ROBOTS", "respect").strip().lower() != "ignore",
+            cache_enabled=_bool(env, "FRESH_WEB_CACHE", True),
+            cache_dir=Path(cache_dir_raw).expanduser() if cache_dir_raw else default_cache_dir(env),
+            cache_max_mb=_int(env, "FRESH_WEB_CACHE_MAX_MB", 200, 1, 100_000),
+            read_ttl=_int(env, "FRESH_WEB_READ_TTL", 3600, 0, 30 * 86400),
+            search_ttl=_int(env, "FRESH_WEB_SEARCH_TTL", 900, 0, 7 * 86400),
+            host_interval=_float(env, "FRESH_WEB_HOST_INTERVAL", 1.0, 0.0, 30.0),
+            user_agent=env.get("FRESH_WEB_USER_AGENT", "").strip() or DEFAULT_USER_AGENT,
+            region=region,
+            wiki_lang=(env.get("FRESH_WEB_WIKI_LANG", "").strip() or region.split("-")[0] or "en").lower(),
+            enabled_backends=_names(env, "FRESH_WEB_BACKENDS"),
+            disabled_backends=_names(env, "FRESH_WEB_DISABLE_BACKENDS"),
+            brave_api_key=env.get("BRAVE_API_KEY", "").strip(),
+            tavily_api_key=env.get("TAVILY_API_KEY", "").strip(),
+            searxng_url=(env.get("FRESH_WEB_SEARXNG_URL", "") or env.get("SEARXNG_URL", "")).strip().rstrip("/"),
+            flag_injection=_bool(env, "FRESH_WEB_FLAG_INJECTION", True),
+            log_level=(env.get("FRESH_WEB_LOG_LEVEL", "").strip() or "WARNING").upper(),
+        )
+
+    def backend_enabled(self, name: str) -> bool:
+        name = name.lower()
+        if name in self.disabled_backends:
+            return False
+        return not self.enabled_backends or name in self.enabled_backends
