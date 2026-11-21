@@ -127,6 +127,48 @@ class ResearchTests(unittest.TestCase):
 
         self.assertIn("No sources could be read.", format_research(res, now=NOW))
 
+    def test_off_topic_source_is_dropped_and_citations_renumbered(self):
+        results = [
+            SearchResult("Cards", "https://cards.test/x"),
+            SearchResult("Release notes", "https://python.test/notes"),
+            SearchResult("Spare", "https://spare.test/x"),
+        ]
+        pages = dict(self.pages)
+        pages["https://cards.test/x"] = page(
+            "https://cards.test/x",
+            "Trading card news: most announcements land on Fridays; the release date of the next set is unknown. " * 6,
+            title="Card announcements",
+        )
+        rt = FakeRuntime(results, pages)
+        res = run_research(rt, "Python 3.15 release date", max_sources=3, kind="web")
+        self.assertEqual([s.result.url for s in res.sources], ["https://python.test/notes", "https://spare.test/x"])
+        self.assertEqual([s.index for s in res.sources], [1, 2])
+        self.assertEqual([r.url for r in res.off_topic], ["https://cards.test/x"])
+        self.assertNotIn("https://cards.test/x", [r.url for r in res.unread])
+
+        from fresh_web.tools import format_research
+
+        text = format_research(res, now=NOW)
+        self.assertIn("Skipped as off-topic (missing the question's key terms): Cards — https://cards.test/x", text)
+        self.assertIn("Read 2 of 3 source(s)", text)
+        self.assertNotIn("[3]", text)
+
+    def test_version_term_matches_patch_releases(self):
+        results = [SearchResult("Notes", "https://python.test/x")]
+        pages = {"https://python.test/x": page("https://python.test/x", "Python 3.14.0 is out now with free threading. " * 8)}
+        res = run_research(FakeRuntime(results, pages), "Python 3.14 features", max_sources=1, kind="web")
+        self.assertEqual(len(res.sources), 1)
+        self.assertEqual(res.off_topic, [])
+
+    def test_all_off_topic_says_no_relevant_sources(self):
+        results = [SearchResult("Garden", "https://garden.test/x")]
+        pages = {"https://garden.test/x": page("https://garden.test/x", "Tomatoes like sun and regular watering. " * 10)}
+        res = run_research(FakeRuntime(results, pages), "rust borrow checker lifetimes", max_sources=1, kind="web")
+        from fresh_web.tools import format_research
+
+        self.assertEqual(res.sources, [])
+        self.assertIn("No relevant sources could be read.", format_research(res, now=NOW))
+
 
 class FormatTests(unittest.TestCase):
     def test_search_format(self):

@@ -1,13 +1,7 @@
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "sh",
-      "args": [
-        "-c",
-        "cd \"$1\" || exit 1; for p in python3 python py; do if command -v \"$p\" >/dev/null 2>&1 && \"$p\" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then exec \"$p\" -m fresh_web; fi; done; echo 'fresh-web: Python 3.9+ not found (tried python3, python, py)' >&2; exit 127",
-        "fresh-web",
-        "${CLAUDE_PLUGIN_ROOT}"
-      ]
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/fresh-web"
     }
   }
 }

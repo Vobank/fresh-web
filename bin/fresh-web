@@ -1,0 +1,11 @@
+#!/bin/sh
+# Launcher for the fresh-web MCP server: picks a Python 3.9+ interpreter and runs the package
+# from the plugin folder, so nothing has to be pip-installed.
+here="$(cd "$(dirname "$0")/.." && pwd)"
+for py in python3 python; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m fresh_web "$@"
+  fi
+done
+echo "fresh-web: Python 3.9+ not found (install it from https://www.python.org/downloads/)" >&2
+exit 127

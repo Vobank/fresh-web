@@ -262,18 +262,21 @@ def format_research(res: ResearchResult, flag: bool = True, now: Optional[dateti
     for o in res.outcomes:
         ok = ", ".join(f"{k} {v}" for k, v in sorted(o.succeeded.items())) or "no backend succeeded"
         searched.append(f"{o.kind}: {ok}")
-    attempted = len(res.sources) + len(res.failures)
+    attempted = len(res.sources) + len(res.failures) + len(res.off_topic)
     head = [
         f'Research: "{res.question}"',
         f"Today: {now.strftime('%Y-%m-%d')} · freshness={res.freshness} · searched {'; '.join(searched)}",
         f"Read {len(res.sources)} of {attempted} source(s) in {res.elapsed:.1f}s. "
         "Passages are verbatim extracts ranked by lexical relevance (no AI summary): verify, then cite as [n].",
     ]
+    if res.off_topic:
+        head.append("Skipped as off-topic (missing the question's key terms): "
+                    + "; ".join(f"{truncate(r.title, 70)} — {r.url}" for r in res.off_topic))
     failed_backends = {k: v for o in res.outcomes for k, v in o.failed.items()}
     if failed_backends:
         head.append("Search backends failed: " + "; ".join(f"{k} ({v})" for k, v in sorted(failed_backends.items())))
     if not res.sources:
-        tail = ["", "No sources could be read."]
+        tail = ["", "No relevant sources could be read." if res.off_topic else "No sources could be read."]
         tail += [f"- {c.url}: {why}" for c, why in res.failures]
         if res.unread:
             tail.append("Search results you could try with web_read:")

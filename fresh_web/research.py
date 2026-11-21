@@ -149,6 +149,46 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
             src.passages.append((pos, s, passage))
 
 
+def _has_term(term: str, vocab: set) -> bool:
+    if term in vocab:
+        return True
+    if any(c.isdigit() for c in term):  # "3.14" also matches "3.14.0"
+        return any(v.startswith(term + ".") for v in vocab)
+    if len(term) >= 4:  # cheap stemming: "release" ~ "released", "releasing"
+        return any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab)
+    return False
+
+
+def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, List[str]]) -> Dict[int, float]:
+    """Best share of the question's distinct terms found together: the title plus two adjacent passages.
+
+    A search engine sometimes returns pages that match nothing but generic words ("date", "release"),
+    and a stray sidebar link can add the topic word somewhere else on the page; their best passages
+    still score > 0, so relevance needs the terms close together, not merely somewhere in the page.
+    """
+    q_terms = list(dict.fromkeys(tokenize(question)))
+    out: Dict[int, float] = {}
+    for s in sources:
+        if not q_terms:
+            out[s.index] = 1.0
+            continue
+        title = set(tokenize(s.page.title or s.result.title or ""))
+        passages = [set(tokenize(p)) for p in raw[s.index]] or [set()]
+        best = 0
+        for i in range(len(passages)):
+            window = title | passages[i] | (passages[i + 1] if i + 1 < len(passages) else set())
+            best = max(best, sum(1 for t in q_terms if _has_term(t, window)))
+            if best == len(q_terms):
+                break
+        out[s.index] = best / len(q_terms)
+    return out
+
+
+def on_topic(coverage: float) -> bool:
+    """More than half of the question's terms must appear in the source."""
+    return coverage > 0.5
+
+
 def select(src: SourcePassages, budget: int) -> List[str]:
     chosen: List[Tuple[int, str]] = []
     used = 0
@@ -210,6 +250,7 @@ class ResearchResult:
     failures: List[Tuple[SearchResult, str]]
     unread: List[SearchResult]
     elapsed: float
+    off_topic: List[SearchResult] = field(default_factory=list)
 
 
 def run_research(
@@ -279,10 +320,17 @@ def run_research(
     ordered = sorted(pages)[:max_sources]
     sources = [SourcePassages(i + 1, candidates[idx], pages[idx]) for i, idx in enumerate(ordered)]
     raw = {s.index: split_passages(s.page.text[:80000]) for s in sources}
+    coverage = topic_coverage(question, sources, raw)
+    off_topic = [s.result for s in sources if not on_topic(coverage[s.index])]
+    kept = [s for s in sources if on_topic(coverage[s.index])]
+    raw = {i + 1: raw[s.index] for i, s in enumerate(kept)}  # citations stay 1..n without gaps
+    sources = [SourcePassages(i + 1, s.result, s.page) for i, s in enumerate(kept)]
     score_passages(question, sources, raw)
     budget = max(400, max_chars // max(1, len(sources))) if sources else 0
     for s in sources:
         s.passages = [(0, 0.0, t) for t in select(s, budget)]
-    read_urls = {canonical(s.result.url) for s in sources} | {canonical(c.url) for c, _ in failures}
+    read_urls = ({canonical(s.result.url) for s in sources} | {canonical(c.url) for c, _ in failures}
+                 | {canonical(r.url) for r in off_topic})
     unread = [r for r in results if canonical(r.url) not in read_urls and _readable(r)][:4]
-    return ResearchResult(question, freshness, outcomes, sources, failures, unread, time.monotonic() - started)
+    return ResearchResult(question, freshness, outcomes, sources, failures, unread, time.monotonic() - started,
+                          off_topic)
