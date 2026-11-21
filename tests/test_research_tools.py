@@ -115,10 +115,31 @@ class ResearchTests(unittest.TestCase):
         self.assertRegex(text, r'<untrusted-web-content id="[0-9a-f]{8}" source="web research passages">')
 
     def test_budget_is_respected(self):
-        rt = FakeRuntime(self.results, self.pages)
-        res = run_research(rt, "python 3.15 release", max_sources=2, max_chars=2000, kind="web")
+        para = "Python 3.15 release notes: paragraph {i} lists another improvement in the 3.15 release of Python. "
+        long_text = "\n\n".join((para.format(i=i) * 3).strip() for i in range(40))
+        results = [SearchResult("A", "https://a.test/"), SearchResult("B", "https://b.test/")]
+        pages = {r.url: page(r.url, long_text) for r in results}
+        res = run_research(FakeRuntime(results, pages), "python 3.15 release", max_sources=2, max_chars=2000, kind="web")
+        self.assertEqual(len(res.sources), 2)
         total = sum(len(p) for s in res.sources for _, _, p in s.passages)
-        self.assertLessEqual(total, 2000 + 900)
+        self.assertLessEqual(total, 2000)
+        self.assertGreater(total, 1000)  # the budget is actually used, so the bound means something
+
+    def test_off_topic_source_is_replaced_by_a_spare(self):
+        results = [
+            SearchResult("Cards", "https://cards.test/x"),
+            SearchResult("Release notes", "https://python.test/notes"),
+            SearchResult("Spare", "https://spare.test/x"),
+        ]
+        pages = dict(self.pages)
+        pages["https://cards.test/x"] = page(
+            "https://cards.test/x",
+            "Trading card news: most announcements land on Fridays; the release date of the next set is unknown. " * 6,
+            title="Card announcements",
+        )
+        res = run_research(FakeRuntime(results, pages), "Python 3.15 release date", max_sources=2, kind="web")
+        self.assertEqual([s.result.url for s in res.sources], ["https://python.test/notes", "https://spare.test/x"])
+        self.assertEqual([r.url for r in res.off_topic], ["https://cards.test/x"])
 
     def test_no_sources(self):
         rt = FakeRuntime([SearchResult("Blocked", "https://blocked.test/x")], self.pages)

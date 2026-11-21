@@ -276,13 +276,15 @@ def run_research(
     candidates = pick_candidates(results, max_sources + 3)
 
     pages: Dict[int, Page] = {}
+    raws: Dict[int, List[str]] = {}
     failures: List[Tuple[SearchResult, str]] = []
+    off_topic: List[SearchResult] = []
     deadline = started + READ_DEADLINE
     pool = ThreadPoolExecutor(max_workers=min(5, max(1, len(candidates))), thread_name_prefix="fw-read")
     try:
         futures = {}
         queue = list(enumerate(candidates))
-        # Start max_sources reads; start a spare whenever one fails.
+        # Start max_sources reads; start a spare whenever one fails or turns out to be off-topic.
         def launch() -> None:
             idx, cand = queue.pop(0)
             futures[pool.submit(rt.reader.read, cand.url, "none", True, rt.config.timeout)] = (idx, cand)
@@ -302,7 +304,15 @@ def run_research(
                     page = fut.result()
                     if len(page.text.strip()) < 200:
                         raise FetchError("empty", "no readable text (JavaScript-only page, paywall or binary)")
+                    passages = split_passages(page.text[:80000])
+                    coverage = topic_coverage(question, [SourcePassages(0, cand, page)], {0: passages})[0]
+                    if not on_topic(coverage):
+                        off_topic.append(cand)
+                        if queue:
+                            launch()
+                        continue
                     pages[idx] = page
+                    raws[idx] = passages
                 except FetchError as exc:
                     failures.append((cand, str(exc)))
                     if queue:
@@ -311,20 +321,17 @@ def run_research(
                     failures.append((cand, f"internal error: {type(exc).__name__}"))
                     if queue:
                         launch()
+        out_of_time = time.monotonic() >= deadline
         for fut, (idx, cand) in futures.items():
-            if not fut.done():
+            if not fut.done() and out_of_time:
                 failures.append((cand, "timed out"))
+            fut.cancel()  # not needed any more (enough relevant sources); listed as unread instead
     finally:
         pool.shutdown(wait=False)
 
-    ordered = sorted(pages)[:max_sources]
+    ordered = sorted(pages)[:max_sources]  # search rank order; citations are 1..n without gaps
     sources = [SourcePassages(i + 1, candidates[idx], pages[idx]) for i, idx in enumerate(ordered)]
-    raw = {s.index: split_passages(s.page.text[:80000]) for s in sources}
-    coverage = topic_coverage(question, sources, raw)
-    off_topic = [s.result for s in sources if not on_topic(coverage[s.index])]
-    kept = [s for s in sources if on_topic(coverage[s.index])]
-    raw = {i + 1: raw[s.index] for i, s in enumerate(kept)}  # citations stay 1..n without gaps
-    sources = [SourcePassages(i + 1, s.result, s.page) for i, s in enumerate(kept)]
+    raw = {i + 1: raws[idx] for i, idx in enumerate(ordered)}
     score_passages(question, sources, raw)
     budget = max(400, max_chars // max(1, len(sources))) if sources else 0
     for s in sources:
