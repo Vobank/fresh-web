@@ -161,6 +161,51 @@ class RobotsTests(unittest.TestCase):
         robots_calls = [u for u, _ in fetcher.calls if u == "https://s.test/robots.txt"]
         self.assertEqual(len(robots_calls), 1)  # memoised
 
+    def test_rfc9309_wildcards_and_end_anchor(self):
+        p = build_parser("User-agent: *\nDisallow: /*.pdf$\nDisallow: /search*q=\nDisallow: /tmp/*/cache\n")
+        allowed = ["https://s.test/doc.pdf?x=1", "https://s.test/pdf/", "https://s.test/search", "https://s.test/tmp/cache"]
+        refused = ["https://s.test/files/doc.pdf", "https://s.test/search?q=1", "https://s.test/searching?a=1&q=2",
+                   "https://s.test/tmp/a/b/cache/x"]
+        for url in allowed:
+            with self.subTest(url=url):
+                self.assertTrue(p.can_fetch("fresh-web", url))
+        for url in refused:
+            with self.subTest(url=url):
+                self.assertFalse(p.can_fetch("fresh-web", url))
+
+    def test_rfc9309_longest_match_wins_and_allow_wins_ties(self):
+        p = build_parser("User-agent: *\nAllow: /page\nDisallow: /*.php\nDisallow: /folder/\nAllow: /folder/public\n"
+                         "Disallow: /tie\nAllow: /tie\n")
+        self.assertTrue(p.can_fetch("fresh-web", "https://s.test/folder/public/x"))  # longer Allow beats Disallow
+        self.assertFalse(p.can_fetch("fresh-web", "https://s.test/folder/private"))
+        self.assertFalse(p.can_fetch("fresh-web", "https://s.test/page.php"))  # "/*.php" (6) beats "/page" (5)
+        self.assertTrue(p.can_fetch("fresh-web", "https://s.test/tie/x"))  # equal length: Allow wins
+
+    def test_rfc9309_groups(self):
+        text = ("User-agent: FRESH-WEB\nDisallow: /a\n\nUser-agent: other\nUser-agent: fresh-web/2.0\nDisallow: /b\n\n"
+                "User-agent: *\nDisallow: /\n")
+        p = build_parser(text)
+        self.assertFalse(p.can_fetch("fresh-web", "https://s.test/a"))  # case-insensitive agent match
+        self.assertFalse(p.can_fetch("fresh-web", "https://s.test/b"))  # groups for the same agent are merged
+        self.assertTrue(p.can_fetch("fresh-web", "https://s.test/c"))  # '*' does not apply when a group matches
+        self.assertTrue(p.can_fetch("fresh-web", "https://s.test/robots.txt"))
+        star = build_parser("User-agent: freshweb-clone\nDisallow: /\n\nUser-agent: *\nDisallow: /x # comment\nDisallow:\n")
+        self.assertTrue(star.can_fetch("fresh-web", "https://s.test/y"))  # empty Disallow means nothing
+        self.assertFalse(star.can_fetch("fresh-web", "https://s.test/x/1"))
+
+    def test_rfc9309_percent_encoding_is_normalised(self):
+        p = build_parser("User-agent: *\nDisallow: /café\nDisallow: /a%3cb\n")
+        self.assertFalse(p.can_fetch("fresh-web", "https://s.test/caf%C3%A9/menu"))
+        self.assertFalse(p.can_fetch("fresh-web", "https://s.test/a%3Cb"))
+
+    def test_pathological_patterns_are_fast(self):
+        import time
+
+        p = build_parser("User-agent: *\n" + "Disallow: /" + "a*" * 200 + "b$\n")
+        started = time.monotonic()
+        self.assertTrue(p.can_fetch("fresh-web", "https://s.test/" + "a" * 5000))
+        self.assertLess(time.monotonic() - started, 0.5)
+
     def test_disabled_policy(self):
         policy = RobotsPolicy(DiskCache(None, enabled=False), enabled=False)
         self.assertIsNone(policy.check("https://s.test/no-bots/x", 5))
