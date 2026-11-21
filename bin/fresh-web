@@ -1,7 +1,10 @@
 #!/bin/sh
 # Launcher for the fresh-web MCP server: picks a Python 3.9+ interpreter and runs the package
 # from the plugin folder, so nothing has to be pip-installed.
-here="$(cd "$(dirname "$0")/.." && pwd)"
+# `python -m` puts the current directory first on sys.path, so change to the plugin root before
+# exec: otherwise a fresh_web/ package or json.py in the caller's directory would run instead.
+here="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
+cd "$here" || exit 1
 for py in python3 python; do
   if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
     PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m fresh_web "$@"
