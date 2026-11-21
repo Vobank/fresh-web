@@ -28,6 +28,8 @@ _TEXT_TYPES = {"text/plain", "text/markdown", "text/x-markdown", "text/csv", "te
 _JSON_TYPES = {"application/json", "application/ld+json", "application/problem+json", "text/json"}
 _XML_TYPES = {"application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "application/rdf+xml"}
 
+_MEDIA_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}")
+
 GOOGLE_NEWS_ARTICLE = re.compile(r"^https?://news\.google\.com/(rss/)?articles/", re.IGNORECASE)
 
 
@@ -119,6 +121,11 @@ def _dt(value: str) -> Optional[datetime]:
         return None
 
 
+def _safe_ctype(ctype: str) -> str:
+    """The Content-Type is printed in notes: keep it to a plain media type token."""
+    return ctype if _MEDIA_TYPE.fullmatch(ctype or "") else "unknown"
+
+
 def _sniff(resp: Response, text_head: str) -> str:
     ctype = resp.content_type
     body = resp.body.lstrip()[:16]
@@ -199,7 +206,7 @@ class Reader:
                 "news.google.com article links are JavaScript redirects and cannot be read directly; "
                 "use the publisher URL (search with kind='news' returns Bing News results with direct links)",
             )
-        key = f"v{__version__}|{canonical(url)}|{links}|{url}"
+        key = f"v{__version__}|p2|{canonical(url)}|{links}|{url}"
         if use_cache:
             hit = self.cache.get("page", key, self.config.read_ttl)
             if isinstance(hit, dict):
@@ -218,9 +225,7 @@ class Reader:
         resp = self.fetcher.get(url, check_robots=self.config.respect_robots, timeout=timeout)
         head_text = decode_body(resp.body[:8192], resp.charset)
         kind = _sniff(resp, head_text)
-        notes: List[str] = []
-        if resp.redirects:
-            notes.append(f"redirected to {resp.final_url}")
+        notes: List[str] = []  # server-written notes only; page-controlled values go in Page fields
         if resp.truncated:
             notes.append(f"response truncated at {len(resp.body):,} bytes (size cap)")
         if not resp.ok():
@@ -234,7 +239,7 @@ class Reader:
                 hint = " — rate limited by the site; try later"
             raise FetchError("http", f"HTTP {resp.status} from {host_of(resp.final_url)}{hint}", resp.status)
 
-        page = Page(url=url, final_url=resp.final_url, status=resp.status, content_type=resp.content_type or "unknown",
+        page = Page(url=url, final_url=resp.final_url, status=resp.status, content_type=_safe_ctype(resp.content_type),
                     kind=kind, text="", notes=notes, truncated=resp.truncated)
         if kind == "pdf":
             extracted = extract_pdf_text(resp.body)

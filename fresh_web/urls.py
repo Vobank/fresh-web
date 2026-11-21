@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Optional
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 _TRACKING_PREFIXES = ("utm_", "mc_", "pk_", "hsa_", "_hs", "vero_")
 _TRACKING_KEYS = {
@@ -77,6 +78,24 @@ def absolutize(base: str, href: Optional[str]) -> Optional[str]:
     if url.lower().startswith("mailto:"):
         return url
     return url if is_http_url(url) else None
+
+
+def display_url(url: str) -> str:
+    """A URL that is safe to print on one line.
+
+    Whitespace, control and invisible characters, quotes and angle brackets are percent-encoded, so a
+    page-controlled URL (a redirect target, a search result) cannot add lines, words or tags to the output.
+    """
+    out = []
+    for ch in url or "":
+        code = ord(ch)
+        if 0x21 <= code < 0x7F:
+            out.append(quote(ch, safe="") if ch in '"<>\\^`{|}' else ch)
+        elif code >= 0xA0 and unicodedata.category(ch)[0] not in "CZ":
+            out.append(ch)  # readable non-ASCII (IRIs)
+        else:
+            out.append(quote(ch, safe="", errors="replace"))
+    return "".join(out)
 
 
 def strip_fragment(url: str) -> str:

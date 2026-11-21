@@ -115,13 +115,43 @@ def flag_injections(text: str) -> Tuple[str, int]:
     return "\n".join(lines), count
 
 
-_FENCE_RE = re.compile(r"</?\s*untrusted[-_ ]web[-_ ]content[^>]*>", re.IGNORECASE)
+# Envelope look-alikes: "<" and ">" variants, then any tag whose name folds to "untrustedwebcontent"
+# (dash and space variants, fullwidth forms, combining marks, Cyrillic/Greek/Armenian look-alike letters).
+_LT = "<\u2039\u2329\u27e8\u276e\u3008\u02c2\ufe64\uff1c"
+_GT = ">\u203a\u232a\u27e9\u276f\u3009\u02c3\ufe65\uff1e"
+_TAGLIKE_RE = re.compile(f"[{_LT}][^{_LT}{_GT}\n]{{0,160}}[{_GT}]?")
+_CONFUSABLES = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u0451": "e", "\u043e": "o", "\u0441": "c", "\u0440": "p",
+    "\u0455": "s", "\u0501": "d", "\u051d": "w", "\u044c": "b", "\u0442": "t", "\u0433": "r",
+    "\u043f": "n", "\u0438": "u", "\u0446": "u", "\u0456": "i",
+    "\u03bf": "o", "\u03c5": "u", "\u03bd": "v", "\u03c4": "t", "\u03b5": "e", "\u03c1": "p",
+    "\u03f2": "c", "\u03b7": "n", "\u03c9": "w",
+    "\u057d": "u", "\u0578": "n", "\u0585": "o",
+    "\u1d1c": "u", "\u0274": "n", "\u1d1b": "t", "\u0280": "r", "\ua731": "s", "\u1d07": "e",
+    "\u1d05": "d", "\u1d21": "w", "\u0299": "b", "\u1d04": "c", "\u1d0f": "o",
+})
+_FENCE_NAME = "untrustedwebcontent"
+
+
+def _fold_letters(text: str) -> str:
+    """Lower-case ASCII letters left after compatibility folding and look-alike mapping."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    base = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    folded = base.casefold().translate(_CONFUSABLES)
+    return "".join(ch for ch in folded if "a" <= ch <= "z")
+
+
+def _neutralise_fences(body: str) -> str:
+    def repl(m: "re.Match[str]") -> str:
+        return "[removed fake envelope tag]" if _fold_letters(m.group(0)).startswith(_FENCE_NAME) else m.group(0)
+
+    return _TAGLIKE_RE.sub(repl, body)
 
 
 def envelope(body: str, source: str) -> str:
     """Wrap untrusted text in a labelled envelope whose closing tag the page cannot guess."""
     nonce = secrets.token_hex(4)
-    safe = _FENCE_RE.sub("[removed fake envelope tag]", body)
+    safe = _neutralise_fences(body)
     src = source.replace('"', "%22").replace("\n", " ")
     return (
         f'<untrusted-web-content id="{nonce}" source="{src}">\n'

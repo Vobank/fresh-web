@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import http.client
 import logging
+import re
 import socket
 import ssl
 import threading
@@ -25,11 +26,13 @@ from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 from .config import Config
 from .netguard import BlockedAddressError, NetGuard
 from .ratelimit import HostRateLimiter
+from .urls import display_url
 
 log = logging.getLogger("fresh_web.fetch")
 
 _REDIRECTS = {301, 302, 303, 307, 308}
 _CHUNK = 64 * 1024
+_C0_AND_SPACE = "".join(chr(c) for c in range(0x21))
 # Request headers that carry credentials: dropped when a redirect leaves the original origin.
 _CREDENTIAL_HEADERS = {"authorization", "proxy-authorization", "cookie", "x-subscription-token", "x-api-key", "api-key"}
 
@@ -196,7 +199,8 @@ def _inflate_deflate(data: bytes, limit: int) -> bytes:
 
 def _network_error(host: str, exc: Exception) -> FetchError:
     if isinstance(exc, http.client.HTTPException):
-        return FetchError("network", f"{host}: HTTP protocol error: {exc!r}")
+        # Only the exception type: its message can echo bytes the server sent.
+        return FetchError("network", f"{host}: HTTP protocol error ({type(exc).__name__})")
     if "timed out" in str(exc).lower():  # socket.timeout is an OSError subclass
         return FetchError("timeout", f"{host}: timed out")
     if isinstance(exc, ssl.SSLError):
@@ -255,7 +259,9 @@ class Fetcher:
             )
             location = resp_headers.get("location")
             if status in _REDIRECTS and location:
-                nxt = urljoin(current, location.strip())
+                # WHATWG URL parsing drops tabs and newlines (a folded Location header); spaces and
+                # controls are percent-encoded so the URL stays one token wherever it is printed.
+                nxt = display_url(urljoin(current, re.sub(r"[\t\r\n]", "", location).strip(_C0_AND_SPACE)))
                 if status == 303 or (status in (301, 302) and method == "POST"):
                     method, data = "GET", None
                     send_headers = {k: v for k, v in send_headers.items()
