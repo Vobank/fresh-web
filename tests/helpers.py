@@ -109,6 +109,9 @@ class LocalServer:
     def add(self, path: str, status: int = 200, body: bytes = b"", headers: Optional[Dict[str, str]] = None,
             gzip_body: bool = False) -> None:
         def handle(h: _Handler) -> None:
+            length = int(h.headers.get("Content-Length") or 0)
+            if length:
+                h.rfile.read(length)  # an unread request body makes Windows reset the connection
             payload = gzip.compress(body) if gzip_body else body
             h.send_response(status)
             for k, v in (headers or {}).items():
