@@ -552,7 +552,9 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     and a stray sidebar link can add the topic word somewhere else on the page; their best passages
     still score > 0, so relevance needs the terms close together, not merely somewhere in the page.
     """
-    groups = _term_groups(question, _key_terms(tokenize(question, query=True), question))
+    terms = _key_terms(tokenize(question, query=True), question)
+    groups = _term_groups(question, terms)
+    names = _name_terms(question, terms)
     out: Dict[int, float] = {}
     for s in sources:
         if not groups:
@@ -563,10 +565,30 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         best = 0.0
         for i in range(len(passages)):
             window = title | passages[i] | (passages[i + 1] if i + 1 < len(passages) else set())
-            best = max(best, sum(sum(1 for t in g if _has_term(t, window)) / len(g) for g in groups))
+            score = sum(sum(1 for t in g if _has_term(t, window)) / len(g) for g in groups)
+            if names and not any(_has_term(t, window) for t in names):
+                score = min(score, len(groups) / 2)  # not on-topic without one of the question's names
+            best = max(best, score)
             if best == len(groups):
                 break
         out[s.index] = best / len(groups)
+    return out
+
+
+_CAPITALISED = re.compile(r"(?P<start>^|[.!?¿¡:;]\s*)?(?P<word>[^\W\d_][\w'’-]*)")
+
+
+def _name_terms(question: str, terms: List[str]) -> Set[str]:
+    """Coverage terms of the question's capitalised words not at the start of a sentence: names and
+    acronyms ("Токио", "DSGVO", "La Liga"). The most specific words of a question, so a page with none
+    of them ("Население Японии…" for "численность населения Токио") is not on-topic, however many
+    generic words it shares."""
+    keep = set(terms)
+    out: Set[str] = set()
+    for m in _CAPITALISED.finditer(question):
+        word = m.group("word")
+        if m.group("start") is None and word[0].isupper():
+            out.update(t for t in tokenize(word) if t in keep)
     return out
 
 

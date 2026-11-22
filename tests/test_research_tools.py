@@ -112,6 +112,21 @@ class TextTests(unittest.TestCase):
                                 ("Was water found on Mars?", ["water", "found", "mar"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
 
+    def test_a_page_needs_one_of_the_questions_names(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        japan = "Численность населения Японии сокращается пятнадцатый год подряд и составляет 123 миллиона человек."
+        tokyo = "Численность населения Токио составляет около 14 миллионов человек, агломерации - 37 миллионов."
+        self.assertFalse(on_topic(coverage("Какова численность населения Токио?", "Население Японии", japan)))
+        self.assertTrue(on_topic(coverage("Какова численность населения Токио?", "Токио", tokyo)))
+        # the first word of a sentence is no name
+        from fresh_web.research import _name_terms
+        question = "Who won La Liga? Real Madrid or Barcelona, «Мастер»"
+        terms = _key_terms(tokenize(question, query=True), question)
+        self.assertEqual(_name_terms(question, terms), {"la", "liga", "madrid", "barcelona", "мастер"})
+
     def test_kana_word_counts_once(self):
         def coverage(question, title, text):
             src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
