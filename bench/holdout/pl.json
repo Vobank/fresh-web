@@ -20,6 +20,26 @@
           "text": "Wstęp do Tatrzańskiego Parku Narodowego kosztuje 10 zł, bilet ulgowy 5 zł.\n\nBilet można kupić online lub w kasie przy wejściu.\n\nParking na Palenicy trzeba zarezerwować przez internet.\n\nDo Morskiego Oka prowadzi asfaltowa droga o długości dziewięciu kilometrów, a przejście zajmuje około dwóch godzin."
         }
       ]
+    },
+    {
+      "id": "pl-krakow-population",
+      "question": "Ile wynosi populacja Krakowa w 2024 roku?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://pl-krakow-population-0.example/page0",
+          "title": "Kraków w liczbach",
+          "on_topic": true,
+          "text": "Kraków jest drugim co do wielkości miastem w Polsce i stolicą województwa małopolskiego.\n\nWedług danych GUS w Krakowie pod koniec 2024 roku mieszkało około 804 tysięcy osób, a populacja miasta była nieco większa niż rok wcześniej.\n\nWzrost wynika głównie z napływu studentów i osób pracujących w nowych biurach.\n\nW ciągu dnia w mieście przebywa znacznie więcej ludzi, bo wielu mieszkańców okolicznych gmin dojeżdża tu do pracy i na uczelnie.",
+          "golden": "Według danych GUS w Krakowie pod koniec 2024 roku mieszkało około 804 tysięcy osób, a populacja miasta była nieco większa niż rok wcześniej."
+        },
+        {
+          "url": "https://pl-krakow-population-1.example/page1",
+          "title": "Populacja Warszawy w 2024 roku",
+          "on_topic": false,
+          "text": "Warszawa pozostaje największym miastem w Polsce.\n\nPopulacja stolicy w 2024 roku wynosiła około 1,86 miliona osób według danych GUS.\n\nLiczba mieszkańców rośnie od kilku lat, głównie dzięki migracji z innych regionów.\n\nNajwięcej osób mieszka na Mokotowie, a najszybciej rozwijają się Białołęka i Wilanów."
+        }
+      ]
     }
   ]
 }

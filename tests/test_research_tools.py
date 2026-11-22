@@ -203,6 +203,34 @@ class TextTests(unittest.TestCase):
         history = "ラーメンの発祥は中国の麺料理とされ、日本では浅草の来々軒が最初の店といわれています。" * 2
         self.assertFalse(on_topic(coverage("ラーメンの発祥はどこですか", "ラーメン人気店ランキング", ranking)))
         self.assertTrue(on_topic(coverage("ラーメンの発祥はどこですか", "ラーメンの歴史", history)))
+        # ...but a katakana name must be there, as a capitalised name must in a Latin-script question (review #25)
+        tower = "東京タワーは1958年に完成した電波塔で、高さは333メートルです。完成当時は世界一高い自立式鉄塔でした。" * 2
+        skytree = "東京スカイツリーの高さは634メートルで、自立式電波塔としては世界で最も高い建造物です。" * 2
+        self.assertFalse(on_topic(coverage("東京スカイツリーの高さは?", "東京タワーの高さと歴史", tower)))
+        self.assertTrue(on_topic(coverage("東京スカイツリーの高さは?", "東京スカイツリーの概要", skytree)))
+        usj = "ユニバーサル・スタジオ・ジャパンの入場料は大人8600円からで、日によって変わります。" * 3
+        self.assertFalse(on_topic(coverage("ディズニーランドの入場料はいくら?", "USJの入場料", usj)))
+        # an abbreviation keeps the word's beginning: スマートフォン is written スマホ
+        phones = "世帯におけるスマホの普及率は90.6%となり、初めて9割を超えた。個人の保有率は78.9%だった。" * 2
+        self.assertTrue(on_topic(coverage("スマートフォンの普及率は？", "スマホの普及率", phones)))
+
+    def test_polish_names_inflect(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        krakow = ("W Krakowie pod koniec 2024 roku mieszkało około 804 tysięcy osób, a populacja miasta była nieco "
+                  "większa niż rok wcześniej. ") * 2
+        warsaw = "Populacja stolicy w 2024 roku wynosiła około 1,86 miliona osób według danych GUS. " * 3
+        self.assertTrue(on_topic(coverage("Ile wynosi populacja Krakowa w 2024 roku?", "Kraków w liczbach", krakow)))
+        self.assertFalse(on_topic(coverage("Ile wynosi populacja Krakowa w 2024 roku?", "Populacja Warszawy", warsaw)))
+        # the stricter name rule: all but the last letter (two from 8 letters on), never a shorter page word
+        self.assertTrue(_has_term("krakowa", {"krakowie"}, stem=False, name_stem=True))
+        self.assertTrue(_has_term("warszawy", {"warszawie"}, stem=False, name_stem=True))
+        for term, word in (("indiana", "indian"), ("colombia", "colombo"), ("romania", "romance"),
+                           ("krakowa", "krakow"), ("krakowa", "krakowskiego")):
+            self.assertFalse(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
+        self.assertFalse(_has_term("krakowa", {"krakowie"}, stem=False))  # only in a language that inflects names
 
     def test_latin_and_arabic_endings(self):
         for term, word in (("paneli", "panelleri"), ("nufusu", "nufus"), ("fotowoltaika", "fotowoltaiczna"),

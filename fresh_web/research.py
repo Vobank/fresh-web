@@ -438,21 +438,25 @@ def _frame_words(question: str) -> Set[str]:
     ("hangi", "cosa") or two shared ones ("para que") - English ones and the Cyrillic ones."""
     words = set(_FRAME_WORDS[None]) | _FRAME_WORDS["en"]
     words.update(_stem(m.group(m.lastindex).lower()) for m in _EN_FRAME.finditer(question))
+    for lg in _question_languages(question):
+        words |= _FRAME_WORDS.get(lg, frozenset())
+    return words
+
+
+def _question_languages(question: str) -> Set[str]:
+    """The language *question* reads as (question_language), or, for a question too short for that, the
+    languages one of whose own function words ("hangi", "cosa") or two shared ones ("para que") it has."""
     lang = question_language(question)
     if lang:
-        langs = {lang}
-    else:
-        plain: Dict[str, int] = {}
-        ambiguous: Dict[str, int] = {}
-        for m in _TOKEN.finditer(_prepare(question)):
-            if m.lastgroup == "word":
-                for lg, amb in _LANG_OF.get(_normalize_word(m.group()), ()):
-                    counts = ambiguous if amb else plain
-                    counts[lg] = counts.get(lg, 0) + 1
-        langs = {lg for lg in set(plain) | set(ambiguous) if plain.get(lg, 0) >= 1 or ambiguous.get(lg, 0) >= 2}
-    for lg in langs:
-        words |= _FRAME_WORDS[lg]
-    return words
+        return {lang}
+    plain: Dict[str, int] = {}
+    ambiguous: Dict[str, int] = {}
+    for m in _TOKEN.finditer(_prepare(question)):
+        if m.lastgroup == "word":
+            for lg, amb in _LANG_OF.get(_normalize_word(m.group()), ()):
+                counts = ambiguous if amb else plain
+                counts[lg] = counts.get(lg, 0) + 1
+    return {lg for lg in set(plain) | set(ambiguous) if plain.get(lg, 0) >= 1 or ambiguous.get(lg, 0) >= 2}
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
@@ -559,9 +563,10 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
             src.passages.append((pos, s, passage))
 
 
-def _has_term(term: str, vocab: set, stem: bool = True) -> bool:
+def _has_term(term: str, vocab: set, stem: bool = True, name_stem: bool = False) -> bool:
     """Whether *vocab* (a window's words) has *term* or an inflected form of it. *stem* False (names) leaves
-    out the Latin-script stem rule: "Indiana" is not "Indian", "Romania" not "Romani"."""
+    out the Latin-script stem rule: "Indiana" is not "Indian", "Romania" not "Romani". *name_stem* (a name in
+    a question in a language that inflects names, see _NAME_INFLECTING) applies a stricter one instead."""
     if term in vocab:
         return True
     if any(c.isdigit() for c in term):  # "3.14" also matches "3.14.0"
@@ -595,6 +600,15 @@ def _has_term(term: str, vocab: set, stem: bool = True) -> bool:
         head = term[:need]
         return any(v.startswith(head) and len(v) - need <= 6
                    and (len(v) >= len(term) or (len(v) == len(term) - 1 and term[-1] in "aeiouy")) for v in vocab)
+    if name_stem and not stem and len(term) >= 6 and term.isalpha() and term[0] < "Ѐ":
+        # Names inflect too (Polish "Krakowa" ~ "Krakowie", "Warszawy" ~ "Warszawie"), under a stricter rule: all
+        # but the last letter shared (the last two from 8 letters on) and a page word at most two letters longer,
+        # never shorter, so "Indiana" is still not "Indian", "Colombia" not "Colombo", "Romania" not "romance".
+        # Only in languages that inflect names: in English "Columbia" is not "Columbus", in French "Guyane" not
+        # "Guyana".
+        need = len(term) - (2 if len(term) >= 8 else 1)
+        head = term[:need]
+        return any(v.startswith(head) and len(term) <= len(v) <= len(term) + 2 for v in vocab)
     return False
 
 
@@ -608,6 +622,8 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     terms = _key_terms(tokenize(question, query=True), question)
     groups = _term_groups(question, terms)
     names = _name_terms(question, terms)
+    name_stem = bool(names) and bool(_question_languages(question) & _NAME_INFLECTING)
+    kana_names = _katakana_names(question, groups)
     out: Dict[int, float] = {}
     for s in sources:
         if not groups:
@@ -625,10 +641,15 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
             window = title | passages[i] | (passages[i + 1] if i + 1 < len(passages) else set())
             if names:
                 flat = window | title_joined | joined[i] | (joined[i + 1] if i + 1 < len(joined) else set())
-                found = {t for t in names if _has_term(t, window, False) or _has_term(t.replace("-", ""), flat, False)}
-            score = sum(sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
-                        for g in groups)
-            if names and not found:
+                found = {t for t in names
+                         if _has_term(t, window, False, name_stem) or _has_term(t.replace("-", ""), flat, False)}
+            shares = [sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
+                      for g in groups]
+            score = sum(shares)
+            # A katakana word is found when most of its bigrams are (スカイツリー, not just ツリー), or its first
+            # one, which an abbreviation keeps (スマートフォン → スマホ, パーソナルコンピュータ → パソコン).
+            kana_found = any(shares[i] > 0.5 or groups[i][0] in window for i in kana_names)
+            if (names or kana_names) and not (found or kana_found):
                 score = min(score, len(groups) / 2)  # not on-topic without one of the question's names
             best = max(best, score)
             if best == len(groups):
@@ -701,6 +722,22 @@ def _term_groups(question: str, terms: List[str]) -> List[List[str]]:
             by_run[n] = [t]
             groups.append(by_run[n])
     return groups
+
+
+# Latin-script languages whose names take case endings ("populacja Krakowa", "w Krakowie").
+_NAME_INFLECTING = frozenset({"pl"})
+_KATAKANA_RUN = re.compile(f"[{_KATAKANA}]{{3,}}")
+
+
+def _katakana_names(question: str, groups: List[List[str]]) -> List[int]:
+    """Indexes of the *groups* that are a katakana word of 3+ characters. Japanese writes foreign names and
+    loanwords in katakana (スカイツリー, ディズニーランド, ニンテンドースイッチ): like a capitalised name in a
+    Latin-script question, such a word is what tells the question apart from its neighbours, so a page with
+    none of them (東京タワー for 東京スカイツリーの高さ) is not on-topic however many other terms it shares."""
+    if not any("゠" <= c <= "ヿ" or "ｦ" <= c <= "ﾟ" for c in question):
+        return []
+    runs = [set(tokenize(m.group())) for m in _KATAKANA_RUN.finditer(_prepare(question))]
+    return [i for i, g in enumerate(groups) if len(g) >= 2 and any(set(g) <= run for run in runs)]
 
 
 def on_topic(coverage: float) -> bool:
