@@ -139,6 +139,26 @@ class LinearTimeTests(unittest.TestCase):
         self.assertLess(took, 10.0)
         self.assertIn("end", ex.markdown)
 
+    def test_text_split_into_many_pieces_parses_linearly(self):
+        # Each piece was appended to the previous string child: 5 MB of "x</q>" took 28 s.
+        for piece in ("x</q>", "x<!---->"):
+            html = "<html><body><p>" + piece * 600_000 + "</p></body></html>"
+            doc, took = timed(lambda: parse_html(html))
+            self.assertLess(took, 10.0)
+            p = doc.find("p")
+            self.assertEqual(p.children, ["x" * 600_000])
+
+    def test_text_between_tags_dropped_past_the_node_cap(self):
+        with mock.patch("fresh_web.htmldom.MAX_NODES", 3):
+            doc = parse_html("<html><body><p>a<b>b</b>c<i>d</i>e<u>f</u>g</p></body></html>")
+        self.assertEqual(doc.find("p").children, ["abcdefg"])
+
+    def test_text_runs_keep_their_place_between_elements(self):
+        doc = parse_html("<div>one</q> two<b>bold</b>three<!-- c -->four<br>five</div>")
+        div = doc.find("div")
+        shape = [c if isinstance(c, str) else c.tag for c in div.children]
+        self.assertEqual(shape, ["one two", "b", "threefour", "br", "five"])
+
     def test_deeply_nested_divs(self):
         chain = '<div class="share">' * 150 + "word, word, word " * 3 + "</div>" * 150
         html = "<html><body>" + chain * 300 + "</body></html>"

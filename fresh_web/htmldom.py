@@ -117,6 +117,8 @@ class _TreeBuilder(HTMLParser):
         self.title_done = False
         self.nodes = 0
         self.base_href: Optional[str] = None
+        self._run_node: Optional[Node] = None  # node receiving the current run of text
+        self._run: List[str] = []
 
     # -- helpers -------------------------------------------------------------
     def _current(self) -> Node:
@@ -168,6 +170,7 @@ class _TreeBuilder(HTMLParser):
         self.nodes += 1
         if self.nodes > MAX_NODES:
             return
+        self.flush_text()  # pending text precedes the new element
         self._close_implicit(tag)
         parent = self._current()
         node = Node(tag, attr_map, parent)
@@ -219,10 +222,27 @@ class _TreeBuilder(HTMLParser):
         if not data:
             return
         node = self._current()
-        if node.children and isinstance(node.children[-1], str):
-            node.children[-1] += data
-        else:
-            node.children.append(data)
+        if node is not self._run_node:
+            self.flush_text()
+            self._run_node = node
+        self._run.append(data)
+
+    def flush_text(self) -> None:
+        """Attach the pending run of text to its node as one string.
+
+        Text arriving in many pieces (split by stray end tags, comments, or tags dropped past
+        MAX_NODES) is collected in a list and joined once: appending to the last string child
+        each time copied it again and again (quadratic; 5 MB took 28 s).
+        """
+        if self._run:
+            node = self._run_node
+            text = "".join(self._run)
+            self._run = []
+            if node.children and isinstance(node.children[-1], str):
+                node.children[-1] += text
+            else:
+                node.children.append(text)
+        self._run_node = None
 
 
 class Document:
@@ -245,4 +265,5 @@ def parse_html(html: str) -> Document:
         builder.close()
     except (AssertionError, ValueError, IndexError):  # very malformed markup: keep what we have
         pass
+    builder.flush_text()
     return Document(builder.root, "".join(builder.title_parts).strip(), builder.json_ld, builder.base_href)
