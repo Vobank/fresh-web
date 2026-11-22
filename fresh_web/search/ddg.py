@@ -129,4 +129,4 @@ class DuckDuckGo(Backend):
             if results or "no-results" in html or "No results." in html:
                 return results[:limit]
             errors.append("no parsable results (page layout may have changed)")
-        raise BackendError("; ".join(errors) or "failed")
+        raise BackendError("; ".join(dict.fromkeys(errors)) or "failed")  # both endpoints often fail alike

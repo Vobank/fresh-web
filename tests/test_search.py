@@ -65,7 +65,7 @@ class DuckDuckGoTests(unittest.TestCase):
         })
         with self.assertRaises(BackendError) as ctx:
             DuckDuckGo(fetcher).search("x", "any", 5)
-        self.assertIn("bot challenge", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), "bot challenge")  # once, not once per endpoint
 
     def test_layout_change_is_reported(self):
         fetcher = FakeFetcher({"https://": (200, HTML, b"<html><body><div class='new-layout'>results</div></body></html>")})
