@@ -147,7 +147,7 @@ More results (not read):
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | 0-30 секунд | Минимальный интервал между стартами запросов к одному хосту. |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<версия> (+https://github.com/Vobank/fresh-web)` | строка | User-Agent запросов. `robots.txt` всегда сверяется для токена `fresh-web` (его группа, иначе `*`), что бы здесь ни стояло. |
 | `FRESH_WEB_REGION` | `en-US` | локаль, например `ru-RU` | Регион поиска и `Accept-Language`. |
-| `FRESH_WEB_WIKI_LANG` | языковая часть региона | например `ru` | Языковой раздел Wikipedia. |
+| `FRESH_WEB_WIKI_LANG` | языковая часть региона | например `ru` | Языковой раздел Wikipedia для запросов латиницей; запросы на другой письменности (кириллица, CJK, арабская, иврит, греческая, деванагари, тайская) идут в раздел этой письменности. |
 | `FRESH_WEB_BACKENDS` | пусто (все) | список через запятую | Белый список бэкендов. |
 | `FRESH_WEB_DISABLE_BACKENDS` | пусто | список через запятую | Чёрный список бэкендов (например `google-news`). |
 | `BRAVE_API_KEY` | пусто | ключ | Добавляет Brave Search как дополнительный бэкенд. |
@@ -220,7 +220,7 @@ More results (not read):
 python -m unittest discover -s tests -t .
 ```
 
-235 тестов; они используют локальные серверы на `127.0.0.1` и заглушки, без интернета. CI гоняет их на Linux, macOS и Windows
+242 теста; они используют локальные серверы на `127.0.0.1` и заглушки, без интернета. CI гоняет их на Linux, macOS и Windows
 с Python 3.9 и 3.13 и запускает каждый лаунчер с MCP-запросом `initialize`. Модель угроз: [SECURITY.md](SECURITY.md), история изменений: [CHANGELOG.md](CHANGELOG.md).
 
 ## Лицензия

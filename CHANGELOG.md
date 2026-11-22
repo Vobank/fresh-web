@@ -42,6 +42,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #7: `web_research` handles apostrophes: `Python's` had become `python'` (edge trim, then the plural rule)
+  and matched nothing, so "Python's GIL removal status" skipped every source. Typographic apostrophes are normalised,
+  a trailing `'s` or `'` is dropped before the plural rule, and French/Italian elided articles are stripped
+  (`l'Australie` ~ `l’Australie`, `qu'est-ce`, `dell'Italia`).
+- Review #7: foreign stopwords that are also English words (`comment`, `pour`, `actual`, `os`, `em`, `la`, `des`,
+  `est`, `com`, `aux`, `con`, `von`, `et`, German `hat`/`die`/`war`/`mit`...) are dropped only when the text reads as
+  that language (two of its unambiguous function words, one plus its accented letters or two ambiguous ones, or
+  `¿`/`¡`): "YAML comment syntax", "best OS for programming", "LA weather forecast" and "em vs rem CSS" keep them.
+  More question words are stopwords: German `viele`/`viel` ("Wie viele Einwohner hat Berlin?" keeps only
+  `einwohner`, `berlin`), Spanish `tiene`/`tienen` and unaccented `cuantos`, Spanish `hay` (Spanish text only),
+  French `est-ce`/`a-t-il`, Portuguese `tem`/`têm`/`há`, Russian/Ukrainian `что такое`/`що таке`, `має`, `як`, `де`.
+- Review #7: Russian/Ukrainian stem matching is tighter: two letters are cut only from words of six or more letters,
+  one from shorter ones, and at most three may follow (one for four-letter words): `страна` no longer matches
+  `страница`, `рубля` `рубрики`, `токио` `токены`; `население` ~ `населения` and `цена` ~ `цены` still match.
+- Review #7: the Wikipedia fallback searches the edition of the query's script (Cyrillic → `ru`, or `uk` with
+  `і ї є ґ`; kana → `ja`, Han → `zh`, Hangul → `ko`, Arabic → `ar` or `fa`, Hebrew, Greek, Devanagari, Thai) instead
+  of always `FRESH_WEB_WIKI_LANG`, which still applies to Latin-script queries and to its own script.
+- Review #7: PDF text keeps TeX ligatures and special glyphs: each page's fonts are resolved and the current font is
+  tracked, so codes a font's `/Encoding /Differences` maps to known glyph names (`fi`, `fl`, `ffi`, `Lslash`,
+  `dotlessi`, `quoteright`, `endash`, `uniXXXX`...) and its `/ToUnicode` CMap are applied (arXiv 1706.03762:
+  `signi\x02cantly` → `significantly`, `Łukasz Kaiser`). Without an `/Info` title the first page's largest upright
+  text is used when it stands out and is at most 200 characters ("Attention Is All You Need", not "1706.03762").
 - Review #6: highlighted code keeps its comments: inside `<pre>`/`<code>` the class names `token comment` and
   `hljs-comment` are syntax tokens, not page comments, and brackets there are code (`x = load(# inline)` had become
   `x = load`; Docusaurus code lost its `// ...` lines).
@@ -109,7 +131,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `web_read` output: the first line is the requested `URL:`; title, author, site and `Redirected to:` are the first
   lines inside the envelope.
 - `FRESH_WEB_USER_AGENT` is documented as not changing `robots.txt` matching, which always uses the `fresh-web` token.
-- CI starts each launcher with an MCP `initialize` request; 235 tests.
+- CI starts each launcher with an MCP `initialize` request; 242 tests.
 
 ## [0.1.0] - 2026-11-21
 
