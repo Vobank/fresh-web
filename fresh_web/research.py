@@ -60,7 +60,7 @@ _LANG_WORDS: Dict[str, Tuple[str, str]] = {
            "comment pour des est aux le les du au ce sur la en se et il un ma ne mon sa son mes ont elle ces"),
     "pt": ("""qual quais quem quando onde quantos quantas porque são uma nos das atual hoje  têm há está estão
             ao aos pela pelos pelas seu sua seus suas mais isso isto também muito""",
-           "os em na nas dos com para quanto quanta da um pelo tem foi que"),
+           "os em na nas dos com para quanto quanta da um pelo tem foi que do no"),
     "de": ("""welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das ein
            eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt
            viele viel vielen  nicht ich sie auch noch wird werden wurde wurden kann können über""",
@@ -153,6 +153,37 @@ def _han_tokens(run: str, out: List[str]) -> None:
                 out.append(part[i:i + 2])
 
 
+def _prepare(text: str) -> str:
+    """Lower-cased text with plain apostrophes, composed letters and Turkish İ as a plain i."""
+    if "’" in text or "ʼ" in text:  # typographic apostrophes: "Tokyo’s", "l’Australie"
+        text = text.replace("’", "'").replace("ʼ", "'")
+    if text.isascii():
+        return text.lower()
+    # Decomposed input ("Ju\u0308rgen") is composed first. Turkish dotted capital I lowers to "i" plus a
+    # combining dot, which would split "İstanbul" in two: it becomes a plain "i".
+    text = unicodedata.normalize("NFC", text).replace("İ", "i")
+    return text.lower().replace("i\u0307", "i")
+
+
+def question_language(text: str) -> Optional[str]:
+    """The Latin-script language other than English that *text* reads as ("¿Cuál es la capital de
+    Australia?" → "es", "Ile mieszkańców ma Wrocław?" → "pl"), or None: one of fr es pt de it tr pl."""
+    text = _prepare(text)
+    plain: Dict[str, int] = {}
+    ambiguous: Dict[str, int] = {}
+    for m in _TOKEN.finditer(text):
+        if m.lastgroup == "word":
+            for lang, amb in _LANG_OF.get(_normalize_word(m.group()), ()):
+                counts = ambiguous if amb else plain
+                counts[lang] = counts.get(lang, 0) + 1
+    found = _foreign_languages(text, plain, ambiguous)
+    if not found:
+        return None
+    # Words several languages share ("que", "da", "ile"): the language with the most evidence wins.
+    return max(sorted(found), key=lambda lang: 2 * plain.get(lang, 0) + ambiguous.get(lang, 0)
+               + 2 * sum(1 for c in set(text) if c in _LANG_LETTERS[lang]))
+
+
 def tokenize(text: str, query: bool = False) -> List[str]:
     """Topic terms of *text*. With *query* (the user's question), a foreign function word that is also
     an English word ("es", "la", "comment") is dropped when the question reads as that language. Pages
@@ -162,15 +193,7 @@ def tokenize(text: str, query: bool = False) -> List[str]:
     out: List[str] = []
     if "教" in text or "知" in text:
         text = _JA_REQUEST.sub(" ", text)
-    if "’" in text or "ʼ" in text:  # typographic apostrophes: "Tokyo’s", "l’Australie"
-        text = text.replace("’", "'").replace("ʼ", "'")
-    if not text.isascii():
-        # Decomposed input ("Ju\u0308rgen") is composed first. Turkish dotted capital I lowers to "i" plus a
-        # combining dot, which would split "İstanbul" in two: it becomes a plain "i".
-        text = unicodedata.normalize("NFC", text).replace("İ", "i")
-        text = text.lower().replace("i\u0307", "i")
-    else:
-        text = text.lower()
+    text = _prepare(text)
     plain: Dict[str, int] = {}  # language -> how many of its always-dropped words the text has
     ambiguous: Dict[str, int] = {}
     held: List[Tuple[int, str]] = []  # (position in out, word) of words that are stopwords only in some languages

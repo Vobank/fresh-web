@@ -33,15 +33,19 @@ _PERSIAN = re.compile("[پچژگ]")  # پ چ ژ گ
 
 
 def lang_for_query(query: str, configured: str) -> str:
-    """The Wikipedia language for *query*: the configured one for Latin-script queries (and for queries
-    in the configured language's script), otherwise the main language of the query's script, so
+    """The Wikipedia language for *query*: for a Latin-script query, the language it reads as when that
+    is French, Spanish, Portuguese, German, Italian, Turkish or Polish ("¿Cuál es la capital de
+    Australia?" searches es.wikipedia.org), else the configured one; for queries in another script, the
+    configured language when it is written in that script, otherwise the script's main language, so
     "Население Токио" searches ru.wikipedia.org and "東京の人口" ja.wikipedia.org."""
     counts: Dict[str, int] = {name: len(pattern.findall(query)) for name, pattern, _, _ in _SCRIPTS}
     if counts["kana"]:  # Japanese mixes kana with Han characters
         counts["kana"] += counts.pop("han")
     name, n = max(counts.items(), key=lambda item: item[1])
     if n < 2:  # a stray symbol ("π", "€") does not make a query Greek or Arabic
-        return configured
+        from ..research import question_language  # imported here: research imports the search package
+
+        return question_language(query) or configured
     _, _, lang, same = next(entry for entry in _SCRIPTS if entry[0] == name)
     # Letters Russian and Arabic lack: і ї є ґ are Ukrainian, پ چ ژ گ Persian.
     if name == "cyrillic" and _UKRAINIAN.search(query) and configured not in ("uk", "be", "be-tarask"):

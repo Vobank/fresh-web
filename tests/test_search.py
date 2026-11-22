@@ -152,6 +152,26 @@ class ApiBackendTests(unittest.TestCase):
         self.assertTrue(fetcher.calls[0][0].startswith("https://ru.wikipedia.org/w/api.php?"))
         self.assertTrue(results[0].url.startswith("https://ru.wikipedia.org/wiki/"))
 
+    def test_wikipedia_language_follows_a_latin_script_question(self):
+        for query, configured, lang in (("¿Cuál es la capital de Australia?", "en", "es"),
+                                        ("Quelle est la capitale de l'Australie ?", "en", "fr"),
+                                        ("Qual é a população do Brasil?", "en", "pt"), ("Qual é a capital do Brasil?", "en", "pt"),
+                                        ("Wie viele Einwohner hat Berlin?", "en", "de"),
+                                        ("Chi ha scritto la Divina Commedia", "en", "it"),
+                                        ("İstanbul'un nüfusu ne kadar?", "en", "tr"),
+                                        ("Ile mieszkańców ma Wrocław?", "en", "pl"),
+                                        ("Kto wygrał wybory prezydenckie w Polsce?", "de", "pl"),
+                                        ("Wie viele Einwohner hat Berlin?", "de", "de"),
+                                        # English questions, and words that are also English, keep the configured one.
+                                        ("La Liga top scorer 2026", "en", "en"), ("Die Hard filming location", "en", "en"),
+                                        ("Les Misérables cast", "fr", "fr"), ("Transformer Architektur", "de", "de"),
+                                        ("Kim Jong Un age", "en", "en")):
+            self.assertEqual(lang_for_query(query, configured), lang, query)
+        fetcher = FakeFetcher({"https://es.wikipedia.org/w/api.php": (200, JSON, fixture_bytes("wikipedia_search.json"))})
+        results = Wikipedia(fetcher, lang="en").search("¿Cuántos habitantes tiene Madrid?", "any", 5)
+        self.assertTrue(fetcher.calls[0][0].startswith("https://es.wikipedia.org/w/api.php?"))
+        self.assertTrue(results[0].url.startswith("https://es.wikipedia.org/wiki/"))
+
     def test_bad_json_and_http_errors(self):
         for route, needle in [((200, JSON, b"not json"), "not JSON"), ((429, JSON, b"{}"), "429"), ((403, JSON, b"{}"), "denied"),
                               ((500, JSON, b"{}"), "HTTP 500"), ((200, JSON, b'{"x": 1}'), "unexpected")]:
