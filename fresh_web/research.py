@@ -505,6 +505,8 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
                     s *= 1.15
                 if passage.lstrip().startswith(("|", "```")):
                     s *= 0.85  # tables/code are dense; prefer prose unless clearly better
+                if len(passage) < 200:
+                    s *= 0.5 + len(passage) / 400
             if pos == 0:
                 s += 0.05  # tiny lead bias for tie-breaking
             src.passages.append((pos, s, passage))

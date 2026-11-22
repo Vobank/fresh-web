@@ -112,6 +112,17 @@ class TextTests(unittest.TestCase):
                                 ("Was water found on Mars?", ["water", "found", "mar"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
 
+    def test_a_one_line_passage_does_not_outrank_the_explanation(self):
+        from fresh_web.research import score_passages
+        short = "Am effizientesten arbeitet eine Wärmepumpe mit niedrigen Vorlauftemperaturen."
+        long = ("Viele Hausbesitzer suchen eine Alternative zur Gasheizung. Eine Wärmepumpe entzieht der Umgebung "
+                "Wärme, ein Verdichter hebt das Kältemittel auf ein höheres Temperaturniveau, und diese Wärme wird "
+                "an das Heizsystem abgegeben. Strom braucht sie nur für den Verdichter.")
+        src = SourcePassages(1, SearchResult("Wärmepumpe", "https://x.test/"), page("https://x.test/", long + short))
+        score_passages("Wie funktioniert die Wärmepumpe?", [src], {1: [long, short]})
+        scores = {text: s for _, s, text in src.passages}
+        self.assertGreater(scores[long], scores[short])
+
     def test_a_page_needs_one_of_the_questions_names(self):
         def coverage(question, title, text):
             src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
