@@ -456,6 +456,39 @@ class ToolScopeTests(unittest.TestCase):
         self.assertEqual(len(res.sources), 2)
         self.assertEqual(res.failures, [])
 
+    def test_research_checks_every_redirect_hop_before_it_is_fetched(self):
+        text = "Python 3.15 was released on October 1, 2026 with a new JIT compiler and faster startup. " * 5
+        results = [SearchResult("Moved", "https://python.org/old-news"),
+                   SearchResult("Notes", "https://docs.python.org/3/whatsnew/3.15.html")]
+        hops = {results[0].url: ["https://www.python.org/old-news", "https://evil.example/landing"],
+                results[1].url: []}
+        checked = []
+
+        class HopReader:
+            """Follows a scripted redirect chain, asking url_check about each hop as the fetcher does."""
+
+            def read(self, url, links="dedupe", use_cache=True, timeout=None, url_check=None):
+                for hop in [url] + hops[url]:
+                    reason = url_check(hop) if url_check else None
+                    checked.append(hop)
+                    if reason:
+                        raise FetchError("scope", reason)
+                final = ([url] + hops[url])[-1]
+                return Page(url=url, final_url=final, status=200, content_type="text/html", kind="html", text=text,
+                            title="What's New In Python 3.15")
+
+        rt = FakeRuntime(results, {})
+        rt.reader = HopReader()
+        res = run_research(rt, "When was Python 3.15 released?", kind="web", include_domains=["python.org"])
+        self.assertEqual([s.result.url for s in res.sources], [results[1].url])
+        self.assertEqual([(c.url, why) for c, why in res.failures],
+                         [(results[0].url, "redirected outside the domain scope (to evil.example)")])
+        self.assertIn("https://evil.example/landing", checked)  # refused when checked, before being fetched
+        # Without a scope no check is passed and the redirect is followed.
+        checked.clear()
+        res = run_research(rt, "When was Python 3.15 released?", kind="web")
+        self.assertEqual(len(res.sources), 2)
+
     def test_research_with_nothing_in_scope_says_so(self):
         results = [SearchResult("Wiki", "https://en.wikipedia.org/wiki/Python")]
         res = run_research(FakeRuntime(results, {}), "python release", kind="web", include_domains=["python.org"])

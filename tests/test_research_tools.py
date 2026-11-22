@@ -382,7 +382,7 @@ class FakeReader:
     def __init__(self, pages):
         self.pages = pages
 
-    def read(self, url, links="dedupe", use_cache=True, timeout=None):
+    def read(self, url, links="dedupe", use_cache=True, timeout=None, url_check=None):
         value = self.pages[url]
         if isinstance(value, Exception):
             raise value

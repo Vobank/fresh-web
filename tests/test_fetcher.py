@@ -183,6 +183,34 @@ class FetcherTests(unittest.TestCase):
         self.assertEqual(ctx.exception.kind, "robots")
         self.assertEqual(fetcher.get(self.url("/hello")).status, 200)  # not checked unless asked
 
+    def test_url_check_refuses_a_hop_before_it_is_contacted(self):
+        robots_asked = []
+
+        def robots(url, wait):
+            robots_asked.append(url)
+            return None
+
+        guard = PretendPublicGuard(False)
+        resolved = []
+        original = guard.resolve
+        guard.resolve = lambda host, port: (resolved.append(host), original(host, port))[1]
+        fetcher = Fetcher(test_config(), HostRateLimiter(0), guard, robots_check=robots)
+        seen = []
+
+        def in_scope(url):
+            seen.append(url)
+            return None if url.startswith(self.server.base) else "redirected outside the domain scope (to localhost)"
+
+        with self.assertRaises(FetchError) as ctx:
+            fetcher.get(self.url("/to-localhost"), check_robots=True, url_check=in_scope)
+        self.assertEqual(ctx.exception.kind, "scope")
+        self.assertIn("outside the domain scope", str(ctx.exception))
+        self.assertEqual(seen, [self.url("/to-localhost"), f"http://localhost:{self.server.port}/hello"])
+        # Neither the page nor the robots.txt of the refused host was asked for.
+        self.assertEqual(robots_asked, [self.url("/to-localhost")])
+        self.assertEqual(resolved, ["127.0.0.1"])
+        self.assertEqual(fetcher.get(self.url("/redirect"), url_check=in_scope).status, 200)
+
 
 def _trickle_body(h):
     h.send_response(200)

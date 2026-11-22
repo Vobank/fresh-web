@@ -90,7 +90,7 @@ class _Reader:
     def __init__(self, pages: Dict[str, Page]) -> None:
         self.pages = pages
 
-    def read(self, url, links="dedupe", use_cache=True, timeout=None) -> Page:
+    def read(self, url, links="dedupe", use_cache=True, timeout=None, url_check=None) -> Page:
         return self.pages[url]
 
 

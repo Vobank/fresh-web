@@ -837,9 +837,16 @@ def run_research(
         futures = {}
         queue = list(enumerate(candidates))
         # Start max_sources reads; start a spare whenever one fails or turns out to be off-topic.
+        def outside_scope(url: str) -> Optional[str]:
+            # Asked before every hop: a redirect out of the scope is refused before that host (or its
+            # robots.txt) is contacted at all.
+            return None if scope.allows(url) else f"redirected outside the domain scope (to {host_of(url) or '?'})"
+
+        scoped_read = {"url_check": outside_scope} if scope.active else {}
+
         def launch() -> None:
             idx, cand = queue.pop(0)
-            futures[pool.submit(rt.reader.read, cand.url, "none", True, rt.config.timeout)] = (idx, cand)
+            futures[pool.submit(rt.reader.read, cand.url, "none", True, rt.config.timeout, **scoped_read)] = (idx, cand)
 
         for _ in range(min(max_sources, len(queue))):
             launch()
@@ -855,7 +862,7 @@ def run_research(
                 try:
                     page = fut.result()
                     if scope.active and not scope.allows(page.final_url or cand.url):
-                        # The search result was in scope, the page it redirected to is not: not cited.
+                        # A page served from the cache was not checked hop by hop: its final URL still counts.
                         host = host_of(page.final_url) or "?"
                         raise FetchError("scope", f"redirected outside the domain scope (to {host})")
                     if len(page.text.strip()) < 200:

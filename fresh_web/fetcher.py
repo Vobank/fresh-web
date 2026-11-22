@@ -285,7 +285,10 @@ class Fetcher:
         max_bytes: Optional[int] = None,
         timeout: Optional[float] = None,
         pace: bool = True,
+        url_check: Optional[Callable[[str], Optional[str]]] = None,
     ) -> Response:
+        """Fetch *url*, following redirects. *url_check*, when given, is asked about every hop before anything
+        is sent to it (or to its robots.txt): a reason string refuses the hop with FetchError("scope")."""
         cap = max_bytes or self.config.max_bytes
         budget = timeout or self.config.timeout
         deadline = time.monotonic() + budget
@@ -296,6 +299,10 @@ class Fetcher:
         first_origin = _origin(current)
         for _hop in range(self.config.max_redirects + 1):
             scheme, host, port = validate_url(current)
+            if url_check is not None:
+                reason = url_check(current)
+                if reason:
+                    raise FetchError("scope", reason)
             if check_robots and self.robots_check is not None:
                 reason = self.robots_check(current, max(0.5, deadline - time.monotonic()))
                 if reason:

@@ -8,7 +8,7 @@ import json
 import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import unquote, urlsplit
 
 from . import __version__
@@ -221,7 +221,10 @@ class Reader:
         self.fetcher = fetcher
         self.cache = cache
 
-    def read(self, url: str, links: str = "dedupe", use_cache: bool = True, timeout: Optional[float] = None) -> Page:
+    def read(self, url: str, links: str = "dedupe", use_cache: bool = True, timeout: Optional[float] = None,
+             url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:
+        """Fetch and extract *url*. *url_check* is asked about every hop before it is contacted (see
+        Fetcher.request); a page served from the cache is not re-checked, so callers check its final_url."""
         url = url.strip()
         if GOOGLE_NEWS_ARTICLE.match(url):
             raise FetchError(
@@ -239,13 +242,15 @@ class Reader:
                     return page
                 except TypeError:
                     pass
-        page = self._fetch_and_parse(url, links, timeout)
+        page = self._fetch_and_parse(url, links, timeout, url_check)
         if use_cache and page.status < 400 and page.kind != "binary":
             self.cache.set("page", key, page.to_dict())
         return page
 
-    def _fetch_and_parse(self, url: str, links: str, timeout: Optional[float]) -> Page:
-        resp = self.fetcher.get(url, check_robots=self.config.respect_robots, timeout=timeout)
+    def _fetch_and_parse(self, url: str, links: str, timeout: Optional[float],
+                         url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:
+        kwargs = {"url_check": url_check} if url_check is not None else {}
+        resp = self.fetcher.get(url, check_robots=self.config.respect_robots, timeout=timeout, **kwargs)
         head_text = decode_body(resp.body[:8192], resp.charset)
         kind = _sniff(resp, head_text)
         notes: List[str] = []  # server-written notes only; page-controlled values go in Page fields
