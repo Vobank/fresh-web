@@ -10,7 +10,8 @@ import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+from urllib.parse import urlsplit
 
 from .fetcher import FetchError
 from .reader import GOOGLE_NEWS_ARTICLE, Page
@@ -216,20 +217,42 @@ def _readable(r: SearchResult) -> bool:
     return not any(host == h or host.endswith("." + h) for h in _UNREADABLE_HOSTS)
 
 
-def pick_candidates(results: List[SearchResult], limit: int) -> List[SearchResult]:
-    """Prefer readable URLs and domain diversity, keeping rank order."""
-    seen_urls, seen_hosts = set(), set()
-    first: List[SearchResult] = []
-    second: List[SearchResult] = []
+_HUB_PATH = re.compile(r"(?:^|/)(?:index\.[a-z]{3,5})?$", re.IGNORECASE)
+
+
+def _specificity(r: SearchResult, terms: Set[str]) -> float:
+    """How well a result's title names the question's terms; index/hub pages lose ties."""
+    score = float(len(terms & set(tokenize(r.title or ""))))
+    if _HUB_PATH.search(urlsplit(r.url).path or "/"):
+        score -= 0.5
+    return score
+
+
+def pick_candidates(results: List[SearchResult], limit: int, question: str = "") -> List[SearchResult]:
+    """Prefer readable URLs and domain diversity, keeping rank order between hosts.
+
+    Each host's first slot goes to its result whose title best matches the question (rank breaks
+    ties), not simply to its first result: "What's new in Python 3.15" beats the docs' "What's new"
+    index that happened to rank higher. A host's other results follow after every host had one.
+    """
+    terms = set(tokenize(question))
+    seen_urls: Set[str] = set()
+    by_host: Dict[str, List[SearchResult]] = {}
     for r in results:
         key = canonical(r.url)
         if key in seen_urls or not _readable(r):
             continue
         seen_urls.add(key)
-        host = host_of(r.url)
-        (second if host in seen_hosts else first).append(r)
-        seen_hosts.add(host)
-    return (first + second)[:limit]
+        by_host.setdefault(host_of(r.url), []).append(r)
+    first: List[SearchResult] = []
+    second: List[Tuple[int, SearchResult]] = []
+    order = {id(r): i for i, r in enumerate(results)}
+    for group in by_host.values():
+        best = max(group, key=lambda r: (_specificity(r, terms), -order[id(r)])) if terms else group[0]
+        first.append(best)
+        second.extend((order[id(r)], r) for r in group if r is not best)
+    second.sort(key=lambda pair: pair[0])
+    return (first + [r for _, r in second])[:limit]
 
 
 def interleave(outcomes: List[SearchOutcome]) -> List[SearchResult]:
@@ -274,7 +297,7 @@ def run_research(
         futures = [pool.submit(rt.search.search, question, k, freshness, max(10, max_sources * 2)) for k in kinds]
         outcomes = [f.result() for f in futures]
     results = interleave(outcomes)
-    candidates = pick_candidates(results, max_sources + 3)
+    candidates = pick_candidates(results, max_sources + 3, question)
 
     pages: Dict[int, Page] = {}
     raws: Dict[int, List[str]] = {}

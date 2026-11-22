@@ -40,6 +40,18 @@ class TextTests(unittest.TestCase):
               SearchResult("b", "https://b.test/1"), SearchResult("dup", "https://a.test/1?utm_source=x")]
         self.assertEqual([r.url for r in pick_candidates(rs, 5)], ["https://a.test/1", "https://b.test/1", "https://a.test/2"])
 
+    def test_pick_candidates_prefers_the_specific_page_of_a_host(self):
+        rs = [SearchResult("Что нового в Python — Python documentation", "https://docs.python.org/ru/3.15/whatsnew/index.html"),
+              SearchResult("Python 3.15: что нового — разбор", "https://blog.test/python-3-15"),
+              SearchResult("Что нового в Python 3.15 — документация Python 3.15.2", "https://docs.python.org/ru/3.15/whatsnew/3.15.html")]
+        picked = [r.url for r in pick_candidates(rs, 5, "Какие изменения в Python 3.15?")]
+        self.assertEqual(picked, ["https://docs.python.org/ru/3.15/whatsnew/3.15.html", "https://blog.test/python-3-15",
+                                  "https://docs.python.org/ru/3.15/whatsnew/index.html"])
+        # Equal titles: the hub page loses; without a question rank order stays.
+        hub = [SearchResult("Rust blog", "https://r.test/"), SearchResult("Rust blog", "https://r.test/2025/rust-1-90")]
+        self.assertEqual(pick_candidates(hub, 5, "rust 1.90")[0].url, "https://r.test/2025/rust-1-90")
+        self.assertEqual(pick_candidates(hub, 5)[0].url, "https://r.test/")
+
 
 class FakeSearch:
     def __init__(self, results):
