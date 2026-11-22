@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #23: in "how does X work" questions (how/wie/cómo/comment/come/jak/как/як/nasıl) the work verb is not a required topic term, so a page about X is not skipped for lacking "works"/"funktioniert" ("Wie funktioniert die Wärmepumpe?" skipped the heat-pump article).
 - Review #21: marking never-closing parentheses iterates the scan's arrays directly instead of copying them into lists (a 4 MB stream of "(" peaked at 268 MB, now 105 MB).
 - Review #20: a failed string scan also remembers the escaped "(" that never close, so a name ending in a backslash ("/x\(") cannot make later strings fail again; the failed-scan budget that then turned real strings into stray bytes is gone (the deadline inside the scan still bounds the time).
 - Review #19: a "(" without a matching ")" is found in one stack pass and remembered in a bitmap, so it is skipped in O(1) later; no byte budget cuts the stream any more (two "(smile :-( ok)" near the top of a 780 KB page dropped everything after them). The string scan checks the time budget itself, so one string cannot hold it, and text cut by the deadline is flagged as truncated.

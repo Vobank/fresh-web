@@ -569,3 +569,13 @@ class Review14Tests(unittest.TestCase):
         finally:
             tracemalloc.stop()
         self.assertLess(peak, 64_000_000)
+
+
+class Review23Tests(unittest.TestCase):
+    def test_how_it_works_verbs_are_not_topic_terms(self):
+        from fresh_web.research import tokenize, _key_terms
+        for question, terms in (("How does Bitcoin work?", ["bitcoin"]),
+                                ("Wie funktioniert die Wärmepumpe?", ["warmepumpe"]),
+                                ("¿Cómo funciona la fotosíntesis?", ["fotosintesis"]),
+                                ("remote work statistics", ["remote", "work", "statistic"])):
+            self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)

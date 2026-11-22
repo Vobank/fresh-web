@@ -347,7 +347,7 @@ def _stem(w: str) -> str:
     return w
 
 
-def _key_terms(terms: List[str]) -> List[str]:
+def _key_terms(terms: List[str], question: str = "") -> List[str]:
     """The question's distinct terms for coverage: a single Han character inside one of the question's
     bigrams adds nothing (北京 already stands for 北 and 京) and would make unrelated pages look on-topic."""
     distinct = list(dict.fromkeys(terms))
@@ -355,8 +355,20 @@ def _key_terms(terms: List[str]) -> List[str]:
     out = [t for t in distinct if not (len(t) == 1 and t in inside)]
     # Hiragana-only bigrams are mostly particles and endings bridged together (東京は|どこ → "はど",
     # の|く → "のく", いくら → "いく"): they are not topic words. Kept only when nothing else is left.
-    content = [t for t in out if not _HIRAGANA_ONLY.fullmatch(t)]
-    return content or out
+    content = [t for t in out if not _HIRAGANA_ONLY.fullmatch(t)] or out
+    # "How does X work?" - the verb is part of the question, not of the topic: a page about X rarely says
+    # "works". Dropped when the subject is left ("Wie funktioniert die Wärmepumpe?" → wärmepumpe).
+    if not _HOW_QUESTION.search(question):
+        return content  # "remote work statistics": here the word is the topic
+    topic = [t for t in content if t not in _HOW_IT_WORKS]
+    return topic or content
+
+
+_HOW_QUESTION = re.compile(r"(?i)(?<!\w)(?:how|wie|c[oó]mo|comment|come|jak|nasıl|nasil|как|як)(?!\w)")
+# Folded forms (see _fold) of "work"-type verbs in the supported languages.
+_HOW_IT_WORKS = frozenset("""work functioning funktioniert funktionieren funktioniere funciona funcionan funcione
+    fonctionne fonctionnent funziona funzionano dziala dzialaja calisir calisiyor работает работают работает
+    работать працює працюють""".split())
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
@@ -487,7 +499,7 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     and a stray sidebar link can add the topic word somewhere else on the page; their best passages
     still score > 0, so relevance needs the terms close together, not merely somewhere in the page.
     """
-    q_terms = _key_terms(tokenize(question, query=True))
+    q_terms = _key_terms(tokenize(question, query=True), question)
     out: Dict[int, float] = {}
     for s in sources:
         if not q_terms:
