@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import time
 from typing import List, Optional, Tuple, Union
 
 IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
@@ -26,9 +27,11 @@ _EXTRA_BLOCKED = [
         "64:ff9b:1::/48",
         "fc00::/7",
         "fe80::/10",
+        "fec0::/10",  # deprecated site-local; still routed internally on some networks
         "ff00::/8",
     )
 ]
+_MAX_ATTEMPTS = 6  # addresses tried per connection
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _BLOCKED_NAMES = ("localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback")
 _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
@@ -123,16 +126,32 @@ class NetGuard:
         """Drop-in for :func:`socket.create_connection` that only dials validated IPs."""
         host, port = address
         last_error: Optional[OSError] = None
-        for family, sockaddr in self.resolve(host, port):
+        # *timeout* bounds the whole call, not each address: a name with 20 dead addresses
+        # must not turn a 5 s timeout into 100 s. Each attempt gets a fair share of what is
+        # left (at least ~1.5 s when available), and at most _MAX_ATTEMPTS addresses are tried.
+        candidates = self.resolve(host, port)[:_MAX_ATTEMPTS]
+        deadline = None if timeout is None else time.monotonic() + timeout
+        for index, (family, sockaddr) in enumerate(candidates):
+            attempt_timeout: Optional[float] = None
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                share = remaining / (len(candidates) - index)
+                attempt_timeout = max(share, min(remaining, 1.5))
             sock = socket.socket(family, socket.SOCK_STREAM)
             try:
-                if timeout is not None:
-                    sock.settimeout(timeout)
+                if attempt_timeout is not None:
+                    sock.settimeout(attempt_timeout)
                 if source_address:
                     sock.bind(source_address)
                 sock.connect(sockaddr)
+                if timeout is not None:
+                    sock.settimeout(timeout)  # callers expect their own timeout for I/O
                 return sock
             except OSError as exc:
                 last_error = exc
                 sock.close()
+        if deadline is not None and time.monotonic() >= deadline:
+            raise socket.timeout(f"timed out connecting to {host}:{port}")
         raise last_error or OSError(f"could not connect to {host}:{port}")

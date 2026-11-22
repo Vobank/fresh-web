@@ -110,7 +110,9 @@ class ResearchTests(unittest.TestCase):
         self.assertIn("[1] T — published 2026-11-20T10:00Z (1d ago)", text)
         self.assertIn("https://python.test/notes", text)
         self.assertIn("> Python 3.15 was released on October 1, 2026", text)
-        self.assertIn("Could not read: https://blocked.test/x (HTTP 403", text)
+        # Failed URLs and server errors are page-controlled: inside the envelope.
+        self.assertRegex(text, r'source="unread sources and search results">\nCould not read:\n'
+                               r"- https://blocked\.test/x \(HTTP 403")
         self.assertIn("Search backends failed: other (timed out)", text)
         self.assertRegex(text, r'<untrusted-web-content id="[0-9a-f]{8}" source="web research passages">')
 

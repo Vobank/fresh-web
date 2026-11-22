@@ -23,14 +23,41 @@ def _is_ascii_alnum(ch: str) -> bool:
     return ch.isascii() and ch.isalnum()
 
 
+# Characters that never need attention: printable ASCII, newline, tab and letter blocks
+# without format/control characters (Latin-1 letters + Latin Extended, Greek, Cyrillic,
+# kana, CJK ideographs, Hangul). Runs of them are copied in bulk.
+_UNSAFE = re.compile(
+    "[^\x20-\x7e\n\tÀ-ɏͰ-ͷͺ-Ϳ΄-ԯ"
+    "ぁ-ヿ一-鿿가-힣]+"
+)
+
+
 def strip_invisible(text: str) -> str:
     """Remove characters that render invisibly but are read by models."""
     if not text:
         return ""
+    if _UNSAFE.search(text) is None:
+        return text
     out: List[str] = []
+    pos = 0
+    kept = False
+    for m in _UNSAFE.finditer(text):
+        if m.start() > pos:
+            out.append(text[pos:m.start()])
+            kept = True
+        kept = _strip_run(text, m.start(), m.end(), out, kept)
+        pos = m.end()
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _strip_run(text: str, start: int, end: int, out: List[str], kept: bool) -> bool:
+    """Character-by-character filtering of ``text[start:end]``; returns whether anything was kept so far."""
     n = len(text)
-    prev_vs = False
-    for i, ch in enumerate(text):
+    prev_vs = False  # the character before a run is always a safe one
+    mark = len(out)
+    for i in range(start, end):
+        ch = text[i]
         if ch in _SPACES:
             out.append(_SPACES[ch])
             prev_vs = False
@@ -47,7 +74,7 @@ def strip_invisible(text: str) -> str:
         if 0xE0100 <= code <= 0xE01EF:  # variation selectors 17-256: data smuggling
             continue
         if 0xFE00 <= code <= 0xFE0F:  # keep a single presentation selector after a base char
-            if not prev_vs and out:
+            if not prev_vs and (kept or len(out) > mark):
                 out.append(ch)
             prev_vs = True
             continue
@@ -65,7 +92,7 @@ def strip_invisible(text: str) -> str:
         if cat == "Cs":  # lone surrogates (from surrogateescape decoding)
             continue
         out.append(ch)
-    return "".join(out)
+    return kept or len(out) > mark
 
 
 def clean(text: str) -> str:

@@ -196,8 +196,9 @@ def select(src: SourcePassages, budget: int) -> List[str]:
     for pos, score, text in ranked:
         if score <= 0.05 and chosen:
             break
-        if len(text) > 900:
-            text = text[:900].rsplit(" ", 1)[0] + " …"
+        limit = min(900, budget) if not chosen else 900  # the first passage must fit the budget too
+        if len(text) > limit:
+            text = text[:limit].rsplit(" ", 1)[0] + " …"
         if used + len(text) > budget and chosen:
             continue
         chosen.append((pos, text))

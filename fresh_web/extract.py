@@ -95,24 +95,100 @@ def is_hidden(node: Node) -> bool:
     return False
 
 
-class _TextLen:
-    """Memoised normalised text length per node."""
+class _Seg:
+    """Whitespace-normalised text summary of a run of text; summaries combine exactly.
 
-    def __init__(self) -> None:
-        self._memo: Dict[int, int] = {}
+    ``len(" ".join(text.split()))`` of a concatenation can be computed from the parts'
+    summaries, so every node's figures come from one bottom-up pass instead of re-reading
+    its whole subtree (which made deep pages cost O(depth x nodes)).
+    """
+
+    __slots__ = ("chars", "words", "lead", "trail", "ws", "commas")
+
+    def __init__(self, chars: int = 0, words: int = 0, lead: bool = False, trail: bool = False,
+                 ws: bool = False, commas: int = 0) -> None:
+        self.chars, self.words, self.lead, self.trail, self.ws, self.commas = chars, words, lead, trail, ws, commas
+
+    @classmethod
+    def of(cls, text: str) -> "_Seg":
+        parts = text.split()
+        if not parts:
+            return cls(ws=bool(text), commas=0)
+        return cls(sum(map(len, parts)), len(parts), text[0].isspace(), text[-1].isspace(), False, text.count(","))
+
+    def add(self, other: "_Seg") -> None:
+        if not other.words:
+            self.ws = self.ws or other.ws
+            if self.words:
+                self.trail = self.trail or other.ws
+            return
+        if not self.words:
+            self.chars, self.words, self.trail = other.chars, other.words, other.trail
+            self.lead = other.lead or self.ws
+            self.commas += other.commas
+            return
+        joined = not (self.trail or other.lead)
+        self.chars += other.chars
+        self.words += other.words - (1 if joined else 0)
+        self.trail = other.trail
+        self.commas += other.commas
+
+    @property
+    def length(self) -> int:
+        return self.chars + self.words - 1 if self.words else 0
+
+
+class _TextLen:
+    """Normalised text length, comma count and link text per node, computed in one linear pass.
+
+    Figures describe the tree as it was when the object was built: build a new one after
+    the tree changes.
+    """
+
+    def __init__(self, root: Node) -> None:
+        self._seg: Dict[int, _Seg] = {}
+        self._links: Dict[int, int] = {}
+        order: List[Node] = []
+        stack: List[Node] = [root]
+        while stack:
+            node = stack.pop()
+            order.append(node)
+            stack.extend(c for c in node.children if isinstance(c, Node))
+        for node in reversed(order):  # children before parents
+            seg = _Seg()
+            links = 0
+            for child in node.children:
+                if isinstance(child, str):
+                    seg.add(_Seg.of(child))
+                else:
+                    seg.add(self._seg.get(id(child)) or _Seg.of(child.text()))
+                    links += self._links.get(id(child), 0)
+            self._seg[id(node)] = seg
+            self._links[id(node)] = links + (seg.length if node.tag == "a" else 0)
+
+    def _get(self, node: Node) -> _Seg:
+        seg = self._seg.get(id(node))
+        if seg is None:  # node created after the pass: fall back to reading it
+            seg = _Seg.of(node.text())
+        return seg
 
     def __call__(self, node: Node) -> int:
-        key = id(node)
-        if key not in self._memo:
-            self._memo[key] = len(" ".join(node.text().split()))
-        return self._memo[key]
+        return self._get(node).length
+
+    def commas(self, node: Node) -> int:
+        return self._get(node).commas
+
+    def link_chars(self, node: Node) -> int:
+        links = self._links.get(id(node))
+        if links is None:
+            links = sum(len(" ".join(a.text().split())) for a in node.iter("a"))
+        return links
 
     def link_density(self, node: Node) -> float:
         total = self(node)
         if not total:
             return 1.0
-        links = sum(self(a) for a in node.iter("a"))
-        return min(1.0, links / total)
+        return min(1.0, self.link_chars(node) / total)
 
 
 def _junk_by_name(node: Node) -> bool:
@@ -125,7 +201,10 @@ def _junk_by_name(node: Node) -> bool:
 def _prune(doc: Document) -> int:
     """Remove junk and hidden elements in place. Returns the number of hidden elements removed."""
     body = doc.find("body") or doc.root
-    total = max(1, len(" ".join(body.text().split())))
+    # Pruning is top-down, so a node's subtree is still intact when it is examined:
+    # figures computed once up front stay exact for every check below.
+    tlen = _TextLen(doc.root)
+    total = max(1, tlen(body))
     hidden = 0
     stack: List[Node] = [doc.root]
     while stack:
@@ -135,7 +214,7 @@ def _prune(doc: Document) -> int:
                 continue
             tag = child.tag
             if is_hidden(child):
-                if child.text().strip():
+                if tlen(child):
                     hidden += 1
                 child.remove()
                 continue
@@ -146,27 +225,25 @@ def _prune(doc: Document) -> int:
                 child.remove()
                 continue
             if tag not in ("html", "body", "main", "article") and _junk_by_name(child):
-                size = len(" ".join(child.text().split()))
-                if size < 0.4 * total:
+                if tlen(child) < 0.4 * total:
                     child.remove()
                     continue
-            if tag in ("ul", "ol") and _nav_like_list(child, total):
+            if tag in ("ul", "ol") and _nav_like_list(child, total, tlen):
                 child.remove()
                 continue
             stack.append(child)
     return hidden
 
 
-def _nav_like_list(node: Node, total: int) -> bool:
+def _nav_like_list(node: Node, total: int, tlen: "_TextLen") -> bool:
     """Long lists made only of short links (language pickers, menus, link farms)."""
     items = [c for c in node.children if isinstance(c, Node) and c.tag == "li"]
     if len(items) < 8:
         return False
-    text = " ".join(node.text().split())
-    if not text or len(text) > 0.3 * total:
+    length = tlen(node)
+    if not length or length > 0.3 * total:
         return False
-    link_chars = sum(len(" ".join(a.text().split())) for a in node.iter("a"))
-    return link_chars / len(text) >= 0.9 and len(text) / len(items) < 40
+    return tlen.link_chars(node) / length >= 0.9 and length / len(items) < 40
 
 
 def _pick_main(doc: Document, tlen: _TextLen) -> Node:
@@ -197,7 +274,7 @@ def _pick_main(doc: Document, tlen: _TextLen) -> Node:
         length = tlen(node)
         if length < 25:
             continue
-        score = 1.0 + node.text().count(",") + min(length // 100, 3)
+        score = 1.0 + tlen.commas(node) + min(length // 100, 3)
         parent = node.parent
         if parent is None:
             continue
@@ -275,8 +352,24 @@ def _collapse_inline(text: str) -> str:
 _ANCHOR_GLYPHS = {"¶", "#", "§", "🔗", "link", "permalink", "anchor"}
 
 
+_MAX_LIST_INDENT = 6  # deeper lists keep this indentation (output stays linear in the input)
+
+
+_INNER_BLANK = re.compile(r"\n[^\S\n]*(?=\n)")
+_LEAD_BLANK = re.compile(r"^(?:[^\S\n]*\n)+")
+_TRAIL_BLANK = re.compile(r"(?:\n[^\S\n]*)+$")
+
+
+def _drop_blank_lines(content: str) -> str:
+    """``"\\n".join(_compact_lines(content))`` for content without code fences, in C speed."""
+    text = _TRAIL_BLANK.sub("", _LEAD_BLANK.sub("", _INNER_BLANK.sub("", content)))
+    return text if text.strip() else ""
+
+
 def _compact_lines(content: str) -> List[str]:
     """Drop blank lines (list items stay tight) except inside fenced code blocks."""
+    if "```" not in content and "~~~" not in content:
+        return _drop_blank_lines(content).split("\n")
     out: List[str] = []
     in_code = False
     for line in content.split("\n"):
@@ -293,6 +386,7 @@ class _Renderer:
         self.links = links  # "dedupe" | "inline" | "none"
         self.seen: Set[str] = set()
         self._block_memo: Dict[int, bool] = {}
+        self._list_depth = 0
 
     def has_block(self, node: Node) -> bool:
         key = id(node)
@@ -402,6 +496,13 @@ class _Renderer:
         return self.container(node)
 
     def list_block(self, node: Node, ordered: bool) -> str:
+        self._list_depth += 1
+        try:
+            return self._list_block(node, ordered, indent=self._list_depth <= _MAX_LIST_INDENT)
+        finally:
+            self._list_depth -= 1
+
+    def _list_block(self, node: Node, ordered: bool, indent: bool) -> str:
         lines: List[str] = []
         index = 1
         try:
@@ -420,8 +521,15 @@ class _Renderer:
                 continue
             marker = f"{index}. " if ordered else "- "
             index += 1
+            pad = " " * len(marker) if indent else ""
+            if "```" not in content and "~~~" not in content:
+                # Whole-string operations instead of a per-line loop: deep lists re-process
+                # their content at every level. Past _MAX_LIST_INDENT levels nested items
+                # stay at this indentation, so the output stays linear in the input.
+                body = _drop_blank_lines(content)
+                lines.append(marker + (body.replace("\n", "\n" + pad) if pad else body))
+                continue
             sub = _compact_lines(content)
-            pad = " " * len(marker)
             lines.append(marker + sub[0])
             lines.extend((pad + ln) if ln else "" for ln in sub[1:])
         return "\n".join(lines)
@@ -582,7 +690,7 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
     if doc.base_href:
         base = absolutize(base_url, doc.base_href) or base_url
     hidden = _prune(doc)
-    main = _pick_main(doc, _TextLen())
+    main = _pick_main(doc, _TextLen(doc.root))
     renderer = _Renderer(base, links)
     markdown = _tidy(clean(renderer.block(main)))
     if hidden:

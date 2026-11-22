@@ -112,22 +112,53 @@ def _decoder(encoding: str):
     return None
 
 
-def _gunzip(data: bytes, limit: int) -> bytes:
-    """Decode a gzip body, including multi-member streams; at most *limit* bytes are produced."""
+_GZIP_FEED = 64 * 1024  # compressed bytes handed to zlib per call
+_GZIP_MAX_MEMBERS = 1000  # real multi-member bodies have a handful; more is an attack
+_NOT_NUL = re.compile(rb"[^\0]")
+
+
+def _gunzip(data: bytes, limit: int, deadline: Optional[float] = None) -> bytes:
+    """Decode a gzip body, including multi-member streams; at most *limit* bytes are produced.
+
+    Linear in the input: zlib only ever sees a bounded window, so ``unused_data`` and
+    ``unconsumed_tail`` never copy the whole remaining body (thousands of tiny members
+    used to cost O(n^2)). Stops at *deadline* (monotonic) and after _GZIP_MAX_MEMBERS.
+    """
     out = bytearray()
-    first = True
-    while data and len(out) < limit:
+    view = memoryview(data)
+    pos, members = 0, 0
+    while len(out) < limit:
+        nxt = _NOT_NUL.search(data, pos)  # zero padding between members is allowed
+        if nxt is None:
+            break
+        pos = nxt.start()
+        members += 1
+        if members > _GZIP_MAX_MEMBERS:
+            break
+        if deadline is not None and time.monotonic() > deadline:
+            raise FetchError("timeout", "timed out while decompressing the response body")
         d = zlib.decompressobj(16 + zlib.MAX_WBITS)
-        try:
-            out += d.decompress(data, limit - len(out))
-        except zlib.error:
-            if first:
-                raise
-            break  # trailing garbage after a complete member
-        first = False
+        while True:
+            window = view[pos:pos + _GZIP_FEED]
+            if not window:
+                break
+            try:
+                out += d.decompress(window, limit - len(out))
+            except zlib.error:
+                if members == 1:
+                    raise
+                return bytes(out)  # trailing garbage after a complete member
+            if d.eof:
+                pos += len(window) - len(d.unused_data)
+                break
+            consumed = len(window) - len(d.unconsumed_tail)
+            pos += consumed
+            if len(out) >= limit or consumed == 0:
+                return bytes(out)
+            if deadline is not None and time.monotonic() > deadline:
+                raise FetchError("timeout", "timed out while decompressing the response body")
         if not d.eof:
-            break  # truncated stream or output limit reached
-        data = d.unused_data.lstrip(b"\0")
+            break  # truncated stream
     return bytes(out)
 
 
@@ -380,7 +411,7 @@ class Fetcher:
             if decoder == "deflate":
                 out = _inflate_deflate(raw, cap + 1)
             else:
-                out = _gunzip(raw, cap + 1)
+                out = _gunzip(raw, cap + 1, deadline)
         except zlib.error as exc:
             raise FetchError("decode", f"could not decompress body: {exc}") from None
         if len(out) > cap:

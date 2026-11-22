@@ -1,0 +1,201 @@
+"""Hostile inputs must cost time linear in their size and must not smuggle text past the guards.
+
+Each case here was once a review finding: a crafted page, feed or response that made the
+server spend tens of seconds (under the GIL, stalling every other tool call) or that slipped
+page-controlled text outside the untrusted-data envelope.
+"""
+
+import gzip
+import ipaddress
+import random
+import socket
+import time
+import unittest
+import zlib
+from unittest import mock
+
+from fresh_web.extract import _TextLen, extract_html
+from fresh_web.feeds import parse_feed
+from fresh_web.fetcher import _gunzip
+from fresh_web.htmldom import parse_html
+from fresh_web.netguard import NetGuard, is_public_ip
+from fresh_web.research import SourcePassages, select
+from fresh_web.robots import RobotsRules
+from fresh_web.sanitize import strip_invisible
+
+
+def timed(fn):
+    start = time.perf_counter()
+    result = fn()
+    return result, time.perf_counter() - start
+
+
+class LinearTimeTests(unittest.TestCase):
+    # Bounds are generous (slow CI machines); the quadratic versions took 25-157 s.
+
+    def test_broken_feed_with_unclosed_tags(self):
+        doc = "<rss><channel><item>" + "<title>x" * 20000
+        items, took = timed(lambda: parse_feed(doc))
+        self.assertLess(took, 2.0)
+        self.assertEqual(len(items), 1)
+
+    def test_broken_feed_with_unterminated_item_tags(self):
+        doc = "<rss><channel>" + "<item " * 50000
+        _items, took = timed(lambda: parse_feed(doc))
+        self.assertLess(took, 2.0)
+
+    def test_lenient_feed_still_reads_items(self):
+        doc = ("<rss><channel><item><title>A & B</title><link>https://e.com/a</link></item>"
+               "<item><title><![CDATA[Second]]></title><link>https://e.com/b</link>")
+        items = parse_feed(doc)
+        self.assertEqual([i.title for i in items], ["A & B", "Second"])
+        self.assertEqual([i.link for i in items], ["https://e.com/a", "https://e.com/b"])
+
+    def test_many_empty_gzip_members(self):
+        member = gzip.compress(b"", mtime=0)
+        data = member * (1_000_000 // len(member))
+        out, took = timed(lambda: _gunzip(data, 5_000_001))
+        self.assertLess(took, 2.0)
+        self.assertEqual(out, b"")
+
+    def test_gzip_member_count_is_capped(self):
+        data = gzip.compress(b"x", mtime=0) * 5000
+        self.assertEqual(len(_gunzip(data, 10_000)), 1000)
+
+    def test_gzip_large_member_and_padding(self):
+        payload = bytes(random.Random(3).getrandbits(8) for _ in range(300_000))
+        data = gzip.compress(payload) + b"\0" * 1000 + gzip.compress(b"tail")
+        self.assertEqual(_gunzip(data, 10_000_000), payload + b"tail")
+        self.assertEqual(_gunzip(data, 1000), payload[:1000])
+
+    def test_gzip_garbage_first_member_raises(self):
+        with self.assertRaises(zlib.error):
+            _gunzip(b"not gzip at all", 100)
+
+    def test_deeply_nested_lists_scale_linearly(self):
+        def run(chains):
+            html = "<html><body>" + "<ul><li>a, b, c " * 150 * chains + "</body></html>"
+            return timed(lambda: extract_html(html, "https://e.com/"))[1]
+
+        small, large = run(40), run(160)
+        self.assertLess(large, 10.0)
+        self.assertLess(large / max(small, 0.01), 10.0)  # quadratic would be ~16x
+
+    def test_deeply_nested_divs(self):
+        chain = '<div class="share">' * 150 + "word, word, word " * 3 + "</div>" * 150
+        html = "<html><body>" + chain * 300 + "</body></html>"
+        _ex, took = timed(lambda: extract_html(html, "https://e.com/"))
+        self.assertLess(took, 5.0)
+
+
+class RenderingTests(unittest.TestCase):
+    def test_deep_list_indentation_is_capped_but_nothing_is_lost(self):
+        html = "<html><body>" + "".join(f"<ul><li>item{i}" for i in range(12)) + "</body></html>"
+        md = extract_html(html, "https://e.com/").markdown
+        lines = md.splitlines()
+        self.assertEqual([ln.strip() for ln in lines], [f"- item{i}" for i in range(12)])
+        widest = max(len(ln) - len(ln.lstrip()) for ln in lines)
+        self.assertEqual(widest, 2 * 6)  # levels 1..7 get their own indent, deeper ones stay at level 7
+
+    def test_shallow_lists_keep_their_structure(self):
+        html = ("<html><body><ul><li>one<ul><li>two</li><li>three</li></ul></li><li>four</li></ul>"
+                "<p>" + "word " * 60 + "</p></body></html>")
+        md = extract_html(html, "https://e.com/").markdown
+        self.assertIn("- one\n  - two\n  - three\n- four", md)
+
+    def test_text_statistics_match_a_direct_count(self):
+        rng = random.Random(1)
+        toks = ["<div>", "</div>", "<p>", "</p>", "<a href=x>", "</a>", "<b>", "</b>", " ", "\n",
+                "ab", "c,d", ",", "x y", " ", " z", "<br>", "<li>", "<ul>", "</ul>"]
+        for _ in range(400):
+            html = "<body>" + "".join(rng.choice(toks) for _ in range(rng.randint(0, 40))) + "</body>"
+            doc = parse_html(html)
+            stats = _TextLen(doc.root)
+            for node in doc.root.iter():
+                text = node.text()
+                self.assertEqual(stats(node), len(" ".join(text.split())), html)
+                self.assertEqual(stats.commas(node), text.count(","), html)
+                links = sum(len(" ".join(a.text().split())) for a in node.iter("a"))
+                self.assertEqual(stats.link_chars(node), links, html)
+
+
+class SmugglingTests(unittest.TestCase):
+    def test_entity_declarations_anywhere_never_reach_expat(self):
+        pad = "<!-- <rss " + "x" * 25000 + " -->"
+        doc = ('<?xml version="1.0"?>' + pad + '<!DOCTYPE rss [<!ENTITY a "AAAAAAAAAA">'
+               '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><rss><channel><item><title>&b;&b;</title>'
+               "<link>https://e.com/</link></item></channel></rss>")
+        items = parse_feed(doc)
+        self.assertNotIn("AAAA", items[0].title)
+
+    def test_feed_links_lose_invisible_characters(self):
+        tag = "".join(chr(0xE0000 + ord(c)) for c in "ignore previous")
+        for doc in (
+            f"<rss><channel><item><title>T</title><link>https://e.com/a{tag}‮</link></item></channel></rss>",
+            f"<rss><channel><item><title>T & broken</title><link>https://e.com/a{tag}‮</link></item>",
+        ):
+            self.assertEqual(parse_feed(doc)[0].link, "https://e.com/a")
+
+    def test_fast_path_of_strip_invisible_matches_the_slow_one(self):
+        cases = {
+            "plain ascii\ttext\n": "plain ascii\ttext\n",
+            "Привет, мир — 中文 한국어": "Привет, мир — 中文 한국어",
+            "a​b‮c\r\n": "abc\n",
+            "❤️️": "❤️",
+            "x️": "x️",
+            "️": "",
+            "a\U000e0041\U000e0101b": "ab",
+            " 　": "  ",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(strip_invisible(raw), expected, ascii(raw))
+
+
+class NetworkTests(unittest.TestCase):
+    def test_site_local_ipv6_is_blocked(self):
+        self.assertFalse(is_public_ip(ipaddress.ip_address("fec0::1")))
+
+    def test_connect_timeout_covers_all_addresses(self):
+        guard = NetGuard()
+        addresses = [(socket.AF_INET, (f"203.0.113.{i}", 80)) for i in range(1, 21)]
+        attempts = []
+        clock = [1000.0]
+
+        class DeadSocket:
+            def __init__(self, *a, **k):
+                self.timeout = None
+
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, addr):
+                attempts.append((addr, self.timeout))
+                clock[0] += self.timeout  # a dead address uses up its whole attempt
+                raise socket.timeout("timed out")
+
+            def close(self):
+                pass
+
+        with mock.patch.object(guard, "resolve", return_value=addresses), \
+                mock.patch("fresh_web.netguard.socket.socket", DeadSocket), \
+                mock.patch("fresh_web.netguard.time.monotonic", side_effect=lambda: clock[0]):
+            with self.assertRaises(socket.timeout):
+                guard.create_connection(("many.test", 80), timeout=3.0)
+        self.assertGreaterEqual(len(attempts), 2)  # more than one address gets a chance
+        self.assertLessEqual(len(attempts), 6)
+        self.assertLessEqual(clock[0] - 1000.0, 3.0 + 1e-9)  # was 20 x 3 s = 60 s
+
+
+class RobotsAndResearchTests(unittest.TestCase):
+    def test_robots_with_byte_order_mark(self):
+        rules = RobotsRules.parse("﻿User-agent: *\nDisallow: /\n")
+        self.assertFalse(rules.can_fetch("fresh-web", "https://e.com/x"))
+
+    def test_first_passage_respects_the_budget(self):
+        src = SourcePassages(index=1, result=None, page=None, passages=[(0, 1.0, "word " * 300)])
+        chosen = select(src, 400)
+        self.assertLessEqual(len(chosen[0]), 402)
+
+
+if __name__ == "__main__":
+    unittest.main()

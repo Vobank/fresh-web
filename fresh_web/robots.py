@@ -93,7 +93,7 @@ class RobotsRules:
             for agent in agents:
                 groups.setdefault(agent, []).extend(rules)
 
-        for raw in text.splitlines():
+        for raw in text.lstrip("\ufeff").splitlines():
             line = raw.split("#", 1)[0].strip()
             key, sep, value = line.partition(":")
             if not sep:
@@ -212,5 +212,5 @@ class RobotsPolicy:
             log.info("robots.txt for %s unavailable (%s): allowing", origin, exc)
             return None
         if resp.ok() and "html" not in resp.content_type:
-            return resp.body.decode("utf-8", errors="replace")
+            return resp.body.decode("utf-8-sig", errors="replace")
         return None

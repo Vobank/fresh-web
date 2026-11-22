@@ -7,6 +7,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Security
+- Hostile input can no longer stall the server (CPU work runs under the GIL and blocked every other tool call):
+  broken-feed parsing, multi-member gzip decoding and HTML extraction are now linear in the input size
+  (crafted 160 KB feed: 25 s → 0.02 s; 5 MB of empty gzip members: 157 s → instant, at most 1000 members and
+  bounded by the fetch deadline; 4.8 MB of nested lists: 84 s → under 10 s). Lists nested deeper than seven levels
+  keep the seventh level's indentation.
+- The connect timeout covers all of a host's addresses together (at most six are tried), instead of applying to each:
+  a name with 20 dead addresses took 20 × the timeout.
+- Entity declarations anywhere in a feed (not only in the first 20 KB) keep it away from expat; feed links lose
+  invisible and bidi characters; `fec0::/10` (site-local IPv6) is blocked.
+- `web_research`: URLs and server errors of sources that could not be read are printed inside the envelope.
+
+### Fixed
+- `robots.txt` with a UTF-8 byte-order mark is honoured; the first research passage of a source also respects the
+  per-source budget.
 - Hard per-fetch deadline: a watchdog shuts the socket down at `FRESH_WEB_TIMEOUT`, so a server that trickles bytes
   (slow-loris) can no longer hang `web_read` or keep research and search threads busy.
 - Page-controlled metadata (title, author, site, redirect target, titles of skipped and unread results) is printed

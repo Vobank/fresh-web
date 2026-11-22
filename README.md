@@ -101,8 +101,9 @@ https://www.python.org/downloads/release/python-3152/
 > ## This is the second maintenance release of Python 3.15
 > ...
 </untrusted-web-content id="6e164857">
-Could not read: https://www.theregister.com/... (robots.txt at https://www.theregister.com disallows automated reading of this URL ...)
-<untrusted-web-content id="0b2d7c41" source="search results not read">
+<untrusted-web-content id="0b2d7c41" source="unread sources and search results">
+Could not read:
+- https://www.theregister.com/... (robots.txt at https://www.theregister.com disallows automated reading of this URL ...)
 More results (not read):
 - Python Release Python 3.16.0a2 | Python.org — https://www.python.org/downloads/release/python-3160a2/ · 2026-11-10
 </untrusted-web-content id="0b2d7c41">
