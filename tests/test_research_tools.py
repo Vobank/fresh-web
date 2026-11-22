@@ -153,8 +153,12 @@ class TextTests(unittest.TestCase):
                            ("descobriu", "descobrimento"), ("روايه", "روايته"), ("روايه", "روايات")):
             self.assertTrue(_has_term(term, {word}), (term, word))
         for term, word in (("international", "internet"), ("election", "electric"), ("science", "scientific"),
-                           ("release", "relevant"), ("روايه", "رواتب")):
+                           ("release", "relevant"), ("روايه", "رواتب"), ("capital", "capita")):
             self.assertFalse(_has_term(term, {word}), (term, word))
+        # names get no stem rule: "Indiana" is not "Indian", "Romania" not "Romani"; a longer form still counts
+        for term, word in (("indiana", "indian"), ("romania", "romani"), ("colombia", "columbia")):
+            self.assertFalse(_has_term(term, {word}, stem=False), (term, word))
+        self.assertTrue(_has_term("romania", {"romanian"}, stem=False))
 
     def test_foreign_stopwords_that_are_english_words(self):
         # Kept in English questions...

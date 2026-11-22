@@ -512,7 +512,9 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
             src.passages.append((pos, s, passage))
 
 
-def _has_term(term: str, vocab: set) -> bool:
+def _has_term(term: str, vocab: set, stem: bool = True) -> bool:
+    """Whether *vocab* (a window's words) has *term* or an inflected form of it. *stem* False (names) leaves
+    out the Latin-script stem rule: "Indiana" is not "Indian", "Romania" not "Romani"."""
     if term in vocab:
         return True
     if any(c.isdigit() for c in term):  # "3.14" also matches "3.14.0"
@@ -536,14 +538,16 @@ def _has_term(term: str, vocab: set) -> bool:
             return True
     if any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab):  # "release" ~ "released", "releasing"
         return True
-    if len(term) >= 6 and term.isalpha() and term[0] < "Ѐ":
+    if stem and len(term) >= 6 and term.isalpha() and term[0] < "Ѐ":
         # Latin-script languages also inflect and derive by changing the ending: Turkish "paneli" ~
         # "panelleri", Polish "fotowoltaika" ~ "fotowoltaiczna", Portuguese "descobriu" ~ "descobrimento".
         # A shared beginning of at least 5 letters and three quarters of the term counts, so
-        # "international" does not match "internet" nor "election" "electric".
+        # "international" does not match "internet" nor "election" "electric". A page word shorter than
+        # the term is only the term without a vowel ending ("nufusu" ~ "nufus"), so "capital" is not "capita".
         need = max(5, math.ceil(0.75 * len(term)))
-        stem = term[:need]
-        return any(v.startswith(stem) and len(v) - need <= 6 for v in vocab)
+        head = term[:need]
+        return any(v.startswith(head) and len(v) - need <= 6
+                   and (len(v) >= len(term) or (len(v) == len(term) - 1 and term[-1] in "aeiouy")) for v in vocab)
     return False
 
 
@@ -567,8 +571,8 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         best = 0.0
         for i in range(len(passages)):
             window = title | passages[i] | (passages[i + 1] if i + 1 < len(passages) else set())
-            score = sum(sum(1 for t in g if _has_term(t, window)) / len(g) for g in groups)
-            if names and not any(_has_term(t, window) for t in names):
+            score = sum(sum(1 for t in g if _has_term(t, window, t not in names)) / len(g) for g in groups)
+            if names and not any(_has_term(t, window, False) for t in names):
                 score = min(score, len(groups) / 2)  # not on-topic without one of the question's names
             best = max(best, score)
             if best == len(groups):
