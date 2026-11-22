@@ -48,6 +48,14 @@ class LiteralStringTests(unittest.TestCase):
         toks = list(_tokens(stream))
         self.assertEqual(toks[-3:], [b"(Hello end)", b"Tj", b"ET"])
 
+    def test_names_ending_in_a_backslash_do_not_cost_later_strings(self):
+        # review #20: "/x\(" makes the main tokenizer see a bare "(" that earlier scans read as an escape
+        stream = b"/x\\(" * 8 + b" BT (Don\\'t lose me) Tj (nested (parens) here) Tj ET" * 200 + b" BT (end) Tj ET"
+        toks = list(_tokens(stream))
+        self.assertIn(b"(Don\\'t lose me)", toks)
+        self.assertIn(b"(nested (parens) here)", toks)
+        self.assertEqual(toks[-3:], [b"(end)", b"Tj", b"ET"])
+
     def test_a_scan_stops_at_the_deadline(self):
         stream = b"(" * 4_000_000
         started = time.perf_counter()

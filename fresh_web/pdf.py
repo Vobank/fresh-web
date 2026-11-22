@@ -110,14 +110,13 @@ def _tokens(stream: bytes, deadline: float = float("inf")):
 
     Inline-image data (``ID`` … ``EI``) is skipped, comments are dropped, and a "(" that never closes is taken
     as a stray byte so the rest of the stream is still read. A failed scan leaves on its stack exactly the "("
-    that have no matching ")"; they are remembered in a bitmap and skipped in O(1) later, so the whole stream
-    stays linear with nothing cut off. (Should escapes ever pair up differently from another start, further
-    failed scans share a budget; past it a "(" is read as a stray byte without scanning.) The scan loop checks
-    *deadline* itself, so one string can never hold the time budget; returning at the deadline lets the
-    caller flag the text as truncated.
+    that have no matching ")", and also knows every escaped "\\(" whose level it never fell below (the main
+    tokenizer can see such a "(" bare, after a name ending in "\\" such as "/x\\("); all of them are remembered
+    in a bitmap and skipped in O(1) later, so no position is scanned twice: linear, nothing cut off. The scan
+    loop checks *deadline* itself, so one string can never hold the time budget; returning at the deadline lets
+    the caller flag the text as truncated.
     """
     pos = 0
-    failed_budget = 4 * len(stream) + 65536
     never_closes = bytearray(len(stream) // 8 + 1)  # bit per byte offset: a "(" known to have no ")"
     no_image_end = False
     steps = 0
@@ -140,12 +139,16 @@ def _tokens(stream: bytes, deadline: float = float("inf")):
                 yield tok
                 continue
             start = m.start()
-            if never_closes[start >> 3] & (1 << (start & 7)) or failed_budget < 0:
+            if never_closes[start >> 3] & (1 << (start & 7)):
                 steps += 1
                 if steps & 0x3FFF == 0 and time.monotonic() > deadline:
                     return
-                continue  # a stray "(" (known to have no ")", or past the failed-scan budget)
+                continue  # a stray "(": known to have no ")"
             stack = array("q", [start])
+            # Escaped "(" seen in this scan, as flat (position, level) pairs with nondecreasing level: a scan
+            # started at one of them would be this scan's tail at relative depth 1, so it closes exactly when
+            # this one falls below that level - those that never do have no ")" either.
+            esc = array("q")
             for part in _LITERAL_PART.finditer(stream, m.end()):
                 steps += 1
                 if steps & 0x3FFF == 0 and time.monotonic() > deadline:
@@ -155,12 +158,17 @@ def _tokens(stream: bytes, deadline: float = float("inf")):
                     stack.append(part.start())
                 elif c == b")":
                     stack.pop()
+                    while esc and esc[-1] > len(stack):
+                        del esc[-2:]
                     if not stack:
                         pos = part.end()
                         break
+                elif c == b"\\(":
+                    esc.append(part.start() + 1)
+                    esc.append(len(stack))
             else:
-                failed_budget -= len(stream) - m.end()
-                for i, p in enumerate(stack):  # each "(" still open at the end has no matching ")"
+                marks = list(stack) + list(esc[0::2])  # every "(" still open at the end has no matching ")"
+                for i, p in enumerate(marks):
                     never_closes[p >> 3] |= 1 << (p & 7)
                     if i & 0x3FFF == 0x3FFF and time.monotonic() > deadline:
                         return
