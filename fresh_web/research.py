@@ -35,9 +35,12 @@ STOPWORDS |= set(
     """какова каков каково каковы какой какая какое какие каких каким какую сколько когда где кто что чем
     почему зачем как ли это этот эта эти есть был была было были для или но не на по от до из за при про
     самый самая самое самые последний последняя последнее последние последней новый новая новое новые
-    сейчас сегодня текущий текущая расскажи скажи объясни покажи найди пожалуйста
-    яка який яке які якою скільки коли хто чому чи це цей ця ці був була було були та від або але
-    найновіша найновіший остання останній розкажи скажіть ласка
+    сейчас сегодня текущий текущая расскажи скажи объясни покажи найди пожалуйста какого какому каком
+    является являются имеет его её ее их он она оно они мы вы ты так уже ещё еще очень можно нужно чтобы
+    также тоже всего такое таке
+    яка який яке які якою якого якої яких яким скільки коли хто чому чи це цей ця ці був була було були та
+    від або але що як де має мають його її їх він вона вони ми ви вже ще дуже можна треба також теж зараз
+    сьогодні із зі найновіша найновіший остання останній розкажи скажіть ласка
     de
     ما ماذا كم متى أين اين كيف هل لماذا من في على هو هي عن إلى الى أي التي الذي هذا هذه""".split()
 )
@@ -47,16 +50,20 @@ STOPWORDS |= set(
 # from a text that reads as that language (see _foreign_languages).
 _LANG_WORDS: Dict[str, Tuple[str, str]] = {
     "es": ("""cuál cuáles cual cuales qué quién quiénes cómo como cuándo cuando dónde donde cuánto cuánta cuántos
-           cuántas por una unos unas sus más último última hoy""",
-           "la los las el del su son con para dime actual es en se"),
+           cuántas cuanto cuanta cuantos cuantas quien quienes por una unos unas sus más último última hoy tiene
+           tienen está están esta este esto estos estas muy pero también fue ser entre""",
+           "la los las el del su son con para dime actual es en se hay al lo un mi"),
     "fr": ("""quel quelle quels quelles qui que quoi quand où pourquoi combien sont une ou avec dans cette ces
-           actuel actuelle dernier dernière aujourd'hui""",
-           "comment pour des est aux le les du au ce sur la en se et"),
-    "pt": ("qual quais quem quando onde quantos quantas porque são uma nos das atual hoje",
-           "os em na nas dos com para quanto quanta"),
+           actuel actuelle dernier dernière aujourd'hui est-ce a-t-il y-a-t-il ils elle elles nous vous je ont été
+           était ses leur leurs""",
+           "comment pour des est aux le les du au ce sur la en se et il un ma ne mon sa son mes"),
+    "pt": ("""qual quais quem quando onde quantos quantas porque são uma nos das atual hoje tem têm há está estão
+           foi ao aos pela pelos pelas seu sua seus suas mais isso isto também muito""",
+           "os em na nas dos com para quanto quanta da um pelo"),
     "de": ("""welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das ein
-           eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt""",
-           "im aus die war hat mit des von es"),
+           eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt
+           viele viel vielen dem nicht ich sie auch noch wird werden wurde wurden kann können über""",
+           "im aus die war hat mit des von es den"),
 }
 # Letters that mark a text as the language ("población", "l'été", "população", "Größe").
 _LANG_LETTERS = {"es": "ñáéíóú¿¡", "fr": "àâçèéêëîïôûùœ", "pt": "ãõçáâêéíóôú", "de": "äöüß"}

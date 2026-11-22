@@ -101,6 +101,29 @@ class TextTests(unittest.TestCase):
         # One unambiguous word is not enough: German "hat" stays in "Welche Einwohnerzahl hat Tokio?".
         self.assertEqual(tokenize("Welche Einwohnerzahl hat Tokio?"), ["einwohnerzahl", "hat", "tokio"])
 
+    def test_how_many_question_words(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        for question, terms in (("Wie viele Einwohner hat Berlin?", ["einwohner", "berlin"]),
+                                ("Wie viel kostet ein Deutschlandticket?", ["kostet", "deutschlandticket"]),
+                                ("¿Cuántos habitantes tiene Barcelona?", ["habitante", "barcelona"]),
+                                ("cuantos habitantes tiene barcelona", ["habitante", "barcelona"]),
+                                ("¿Cuántas provincias hay en España?", ["provincia", "españa"]),
+                                ("Combien d'habitants a Paris ?", ["habitant", "paris"]),
+                                ("Combien y a-t-il d'habitants à Lyon ?", ["habitant", "lyon"]),
+                                ("Quantos habitantes tem Lisboa?", ["habitante", "lisboa"]),
+                                ("Сколько жителей в Москве?", ["жителей", "москве"]),
+                                ("Скільки жителів має Київ?", ["жителів", "київ"]), ("Что такое GIL?", ["gil"]),
+                                ("Що таке квантовий комп'ютер?", ["квантовий", "комп'ютер"])):
+            self.assertEqual(_key_terms(tokenize(question)), terms, question)
+        berlin = ("Am 30. Juni 2026 waren in Berlin 3 921 000 Einwohnerinnen und Einwohner gemeldet. Der "
+                  "Einwohnerbestand stieg gegenüber dem Vorjahr um 0,4 Prozent.")
+        self.assertGreaterEqual(coverage("Wie viele Einwohner hat Berlin?", "Einwohnerbestand Berlin - Grunddaten", berlin), 0.67)
+        # Spanish "hay" is English "hay": kept in an English question.
+        self.assertIn("hay", tokenize("hay fever treatment"))
+
     def test_possessives_and_elision(self):
         def coverage(question, title, text):
             src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
