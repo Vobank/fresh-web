@@ -485,6 +485,6 @@ class Review12Tests(unittest.TestCase):
 
     def test_head_label_beats_a_footer_label(self):
         html = ("<html><body><h1>About the security content of iOS 18.2</h1><p>Released December 11, 2024</p><p>" +
-                "Impact and description. " * 60 + "</p><footer><p>Published Date: April 02, 2025</p></footer></body></html>")
+                "Impact and description. " * 300 + "</p><footer><p>Published Date: April 02, 2025</p></footer></body></html>")
         meta = extract_html(html, "https://e.com/121837").meta
         self.assertEqual((meta.published or meta.modified).date().isoformat(), "2024-12-11")
