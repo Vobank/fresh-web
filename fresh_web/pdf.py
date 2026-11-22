@@ -80,6 +80,10 @@ def _decode_bytes(data: bytes, text: bool = False) -> str:
 
 
 def _hex_string(raw: bytes, text: bool = False) -> str:
+    try:
+        return _decode_bytes(bytes.fromhex(raw.decode("ascii")), text)  # fromhex skips whitespace
+    except ValueError:
+        pass  # an odd number of digits (the last one is padded with 0) or stray characters
     digits = re.sub(rb"[^0-9A-Fa-f]", b"", raw)
     if len(digits) % 2:
         digits += b"0"
@@ -145,6 +149,13 @@ _IDENT: Matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 _GAP = 0.18  # a move along the line wider than this many ems past the end of the text drawn so far is a word space
 _LINE = 0.5  # a move of the baseline by more than this many ems starts a new line
 _RISE = 0.2  # a smaller one is a superscript or subscript: a separate word on the same line
+_GAP_CJK = 1.0  # the word-space gap next to a Chinese or Japanese character
+
+
+def _cjk(ch: str) -> bool:
+    """A Chinese or Japanese character (ideographs, kana, CJK punctuation, full-width forms): no spaces around it."""
+    code = ord(ch) if ch else 0
+    return 0x2E80 <= code <= 0x9FFF or 0xF900 <= code <= 0xFAFF or 0xFF00 <= code <= 0xFFEF
 _TEXT_OPS = frozenset([b"BT", b"ET", b"Tf", b"q", b"Q", b"cm", b"Tc", b"Tw", b"Tz", b"TL", b"Tj", b"TJ", b"'", b'"',
                        b"Td", b"TD", b"T*", b"Tm", b"Ts"])
 
@@ -170,12 +181,12 @@ class _Metrics:
         self.starts = [r[0] for r in self.ranges]
         self.default = default
 
-    def advance(self, s: str) -> Tuple[float, int, int]:
-        """The width of the codes in the string *s* (one character per byte; ems), how many codes there are, and
-        how many single-byte spaces."""
+    def advance(self, codes: "str | array[int]") -> Tuple[float, int, int]:
+        """The width of *codes* in ems (a string of one-byte codes for a simple font, two-byte codes for a Type0
+        font), how many codes there are, and how many single-byte spaces."""
         if self.simple is not None:
-            return sum(map(self.simple.__getitem__, s)), len(s), s.count(" ")
-        units = _units(s.encode("latin-1", "replace"))
+            return sum(map(self.simple.__getitem__, codes)), len(codes), codes.count(" ")  # type: ignore[union-attr,arg-type]
+        units = codes
         if not self.ranges:
             return sum(map(self.cids.get, units, repeat(self.default))), len(units), 0
         total = 0.0
@@ -244,19 +255,15 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
     pen_known = st.pen_known  # the previous run's widths were known: the pen is at its end, not at its start
     moved = False  # a positioning operator came after the previous run
     newline = pen is not None and not in_text  # T*, ' or ", or a new content stream: a new line whatever the geometry
-
-    def show(s: str) -> str:
-        if isinstance(table, _Wide):  # pairs of bytes: each pair becomes one character whose ordinal is the code
-            return "".join(map(chr, _units(s.encode("latin-1", "replace")))).translate(table)
-        return s.translate(table or _WIN_ANSI)
+    previous = ""  # the last character drawn
 
     def emit(piece: str, text: bool = False) -> None:
         out.append(piece)
         if runs is not None:
             runs.append((abs(size * scale) if text else 0.0, piece))
 
-    def place() -> None:
-        """The separator, if any, between the previous run and the one about to be drawn."""
+    def place(first: str) -> None:
+        """The separator, if any, between the previous run and the one about to be drawn, which starts with *first*."""
         nonlocal moved, newline
         if pen is not None and (moved or newline):
             sep = "\n" if newline else ""
@@ -272,9 +279,12 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
                     along = (dx * a + dy * b) / width
                     across = abs(dy * a - dx * b) / width
                     em = abs(size) * (c * c + d * d) ** 0.5
+                    # Chinese and Japanese have no word spaces; Word sets Latin text and digits a quarter to half an
+                    # em apart from them ("2024 年１月"), and spreads a short line's characters out
+                    gap = _GAP_CJK if _cjk(previous) or _cjk(first) else _GAP
                     if across > _LINE * em:
                         sep = "\n"
-                    elif across > _RISE * em or not pen_known or along > _GAP * abs(size) * width \
+                    elif across > _RISE * em or not pen_known or along > gap * abs(size) * width \
                             or along < -abs(size) * width:
                         sep = " "  # a raised or lowered run (a footnote mark, an index) is a word of its own
             if sep:
@@ -284,33 +294,44 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
     def draw(parts: List[object]) -> None:
         """Draw the strings of a Tj or TJ as one run, then move the pen past their glyphs: a TJ number shifts the
         next glyph by thousandths of an em (one wider than 0.18 em is a word space, as the gap rule)."""
-        nonlocal tm, pen, pen_known
-        place()
+        nonlocal tm, pen, pen_known, previous
         wide = isinstance(table, _Wide)
-        texts: List[str] = []  # decoded (two-byte font) or raw strings, and "￿" for word spaces
-        strings: List[str] = []
-        width = kern = tail = 0.0
-        codes = spaces = 0
+        chunks: List[object] = []  # the strings' codes: one-byte strings, or the bytes of two-byte codes
+        cuts: List[int] = []  # where a TJ number makes a word space, counted in codes
+        kern = tail = 0.0
+        count = 0
         for part in parts:
             if part.__class__ is str:
-                texts.append(show(part) if wide else part)  # type: ignore[arg-type]
-                if wide and metrics is not None:
-                    w, n, sp = metrics.advance(part)  # type: ignore[arg-type]
-                    width, codes, spaces = width + w, codes + n, spaces + sp
+                if wide:  # pairs of bytes: an odd last byte is dropped
+                    raw = part.encode("latin-1", "replace")  # type: ignore[union-attr]
+                    raw = raw[:len(raw) & ~1]
+                    chunks.append(raw)
+                    count += len(raw) // 2
                 else:
-                    strings.append(part)  # type: ignore[arg-type]
+                    chunks.append(part)
+                    count += len(part)  # type: ignore[arg-type]
                 kern, tail = kern + tail, 0.0
             elif part.__class__ is float:
                 tail -= part  # type: ignore[operator]
                 if part < -180:  # type: ignore[operator]
-                    texts.append("￿")
-        if strings and metrics is not None:  # one-byte codes: measured all at once
-            width, codes, spaces = metrics.advance("".join(strings))
-        text = "".join(texts)
-        emit((text if wide else show(text)).replace("￿", " "), True)
+                    cuts.append(count)
+        if wide:  # each two-byte code becomes one character whose ordinal is the code
+            codes: "str | array[int]" = _units(b"".join(chunks))  # type: ignore[arg-type]
+            chars = "".join(map(chr, codes))
+        else:
+            codes = chars = "".join(chunks)  # type: ignore[arg-type]
+        decode = table if wide else (table or _WIN_ANSI)
+        if cuts:
+            text = " ".join(chars[i:j].translate(decode) for i, j in zip([0] + cuts, cuts + [len(chars)]))
+        else:
+            text = chars.translate(decode)  # type: ignore[arg-type]
+        width, count, spaces = metrics.advance(codes) if metrics is not None else (0.0, 0, 0)
+        place(text[:1])
+        emit(text, True)
+        previous = text[-1:] or previous
         h = tz / 100
         if metrics is not None:
-            tx = (width * size + tc * codes + tw * spaces + kern / 1000 * size) * h
+            tx = (width * size + tc * count + tw * spaces + kern / 1000 * size) * h
             tm = (tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1])
         pen, pen_known = (tm, ctm, rise), metrics is not None  # without widths: where the run started
         tx = ((tail if metrics is not None else kern + tail) / 1000 * size) * h
@@ -356,10 +377,8 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
                 scale = 1.0
                 tm = lm = _IDENT
                 moved = True
-            elif op == b"ET":
+            elif op == b"ET":  # not a line break: Word ends a text object after every run of a line
                 in_text = False
-                emit("\n")
-                pen = None
             elif op == b"Tf" and len(operands) >= 2 and isinstance(operands[-2], bytes):
                 if fonts:
                     font = fonts.get(operands[-2][1:])  # type: ignore[index]
@@ -412,7 +431,7 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
                 a, b, c, d = operands[-6:-2]  # type: ignore[misc]
                 # the font size is scaled by the matrix; rotated or skewed text is not a title
                 scale = abs(d) if abs(b) < 1e-6 and abs(c) < 1e-6 else 0.0  # type: ignore[arg-type]
-                moved = newline = True
+                moved = True  # a line break only if the baseline moves (place())
             operands = []
             continue
         if in_array is not None:

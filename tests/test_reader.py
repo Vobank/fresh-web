@@ -541,6 +541,37 @@ class PdfTests(unittest.TestCase):
         self.assertEqual(lines[:4], ["Python", "Designed by Guido van Rossum", "cod t", "ABC D E"])
         self.assertEqual(lines[4], "Without widths a move along the line is still a space.")
 
+    def test_lines_come_from_baselines_not_from_text_objects(self):
+        # Word ends a text object after every run and starts the next with its own Tm on the same baseline: each ET
+        # and Tm broke the line ("informatio" / "n from", "case" / "-" / "patients"). A line break now needs the
+        # baseline to move by half an em; Word's gaps between Japanese and Latin runs ("2024 年") are not spaces.
+        def run(font, x, y, text, tc=b""):
+            return b"BT /%s 12 Tf 1 0 0 1 %g %g Tm %s[(%s)] TJ ET " % (font, x, y, tc, text)
+        content = (b"q 0 0 595 842 re W n " + run(b"F1", 72, 700, b"WHO received further detailed informatio") + b"Q q "
+                   + run(b"F1", 72 + 40 * 6, 700, b"n from the National") + b"Q "
+                   + run(b"F1", 72, 685.5, b"a total of 44 case") + run(b"F1", 72 + 18 * 6, 685.5, b"-")
+                   + run(b"F1", 72 + 19 * 6, 685.5, b"patients with pneumonia")
+                   + run(b"F1", 72, 671, b"202", b"0.828 Tc") + run(b"F1", 72 + 3 * 6.828, 671, b"4", b"0 Tc")
+                   + run(b"F2", 72 + 4 * 6.828 + 6, 671, b"\x00\x01") + run(b"F1", 72 + 4 * 6.828 + 24, 671, b"1")
+                   + run(b"F2", 72 + 4 * 6.828 + 36, 671, b"\x00\x02")
+                   + b"BT /F1 12 Tf 1 0 0 1 72 650 Tm (A new line: the baseline moved) Tj 180 -2 Td (, a slight shift did not.) Tj ET")
+        cmap = (b"begincmap\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+                b"2 beginbfchar\n<0001> <5E74>\n<0002> <6708>\nendbfchar\nendcmap")
+        objects = [
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 10 0 R /F2 11 0 R >> >> /Contents 4 0 R >>", None),
+            (4, b"", content),
+            (10, b"<< /Type /Font /Subtype /TrueType /BaseFont /Courier /FirstChar 32 /Widths [" + b"500 " * 95 + b"] >>", None),
+            (11, b"<< /Type /Font /Subtype /Type0 /BaseFont /MSMincho /Encoding /Identity-H /DescendantFonts [12 0 R]"
+                 b" /ToUnicode 13 0 R >>", None),
+            (12, b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MSMincho >>", None),
+            (13, b"", cmap),
+        ]
+        lines = [line for line in extract_pdf(build_pdf(objects)).text.splitlines() if line]
+        self.assertEqual(lines, ["WHO received further detailed information from the National",
+                                 "a total of 44 case-patients with pneumonia", "2024年1月",
+                                 "A new line: the baseline moved, a slight shift did not."])
+
     def test_many_non_text_streams_do_not_hide_later_pages(self):
         # RFC 9110's PDF has 3,500 form XObjects (empty link appearances) before most page content: counting
         # them against the stream cap dropped the Abstract and the first sections without a word.
