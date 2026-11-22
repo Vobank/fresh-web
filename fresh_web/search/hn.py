@@ -19,7 +19,14 @@ class HackerNews(Backend):
     weight = 0.9
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:
+        from ..research import optional_words  # imported here: research imports the search package
+
         params = {"query": query, "tags": "story", "hitsPerPage": str(min(max(limit, 5), 30))}
+        # Algolia returns only stories that contain every query word, so "what is the latest Rust
+        # release" found nothing: stopwords and question words are optional (stories with them rank higher).
+        optional = optional_words(query)
+        if optional:
+            params["optionalWords"] = ",".join(optional)
         endpoint = "search"
         if freshness in FRESHNESS_DAYS:
             since = int(time.time()) - FRESHNESS_DAYS[freshness] * 86400

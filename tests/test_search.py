@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 
 from fresh_web.cache import DiskCache
 from fresh_web.fetcher import FetchError
@@ -113,6 +114,19 @@ class ApiBackendTests(unittest.TestCase):
         self.assertEqual(ask.url, "https://news.ycombinator.com/item?id=50450003")
         self.assertIn("I keep getting lost in Pin.", ask.snippet)
         self.assertIn("numericFilters=created_at_i%3E", fetcher.calls[0][0])
+        self.assertNotIn("optionalWords", fetcher.calls[0][0])
+
+    def test_hn_question_words_are_optional(self):
+        # Algolia requires every query word: a story titled "Rust 1.95 released" must still match the question.
+        fetcher = FakeFetcher({"https://hn.algolia.com/": (200, JSON, fixture_bytes("hn_search.json"))})
+        HackerNews(fetcher).search("What is the latest Rust release?", "any", 10)
+        params = parse_qs(urlsplit(fetcher.calls[0][0]).query)
+        self.assertEqual(params["query"], ["What is the latest Rust release?"])
+        self.assertEqual(params["optionalWords"], ["What,is,the,latest"])
+        HackerNews(fetcher).search("¿Cuál es la última versión de Rust?", "any", 10)
+        self.assertEqual(parse_qs(urlsplit(fetcher.calls[1][0]).query)["optionalWords"], ["Cuál,es,la,última,de"])
+        HackerNews(fetcher).search("C++ modules", "any", 10)  # nothing optional
+        self.assertNotIn("optionalWords", fetcher.calls[2][0])
 
     def test_wikipedia(self):
         fetcher = FakeFetcher({"https://en.wikipedia.org/w/api.php": (200, JSON, fixture_bytes("wikipedia_search.json"))})

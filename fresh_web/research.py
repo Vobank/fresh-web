@@ -209,6 +209,21 @@ def tokenize(text: str, query: bool = False) -> List[str]:
     return out
 
 
+def optional_words(question: str) -> List[str]:
+    """The words of *question*, as written, that are not topic terms: stopwords and the question and
+    function words of the language it reads as ("what", "is", "the", "¿Cuál", "es", "la"). Search APIs
+    that require every word (Algolia) are told these are optional. Empty when no topic term is left."""
+    kept = set(tokenize(question, query=True))
+    if not kept:
+        return []
+    out: List[str] = []
+    for chunk in question.split():
+        word = re.sub(r"^\W+|\W+$", "", chunk)
+        if word and "," not in word and not set(tokenize(chunk)) & kept and word not in out:
+            out.append(word)
+    return out
+
+
 def _foreign_languages(text: str, plain: Dict[str, int], ambiguous: Dict[str, int]) -> Set[str]:
     """Languages the (lower-cased) text reads as: two of the language's unambiguous function words
     ("cuántos … tiene", "wie viele"), or one together with the language's letters ("quel" + "é") or with one
