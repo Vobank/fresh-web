@@ -8,6 +8,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from urllib.parse import unquote, urlsplit
 
 from . import __version__
 from .cache import DiskCache
@@ -16,7 +17,7 @@ from .dates import iso, parse_date
 from .extract import extract_html
 from .feeds import is_feed, parse_feed
 from .fetcher import FetchError, Fetcher, Response
-from .pdf import extract_pdf_text
+from .pdf import extract_pdf
 from .sanitize import clean, collapse_ws, truncate
 from .urls import canonical, host_of
 
@@ -257,10 +258,17 @@ class Reader:
         server_lm = parse_date(resp.headers.get("last-modified"))
         page.server_modified = server_lm.isoformat() if server_lm else ""
         if kind == "pdf":
-            extracted = extract_pdf_text(resp.body)
+            extracted = extract_pdf(resp.body)
             if extracted:
-                page.text = clean(extracted)
+                page.text = clean(extracted.text)
                 notes.append("PDF text extracted with a minimal parser; layout, tables and some characters may be lost")
+                if not extracted.page_order:
+                    notes.append("the PDF's page tree could not be followed; text is in file order, "
+                                 "which may differ from page order")
+                page.title = collapse_ws(clean(extracted.title))[:200]
+                for attr, value in (("published", extracted.created), ("modified", extracted.modified)):
+                    dt = parse_date(value)
+                    setattr(page, attr, dt.isoformat() if dt else "")
             else:
                 page.text = ""
                 notes.append(
@@ -268,7 +276,9 @@ class Reader:
                     "(embedded font encodings, scans or encryption). Try an HTML version of the document "
                     "(e.g. arxiv.org/abs/... instead of /pdf/...)."
                 )
-            page.title = url.rsplit("/", 1)[-1][:200]
+            if not page.title:  # the file name, without the query string
+                name = urlsplit(resp.final_url).path.rstrip("/").rsplit("/", 1)[-1]
+                page.title = collapse_ws(clean(unquote(name, errors="replace")))[:200] or host_of(resp.final_url)
             return page
         if kind == "binary":
             notes.append(f"binary content ({page.content_type}, {len(resp.body):,} bytes) is not readable as text")

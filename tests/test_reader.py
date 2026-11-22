@@ -6,7 +6,7 @@ import zlib
 
 from fresh_web.cache import DiskCache
 from fresh_web.fetcher import FetchError
-from fresh_web.pdf import extract_pdf_text
+from fresh_web.pdf import extract_pdf, extract_pdf_text
 from fresh_web.reader import Reader, decode_body
 
 from .helpers import FakeFetcher, fixture_bytes, test_config, temp_dir
@@ -25,6 +25,19 @@ def make_pdf(lines, compress=True):
         b"4 0 obj << " + filt + b"/Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream +
         b"\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF"
     )
+
+
+def build_pdf(objects, trailer=b"/Root 1 0 R", compress=True):
+    """objects: (number, dictionary or other value, stream content or None), written in the given order."""
+    out = b"%PDF-1.5\n"
+    for num, value, stream in objects:
+        if stream is None:
+            out += b"%d 0 obj\n%s\nendobj\n" % (num, value)
+            continue
+        data = zlib.compress(stream) if compress else stream
+        filt = b"/Filter /FlateDecode " if compress else b""
+        out += b"%d 0 obj\n<< %s/Length %d >>\nstream\n%s\nendstream\nendobj\n" % (num, filt, len(data), data)
+    return out + b"trailer\n<< " + trailer + b" >>\n%%EOF\n"
 
 
 class DecodeTests(unittest.TestCase):
@@ -186,11 +199,81 @@ class ReaderTests(unittest.TestCase):
 
 class PdfTests(unittest.TestCase):
     def test_uncompressed_and_tj_arrays(self):
-        content = b"BT [(Hel) 20 (lo) -300 (World)] TJ ET"
-        pdf = b"%PDF-1.4\n4 0 obj << /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream endobj"
-        pdf = pdf + b"\n" + make_pdf([b"Second stream has more readable words in it."], compress=False)[8:]
+        content = b"BT [(Hel) 20 (lo) -300 (World)] TJ ET BT (Second stream has more readable words in it.) Tj ET"
+        pdf = build_pdf([(1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+                         (3, b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>", None), (4, b"", content)], compress=False)
         text = extract_pdf_text(pdf)
         self.assertIn("Hello World", text)
+
+    def test_text_follows_the_page_tree_not_the_file_order(self):
+        # Page 3's content comes first in the file, page 1's last; one page has a /Contents array behind an
+        # indirect reference and the tree has a nested /Pages node and a cycle.
+        pdf = build_pdf([
+            (9, b"", b"BT (Third page: the conclusion and the references of the paper.) Tj ET"),
+            (8, b"", b"BT (Second page, part two: more of the method.) Tj ET"),
+            (7, b"", b"BT (Second page, part one: the method section.) Tj ET"),
+            (6, b"[7 0 R 8 0 R]", None),
+            (5, b"", b"BT (First page: Attention Is All You Need. Abstract.) Tj ET"),
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None),
+            (2, b"<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 3 >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 20 0 R >> >> /Contents 5 0 R >>", None),
+            (10, b"<< /Type /Pages /Parent 2 0 R /Kids [11 0 R 12 0 R 2 0 R] >>", None),
+            (11, b"<< /Type /Page /Parent 10 0 R /Contents 6 0 R >>", None),
+            (12, b"<< /Type /Page /Parent 10 0 R /Contents [9 0 R] >>", None),
+            (13, b"<< /Title (Attention Is All You Need) /CreationDate (D:20170612001231+02'00') >>", None),
+        ], trailer=b"/Root 1 0 R /Info 13 0 R")
+        result = extract_pdf(pdf)
+        lines = [line for line in result.text.splitlines() if line]
+        self.assertTrue(lines[0].startswith("First page"), lines)
+        self.assertEqual([line.split(":")[0] for line in lines],
+                         ["First page", "Second page, part one", "Second page, part two", "Third page"])
+        self.assertTrue(result.page_order)
+        self.assertEqual(result.title, "Attention Is All You Need")
+        self.assertEqual(result.created, "2017-06-12T00:12:31+02:00")
+
+    def test_page_tree_inside_an_object_stream(self):
+        packed = [(1, b"<< /Type /Catalog /Pages 2 0 R >>"), (2, b"<< /Type /Pages /Kids [4 0 R 3 0 R] >>"),
+                  (3, b"<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>"), (4, b"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>")]
+        offsets, body = [], b""
+        for num, obj in packed:
+            offsets.append(b"%d %d" % (num, len(body)))
+            body += obj + b"\n"
+        index = b" ".join(offsets) + b"\n"
+        objstm = (b"<< /Type /ObjStm /N 4 /First " + str(len(index)).encode() + b" /Filter /FlateDecode /Length %d >>")
+        data = zlib.compress(index + body)
+        pdf = (b"%PDF-1.5\n5 0 obj\n<< /Length 60 >>\nstream\nBT (This sentence belongs on the second page.) Tj ET\nendstream\nendobj\n"
+               b"6 0 obj\n<< /Length 60 >>\nstream\nBT (This sentence belongs on the first page.) Tj ET\nendstream\nendobj\n"
+               b"7 0 obj\n" + objstm % len(data) + b"\nstream\n" + data + b"\nendstream\nendobj\n"
+               b"8 0 obj\n<< /Type /XRef /Root 1 0 R /Length 0 >>\nstream\n\nendstream\nendobj\n%%EOF")
+        result = extract_pdf(pdf)
+        self.assertEqual(result.text.splitlines(), ["This sentence belongs on the first page.", "This sentence belongs on the second page."])
+        self.assertTrue(result.page_order)
+
+    def test_without_a_page_tree_file_order_is_kept_and_flagged(self):
+        pdf = build_pdf([(5, b"", b"BT (Some readable text in the first stream here.) Tj ET"),
+                         (6, b"", b"BT (And more readable text in the second stream.) Tj ET")], trailer=b"")
+        result = extract_pdf(pdf)
+        self.assertTrue(result.text.startswith("Some readable text"))
+        self.assertFalse(result.page_order)
+        r = Reader(test_config(), FakeFetcher({"https://p.test/files/Paper%20v2.pdf?download=1": (200, {"Content-Type": "application/pdf"}, pdf)}),
+                   DiskCache(None, enabled=False))
+        page = r.read("https://p.test/files/Paper%20v2.pdf?download=1")
+        self.assertEqual(page.title, "Paper v2.pdf")  # no /Info title: the file name, without the query string
+        self.assertTrue(any("file order" in n for n in page.notes), page.notes)
+
+    def test_reader_uses_pdf_info(self):
+        pdf = build_pdf([(1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+                         (3, b"<< /Type /Page /Contents 4 0 R >>", None),
+                         (4, b"", b"BT (A readable sentence about the annual report.) Tj ET"),
+                         (5, b"<< /Title <FEFF0041006E006E00750061006C> /CreationDate (D:20260301) /ModDate (D:20260302103000Z) >>", None)],
+                        trailer=b"/Root 1 0 R /Info 5 0 R")
+        r = Reader(test_config(), FakeFetcher({"https://p.test/r.pdf?x=1": (200, {"Content-Type": "application/pdf"}, pdf)}),
+                   DiskCache(None, enabled=False))
+        page = r.read("https://p.test/r.pdf?x=1")
+        self.assertEqual(page.title, "Annual")
+        self.assertEqual(page.published, "2026-03-01T00:00:00+00:00")
+        self.assertEqual(page.modified, "2026-03-02T10:30:00+00:00")
+        self.assertFalse(any("file order" in n for n in page.notes))
 
     def test_unreadable_returns_none(self):
         self.assertIsNone(extract_pdf_text(b"not a pdf"))
@@ -205,6 +288,9 @@ class PdfTests(unittest.TestCase):
             "dict openers": b"%PDF-1.4\n" + b"<<" * (five_mb // 2),
             "stream keywords": b"%PDF-1.4\n" + b"<< >>stream\n" * (five_mb // 12) + b"endstream",
             "many tiny streams": b"%PDF-1.4\n" + b"1 0 obj << >>\nstream\nBT (x) Tj ET\nendstream endobj\n" * 60000,
+            "wide cyclic page tree": b"%PDF-1.5\n1 0 obj << /Pages 2 0 R >> endobj\n" + b"\n".join(
+                b"%d 0 obj << /Type /Pages /Kids [%s] >> endobj" % (i, b" ".join(b"%d 0 R" % k for k in range(2, 10002)))
+                for i in range(2, 42)) + b"\n" + b"9 0 obj [" * 100000 + b"\ntrailer << /Root 1 0 R >>",
         }
         for name, data in cases.items():
             with self.subTest(name=name):
