@@ -83,6 +83,31 @@ class TextTests(unittest.TestCase):
         kyoto = "Киото — город в Японии, древняя столица. Население Киото составляет около 1,46 миллиона человек."
         self.assertFalse(on_topic(coverage("Какова численность населения Токио", "Киото", kyoto)))
 
+    def test_possessives_and_elision(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        self.assertEqual(tokenize("Tokyo's population"), ["tokyo", "population"])
+        self.assertEqual(tokenize("Tokyo’s population"), ["tokyo", "population"])
+        self.assertEqual(tokenize("the users' passwords"), ["user", "password"])
+        self.assertEqual(tokenize("capitale de l'Australie"), tokenize("capitale de l’Australie"))
+        self.assertIn("australie", tokenize("capitale de l'Australie"))
+        self.assertEqual(tokenize("dell'Italia"), ["italia"])
+        self.assertEqual(tokenize("O'Reilly"), ["o'reilly"])
+        pep = ("PEP 703 makes the Global Interpreter Lock (GIL) optional in CPython. Its removal is proceeding in "
+               "phases, and Python's free-threaded builds are available in 3.13 and 3.14. Python plans to make the "
+               "free-threaded build the default once it is stable.")
+        with_possessive = coverage("What is Python's plan for removing the GIL?", "PEP 703", pep)
+        self.assertGreaterEqual(with_possessive, 0.75)
+        self.assertEqual(with_possessive, coverage("What is Python plan for removing the GIL?", "PEP 703", pep))
+        self.assertEqual(coverage("Python's GIL removal status", "PEP 703", pep),
+                         coverage("Python GIL removal status", "PEP 703", pep))
+        self.assertTrue(on_topic(coverage("What is Tokyo's population?", "Tokyo",
+                                          "Tokyo is the capital of Japan. The population of Tokyo is about 14 million.")))
+        canberra = "Canberra est la capitale de l’Australie depuis 1913. La ville compte environ 470 000 habitants."
+        self.assertTrue(on_topic(coverage("Quelle est la capitale de l'Australie ?", "Canberra", canberra)))
+
     def test_split_passages(self):
         text = "# Heading\n\nShort para one.\n\n" + ("A sentence that goes on. " * 80) + "\n\nTail paragraph here."
         passages = split_passages(text, target=300, hard_max=500)

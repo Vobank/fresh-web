@@ -49,6 +49,9 @@ STOPWORDS |= set(
     com atual hoje
     ما ماذا كم متى أين اين كيف هل لماذا من في على هو هي عن إلى الى أي التي الذي هذا هذه""".split()
 )
+# French and Italian elision ("l'Australie", "qu'est-ce", "dell'Italia"): the article is not part of the word.
+_ELISION = {"l", "d", "qu", "j", "n", "s", "c", "m", "t", "jusqu", "lorsqu", "puisqu", "dell", "all", "un", "nell",
+            "sull", "dall", "quest"}
 # Japanese request phrases ("…を教えてください" = "please tell me …"): 教 would otherwise be a topic term.
 _JA_REQUEST = re.compile("を?教えて(?:ください|下さい|くれ)?|を?知りたい(?:です)?")
 _QUESTION_NUMERIC = re.compile(r"\b(when|latest|recent|new|release[sd]?|version|price|cost|how (many|much)|date|year|number|percent|rate)\b", re.I)
@@ -116,6 +119,8 @@ def tokenize(text: str) -> List[str]:
     out: List[str] = []
     if "教" in text or "知" in text:
         text = _JA_REQUEST.sub(" ", text)
+    if "’" in text or "ʼ" in text:  # typographic apostrophes: "Tokyo’s", "l’Australie"
+        text = text.replace("’", "'").replace("ʼ", "'")
     for m in _TOKEN.finditer(text.lower()):
         kind = m.lastgroup
         raw = m.group()
@@ -132,15 +137,32 @@ def tokenize(text: str) -> List[str]:
                     break
             _bigrams(raw, out)
             continue
-        w = raw.strip(".'-")
+        w = _normalize_word(raw)
         if len(w) < 2 or w in STOPWORDS:
             continue
-        if len(w) > 4 and w.endswith("ies"):
-            w = w[:-3] + "y"
-        elif len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
-            w = w[:-1]
-        out.append(w)
+        out.append(_stem(w))
     return out
+
+
+def _normalize_word(raw: str) -> str:
+    """Drop an English possessive ("python's" → "python", "users'" → "users") and a French or Italian
+    elided article ("l'australie" → "australie", "qu'est-ce" → "est-ce"); trim edge punctuation."""
+    w = raw
+    if "'" in w:
+        if w.endswith("'s"):
+            w = w[:-2]
+        head, _, tail = w.partition("'")
+        if tail and head in _ELISION:
+            w = tail
+    return w.strip(".'-")
+
+
+def _stem(w: str) -> str:
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    return w
 
 
 def _key_terms(terms: List[str]) -> List[str]:
