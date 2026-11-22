@@ -2,7 +2,7 @@
 
 **Актуальный интернет с источниками для Claude Code. Без API-ключей, без аккаунтов, без телеметрии, без `pip install`.**
 
-[English](README.md) | [Русский](README.ru.md)
+[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
 fresh-web: плагин Claude Code и stdio-сервер [MCP](https://modelcontextprotocol.io) на чистой стандартной библиотеке
 Python (3.9+). Он даёт модели три инструмента:
