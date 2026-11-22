@@ -42,6 +42,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #13: PDF pages are no longer dropped silently after 3,000 streams. Only streams that can draw page text
+  count against that cap (RFC 9110's 3,500 empty link appearances, fonts, images and object streams do not), a page's
+  content past the scan is found from its object offset, and a "PDF truncated" note says when a size or time limit
+  did cut the text (RFC 9110 now starts at the Abstract, not at §2.4).
+- Review #13: PDF fonts honour `/Encoding /WinAnsiEncoding` and `/MacRomanEncoding` (named or as `/BaseEncoding`), and
+  codes 0x80-0x9F that no font maps decode as cp1252: the IRS W-4 reads "Employee’s" and "Steps 2–4" again instead
+  of "Employees" and "Steps 24".
+- Review #13: Type0 (Identity-H) PDF fonts decode their two-byte codes through the `/ToUnicode` CMap: ligatures in
+  RFC 9110/9114, and RFC 9293 and 9562, which could not be decoded before. Glyph numbers a CMap does not map are
+  dropped rather than read as Latin-1; CMap codes are capped per CMap (16,384) and per document (262,144).
+- Review #13: a date inside a sentence at the top of a page ("The report, published on 3 May 2019, …") no longer
+  stops the footer's "Last updated: November 10, 2026" from being read; `date_from_url` reads `/2025/20250809`
+  (Debian News).
 - Review #12: a bare "Released Oct 8, 2024" heading a block dates the page again (OpenBSD, Apple security pages), and a footer label is read only when the page head has no date.
 - Review #11: an English question with one accented foreign function word is no longer routed to another
   language ("What is the population of São Paulo?", "Who composed Für Elise", "Deutschland über alles" stay English
