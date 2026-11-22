@@ -28,6 +28,7 @@ log = logging.getLogger("fresh_web.robots")
 
 AGENT_TOKEN = "fresh-web"
 _TTL = 6 * 3600
+_UNREACHABLE_TTL = 600  # robots.txt failed with 5xx or a network error: refuse, retry after 10 minutes
 _MAX_RULES = 10000
 _UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 _ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
@@ -147,19 +148,24 @@ def build_parser(text: Optional[str]) -> RobotsRules:
     return RobotsRules.parse(text)
 
 
+class _Unreachable(Exception):
+    """robots.txt answered with a 5xx status or could not be fetched at all."""
+
+
 class RobotsPolicy:
     """Fetches and caches robots.txt per origin.
 
-    Policy (RFC 9309 with one documented deviation): 2xx -> rules apply; 4xx -> allow all;
-    5xx / network failure -> allow (a user-initiated read should not fail because a
-    robots.txt server hiccupped; RFC 9309 asks crawlers to assume complete disallow there).
+    Policy (RFC 9309 2.3.1): 2xx -> its rules apply; 4xx (or an HTML page instead of robots.txt) ->
+    allow all; 5xx / network failure -> "unreachable": assume complete disallow for that origin, but
+    remember it only for ten minutes (in memory, not on disk), so a robots.txt server hiccup does not
+    lock the site out for the six hours a real robots.txt is cached.
     """
 
     def __init__(self, cache: DiskCache, enabled: bool = True) -> None:
         self.cache = cache
         self.enabled = enabled
         self.fetcher: Optional["Fetcher"] = None
-        self._mem: Dict[str, Tuple[float, RobotsRules]] = {}
+        self._mem: Dict[str, Tuple[float, float, Optional[RobotsRules], str]] = {}  # origin -> (at, ttl, rules, why)
         self._lock = threading.Lock()
 
     def check(self, url: str, max_wait: float) -> Optional[str]:
@@ -168,7 +174,15 @@ class RobotsPolicy:
             return None
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}".lower()
-        parser = self._parser(origin, max_wait)
+        parser, why = self._parser(origin, max_wait)
+        if parser is None:
+            if (parts.path or "/") == "/robots.txt":
+                return None
+            return (
+                f"robots.txt at {origin} could not be fetched ({why}); RFC 9309 says to treat the whole site as "
+                f"disallowed until it can be, so this host is skipped for {_UNREACHABLE_TTL // 60} minutes "
+                "(the operator can set FRESH_WEB_ROBOTS=ignore)"
+            )
         if parser.can_fetch(AGENT_TOKEN, url):
             return None
         return (
@@ -176,26 +190,34 @@ class RobotsPolicy:
             "(the operator can set FRESH_WEB_ROBOTS=ignore)"
         )
 
-    def _parser(self, origin: str, max_wait: float) -> RobotsRules:
+    def _parser(self, origin: str, max_wait: float) -> Tuple[Optional[RobotsRules], str]:
+        """The origin's rules, or (None, reason) while its robots.txt is unreachable."""
         now = time.time()
         with self._lock:
             hit = self._mem.get(origin)
-            if hit and now - hit[0] < _TTL:
-                return hit[1]
+            if hit and now - hit[0] < hit[1]:
+                return hit[2], hit[3]
         cached = self.cache.get("robots", origin, _TTL)
+        ttl, why = float(_TTL), ""
+        parser: Optional[RobotsRules]
         if isinstance(cached, dict) and "text" in cached:
             parser = build_parser(cached["text"])
         else:
-            text = self._download(origin, max_wait)
-            parser = build_parser(text)
-            self.cache.set("robots", origin, {"text": text})
+            try:
+                text = self._download(origin, max_wait)
+            except _Unreachable as exc:
+                parser, ttl, why = None, float(_UNREACHABLE_TTL), str(exc)
+            else:
+                parser = build_parser(text)
+                self.cache.set("robots", origin, {"text": text})
         with self._lock:
-            self._mem[origin] = (now, parser)
+            self._mem[origin] = (now, ttl, parser, why)
             if len(self._mem) > 1024:
                 self._mem.pop(next(iter(self._mem)))
-        return parser
+        return parser, why
 
     def _download(self, origin: str, max_wait: float) -> Optional[str]:
+        """robots.txt text, None when there is none (4xx: allow all), or _Unreachable (5xx, network)."""
         from .fetcher import FetchError  # local import avoids a cycle
 
         assert self.fetcher is not None
@@ -209,8 +231,13 @@ class RobotsPolicy:
                 headers={"Accept": "text/plain,*/*;q=0.5"},
             )
         except FetchError as exc:
+            if exc.kind in ("network", "timeout", "tls"):
+                log.info("robots.txt for %s unreachable (%s): disallowing for now", origin, exc)
+                raise _Unreachable(f"{exc.kind}: {exc}") from None
             log.info("robots.txt for %s unavailable (%s): allowing", origin, exc)
-            return None
+            return None  # e.g. too many redirects or a private address: "unavailable" in RFC 9309 terms
+        if resp.status >= 500:
+            raise _Unreachable(f"HTTP {resp.status}")
         if resp.ok() and "html" not in resp.content_type:
             return resp.body.decode("utf-8-sig", errors="replace")
         return None
