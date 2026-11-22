@@ -100,6 +100,20 @@ class LegacyPageTests(unittest.TestCase):
         self.assertEqual(ex.meta.author, "Bob Smith")
         self.assertEqual(ex.meta.modified.date().isoformat(), "2004-03-03")  # 'Last updated March 3, 2004'
 
+    def test_labelled_visible_dates(self):
+        filler = "<p>" + "Notes about this release. " * 20 + "</p>"
+        for body, published, modified in (
+                # python.org release page: the label and the date in separate elements, after another block.
+                ("<h1>Python 3.13.2</h1><p><strong>Release Date:</strong> Feb. 4, 2025</p>", "2025-02-04", None),
+                ("<p>Published on 4th February 2025</p>", "2025-02-04", None),
+                ("<p>Date published: 2025-02-04</p>", "2025-02-04", None),
+                ("<p>Last updated March 3rd, 2004</p>", None, "2004-03-03"),
+                ("<p>He was released on bail.</p><p>Updated: 2026-01-02</p>", None, "2026-01-02"),
+                ("<p>Version 2</p><p>Released in 2025</p>", None, None)):
+            meta = extract_html(f"<html><body>{body}{filler}</body></html>", "https://x.test/page").meta
+            self.assertEqual(meta.published and meta.published.date().isoformat(), published, body)
+            self.assertEqual(meta.modified and meta.modified.date().isoformat(), modified, body)
+
 
 class LinkModeTests(unittest.TestCase):
     HTML = ("<html><body><article><p>See <a href='/a'>A</a> and <a href='/a'>A again</a> and "

@@ -8,6 +8,7 @@ links with absolute URLs) -> tidy.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from itertools import islice
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple, Union
@@ -841,26 +842,30 @@ def _tidy(markdown: str) -> str:
     return text.strip()
 
 
+# A date after a label in the visible text: "Last updated March 3, 2004", "Release Date: Feb. 4, 2025"
+# (python.org), "Published on 4 February 2025", "Date published: 2025-02-04".
 _VISIBLE_DATE = re.compile(
-    r"\b(?:last\s+)?(?:updated|modified|published|posted|revised)(?:\s+on)?\s*:?\s*"
-    r"([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{4}|\d{4}-\d{2}-\d{2})",
+    r"\b(?:(?P<pub>published|posted|released|release\s+date|publication\s+date|date\s+published|published\s+date)"
+    r"|(?:last\s+)?(?:updated|modified|revised|last\s+update|date\s+modified))(?:\s+on)?\s*:?\s*"
+    r"(?P<date>[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9}\.?,?\s+\d{4}"
+    r"|\d{4}-\d{2}-\d{2})",
     re.IGNORECASE,
 )
 
 
-def _visible_date(doc: Document):
-    """Fallback for pages without metadata: 'Last updated March 3, 2004' in the visible text."""
+def _visible_date(doc: Document) -> Tuple[Optional[datetime], bool]:
+    """Fallback for pages without metadata: a labelled date in the visible text, and whether the label
+    names a publication or release ("Release Date: Feb. 4, 2025") rather than an update."""
     from .dates import parse_date
 
     body = doc.find("body") or doc.root
-    text = " ".join(body.text().split())
+    text = " ".join(body.text(blocks=True).split())
     for chunk in (text[:3000], text[-3000:]):
-        m = _VISIBLE_DATE.search(chunk)
-        if m:
-            dt = parse_date(m.group(1))
+        for m in _VISIBLE_DATE.finditer(chunk):
+            dt = parse_date(m.group("date"))
             if dt:
-                return dt
-    return None
+                return dt, bool(m.group("pub"))
+    return None, False
 
 
 def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optional[Dict[str, str]] = None) -> Extraction:
@@ -869,7 +874,11 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
     meta = extract_meta(doc, headers)
     notes: List[str] = []
     if meta.published is None and meta.modified is None:
-        meta.modified = _visible_date(doc)
+        dt, published = _visible_date(doc)
+        if published:
+            meta.published = dt
+        else:
+            meta.modified = dt
     if meta.published is None and meta.modified is None:
         meta.published = date_from_url(base_url)
         if meta.published:
