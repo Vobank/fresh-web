@@ -360,7 +360,10 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     # Words that frame the question rather than name its topic ("in which year", "in the 2024-25 season",
     # "what is X used for", "why does it matter") also occur on pages about anything else: "İstanbul'da
     # kiralar bu yıl" matched "Istanbul hangi yıl fethedildi" on them. Dropped while two terms are left.
-    specific = [t for t in content if t not in _GENERIC]
+    # English "used", "matter" and "mean" frame the question only as verbs, at its end or before a
+    # preposition; before another word they are its topic ("used cars", "dark matter", "mean temperature").
+    topical = {m.group(1).lower() for m in _EN_NOT_FRAME.finditer(question)}
+    specific = [t for t in content if t not in _GENERIC or t in topical]
     if len(specific) >= 2:
         content = specific
     # German writes every noun with a capital: a lower-case word right after the question word is a verb or
@@ -407,6 +410,7 @@ _GENERIC = frozenset("""year yil yili yilinda год году года рік р
     jahres season saison temporada sezon сезон stagione
     used matter mean verwendet bedeutet usa usan sirve significa sert signifie serve servono используется
     означает використовується означає sluzy oznacza yarar""".split())
+_EN_NOT_FRAME = re.compile(r"(?i)\b(used|matter|mean)\s+(?!(?:for|in|to|as|by|with|on|at|of|when|if|and|or)\b)[a-z]")
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:

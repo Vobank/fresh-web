@@ -103,6 +103,10 @@ class TextTests(unittest.TestCase):
                                 ("Istanbul hangi yil fethedildi", ["istanbul", "fethedildi"]),
                                 # kept while fewer than two other terms are left
                                 ("Does size matter?", ["size", "matter"]), ("leap year", ["leap", "year"]),
+                                # before another word they are the topic
+                                ("where to buy used cars in berlin", ["buy", "used", "car", "berlin"]),
+                                ("what is dark matter made of", ["dark", "matter", "made"]),
+                                ("mean temperature of Mars", ["mean", "temperature", "mar"]),
                                 # German: the lower-case word after the question word frames it
                                 ("Wie hoch ist der höchste Berg Österreichs?", ["hochste", "berg", "osterreich"]),
                                 ("Was verdient ein Hausarzt in der Schweiz?", ["hausarzt", "schweiz"]),
