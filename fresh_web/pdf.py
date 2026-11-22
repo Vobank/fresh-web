@@ -96,19 +96,37 @@ _TOKEN_RE = re.compile(
     # An escape outside a string is consumed as a pair. Without this, a literal that never closes and is full of
     # "\(" made every "(" after a backslash start a fresh scan to the end of the stream: quadratic, inside one
     # finditer step, so the time budget was never checked (a 631-byte PDF held the GIL for 2 minutes).
-    rb"|\\.",
+    rb"|\\."
+    rb"|%[^\r\n]*",  # a comment: a "(" in "% draft (v2" is not a string
     re.DOTALL,
 )
 _LITERAL_PART = re.compile(rb"\\.|[()]", re.DOTALL)
+_INLINE_IMAGE_END = re.compile(rb"\sEI(?![^\s])")
 
 
 def _tokens(stream: bytes):
     """Content-stream tokens as bytes. A literal string is matched by counting parentheses (escapes skipped)
-    instead of a backtracking regex, which needed ~225 bytes of stack per character (a 4 MB string: ~0.9 GB)."""
+    instead of a backtracking regex, which needed ~225 bytes of stack per character (a 4 MB string: ~0.9 GB).
+
+    Inline-image data (``ID`` … ``EI``) is skipped, comments are dropped, and a "(" that never closes is taken
+    as a stray byte so the rest of the stream is still read. Failed scans share a budget of twice the stream
+    length, so many unclosed "(" cannot make tokenizing quadratic: once it is spent, the stream ends there.
+    """
     pos = 0
+    failed_budget = 2 * len(stream) + 65536
     while True:
         for m in _TOKEN_RE.finditer(stream, pos):  # the regex engine walks the tokens; Python only sees each once
             tok = m.group(0)
+            if tok[:1] == b"%":
+                continue
+            if tok == b"ID":
+                yield tok
+                end = _INLINE_IMAGE_END.search(stream, m.end())
+                if end is None:
+                    return  # image data runs to the end of the stream
+                yield b"EI"
+                pos = end.end()
+                break
             if tok != b"(":
                 yield tok
                 continue
@@ -123,7 +141,11 @@ def _tokens(stream: bytes):
                         pos = part.end()
                         break
             else:
-                return  # a string that never closes: nothing after it can be read reliably
+                failed_budget -= len(stream) - m.end()
+                if failed_budget < 0:
+                    return
+                pos = m.end()  # a stray "(": skip it and go on
+                break
             yield stream[m.start():pos]
             break  # go on scanning after the string
         else:

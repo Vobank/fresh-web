@@ -16,8 +16,22 @@ class LiteralStringTests(unittest.TestCase):
         self.assertIn(b"<4142>", toks)
         self.assertEqual(toks[-1], b"ET")
 
-    def test_an_unterminated_string_ends_the_stream(self):
-        self.assertEqual(list(_tokens(b"(ok) Tj (never closes ( Tj")), [b"(ok)", b"Tj"])
+    def test_a_stray_open_paren_does_not_end_the_stream(self):
+        # review #16: a "(" that never closes is a stray byte - the text after it is still read
+        self.assertEqual(list(_tokens(b"(ok) Tj (never closes ( Tj")), [b"(ok)", b"Tj", b"never", b"closes", b"Tj"])
+
+    def test_inline_image_data_and_comments_are_skipped(self):
+        stream = b"q BI /W 2 /H 2 ID \x28\x5b\xff\x00 EI Q BT (After the image) Tj ET % draft (v2\nBT (Second) Tj ET"
+        toks = list(_tokens(stream))
+        self.assertIn(b"(After the image)", toks)
+        self.assertIn(b"(Second)", toks)
+        self.assertNotIn(b"[", toks)  # the "[" inside the image data is not an array
+
+    def test_many_stray_parens_stay_linear(self):
+        stream = b"BT (" * 20000 + b"(end) Tj ET"
+        started = time.perf_counter()
+        list(_tokens(stream))
+        self.assertLess(time.perf_counter() - started, 2.0)
 
     def test_escaped_parentheses_cannot_make_the_scan_quadratic(self):
         stream = b"BT (Hello) Tj ET\nBT (" + b"\\(" * 64000 + b" Tj ET"
