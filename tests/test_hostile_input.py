@@ -488,3 +488,32 @@ class Review12Tests(unittest.TestCase):
                 "Impact and description. " * 300 + "</p><footer><p>Published Date: April 02, 2025</p></footer></body></html>")
         meta = extract_html(html, "https://e.com/121837").meta
         self.assertEqual((meta.published or meta.modified).date().isoformat(), "2024-12-11")
+
+
+class Review13Tests(unittest.TestCase):
+    def test_two_byte_cmaps_are_bounded(self):
+        # Type0 fonts: 3000 of them share one CMap whose ranges cover all 65,536 codes many times over, and
+        # 200 more each have their own; a content stream draws long two-byte strings in every font.
+        import tracemalloc
+        from fresh_web.pdf import extract_pdf
+
+        ranges = b"<0000> <FFFF> <0041>\n" * 4000 + b"<0041> <0041> <0061>\n" * 4000
+        cmap = zlib.compress(b"begincmap beginbfrange " + ranges + b"endbfrange beginbfchar " + b"<0042> <0062>\n" * 50000
+                             + b"endbfchar endcmap")
+        fonts = b"".join(b"%d 0 obj << /Type /Font /Subtype /Type0 /Encoding /Identity-H /ToUnicode %d 0 R >> endobj\n"
+                         % (10 + i, 9000 if i < 3000 else 9001 + i) for i in range(3200))
+        cmaps = b"".join(b"%d 0 obj << /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream endobj\n" % (num, len(cmap), cmap)
+                         for num in [9000] + [9001 + i for i in range(3000, 3200)])
+        draw = b" ".join(b"/F%d 1 Tf <%s> Tj" % (i, b"0041" * 2000) for i in range(0, 3200, 7))
+        page = (b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj\n"
+                b"3 0 obj << /Type /Page /Resources << /Font << " + b" ".join(b"/F%d %d 0 R" % (i, 10 + i) for i in range(3200))
+                + b" >> >> /Contents 4 0 R >> endobj\n4 0 obj << /Length %d >>\nstream\nBT %s ET\nendstream endobj\n" % (len(draw) + 6, draw))
+        data = b"%PDF-1.4\n" + page + fonts + cmaps + b"trailer << /Root 1 0 R >>"
+        tracemalloc.start()
+        try:
+            _, elapsed = timed(lambda: extract_pdf(data))
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(elapsed, 3.0)
+        self.assertLess(peak, 64_000_000)  # about 10 MB: one shared table, codes capped per CMap and per document

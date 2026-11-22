@@ -33,7 +33,9 @@ _MAX_OUT = 4_000_000
 _TIME_BUDGET = 2.0  # seconds for one document
 
 
-def _unescape_literal(raw: bytes) -> str:
+def _unescape_literal(raw: bytes, text: bool = False) -> str:
+    """A literal string's bytes as one character per byte (Latin-1), so a font can decode the codes; a
+    *text* string (/Info) that starts with a UTF-16 byte order mark is decoded as UTF-16."""
     out = bytearray()
     i = 0
     n = len(raw)
@@ -63,21 +65,21 @@ def _unescape_literal(raw: bytes) -> str:
             continue
         out.append(c)
         i += 1
-    return _decode_bytes(bytes(out))
+    return _decode_bytes(bytes(out), text)
 
 
-def _decode_bytes(data: bytes) -> str:
-    if data.startswith(b"\xfe\xff"):
+def _decode_bytes(data: bytes, text: bool = False) -> str:
+    if text and data.startswith(b"\xfe\xff"):
         return data[2:].decode("utf-16-be", errors="replace")
     return data.decode("latin-1")
 
 
-def _hex_string(raw: bytes) -> str:
+def _hex_string(raw: bytes, text: bool = False) -> str:
     digits = re.sub(rb"[^0-9A-Fa-f]", b"", raw)
     if len(digits) % 2:
         digits += b"0"
     try:
-        return _decode_bytes(bytes.fromhex(digits.decode("ascii")))
+        return _decode_bytes(bytes.fromhex(digits.decode("ascii")), text)
     except ValueError:
         return ""
 
@@ -93,6 +95,17 @@ _TOKEN_RE = re.compile(
 )
 
 FontTable = Dict[int, str]  # character code -> text, for codes that Latin-1 would decode wrongly
+
+
+class _Wide(dict):  # type: ignore[type-arg]
+    """The table of a Type0 (composite) font: two-byte codes (Identity-H) → text from its /ToUnicode CMap.
+    A code the CMap does not map is a glyph number, not text, and is dropped (str.translate deletes it)."""
+
+    def __missing__(self, code: int) -> None:
+        return None
+
+    def __bool__(self) -> bool:
+        return True  # even without a usable CMap the font's codes must not be read as Latin-1
 
 
 def _codepage(codec: str, low: int, high: int) -> FontTable:
@@ -131,6 +144,9 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
     saved: List[Optional[FontTable]] = []  # q/Q graphics-state stack (the font is part of it)
 
     def show(s: str) -> str:
+        if isinstance(table, _Wide):  # pairs of bytes: each pair becomes one character whose ordinal is the code
+            raw = s.encode("latin-1", "replace")
+            return raw[:len(raw) & ~1].decode("utf-16-be", "surrogatepass").translate(table)
         return s.translate(table or _WIN_ANSI)
 
     def emit(piece: str, text: bool = False) -> None:
@@ -404,9 +420,15 @@ _NAME_REF = re.compile(rb"/([^\s/\[\]()<>{}%]{1,127})\s*(\d{1,10})\s+\d{1,5}\s+R
 _DICT_DELIM = re.compile(rb"<<|>>")
 _MAX_FONTS = 4096  # distinct font objects examined per document
 _MAX_CMAP = 262_144  # decompressed bytes of one /ToUnicode CMap
-_MAX_CMAP_CODES = 4096  # codes looked at in one CMap
-_BFCHAR = re.compile(rb"<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f]{1,64})>")
-_BFRANGE = re.compile(rb"<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f]{2})>\s*(<[0-9A-Fa-f]{1,64}>|\[[^\]]{0,8192}\])")
+_MAX_CMAP_CODES = 4096  # codes looked at in one single-byte CMap
+_MAX_WIDE_CODES = 16384  # codes looked at in one two-byte CMap (a subset font maps a few hundred)
+_MAX_ALL_CODES = 262_144  # codes looked at in all CMaps of a document together
+# A destination may have spaces between its UTF-16 units: <0066 0069> is "fi".
+_BFCHAR = {False: re.compile(rb"<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f\s]{1,80})>"),
+           True: re.compile(rb"<([0-9A-Fa-f]{4})>\s*<([0-9A-Fa-f\s]{1,80})>")}
+_BFRANGE = {wide: re.compile(rb"<([0-9A-Fa-f]{%d})>\s*<([0-9A-Fa-f]{%d})>\s*(<[0-9A-Fa-f\s]{1,80}>|\[[^\]]{0,8192}\])"
+                             % (digits, digits)) for wide, digits in ((False, 2), (True, 4))}
+_CMAP_DST = re.compile(rb"<([0-9A-Fa-f\s]{1,80})>")
 
 
 def _glyph_text(name: str) -> Optional[str]:
@@ -452,13 +474,19 @@ def _differences(enc: bytes, start: int = 0) -> Tuple[FontTable, int]:
     return out, end
 
 
-def _unicode_hex(digits: bytes) -> Optional[str]:
-    if len(digits) % 4:
+_LIGATURE = re.compile("[ﬀ-ﬆ]")
+
+
+def _unicode_hex(digits: bytes, raw: bool = False) -> Optional[str]:
+    """The UTF-16BE text of a CMap destination, or None when it is not text; ligatures are normalised unless
+    *raw* (the start of a bfrange, whose last code point is advanced first)."""
+    digits = bytes(digits).translate(None, b" \t\r\n\x0c")
+    if len(digits) % 4 or not digits:
         return None
     text = bytes.fromhex(digits.decode("ascii")).decode("utf-16-be", errors="replace")
     if not text or "�" in text or any(ord(c) < 0x20 for c in text):
         return None
-    if any("ﬀ" <= c <= "ﬆ" for c in text):  # the ﬁ ligature character: plain "fi" is searchable
+    if not raw and _LIGATURE.search(text):  # the ﬁ ligature character: plain "fi" is searchable
         text = unicodedata.normalize("NFKC", text)
     return text
 
@@ -479,40 +507,48 @@ def _cmap_blocks(cmap: bytes, kind: bytes) -> List[bytes]:
     return out
 
 
-def _to_unicode(cmap: bytes) -> FontTable:
-    """Single-byte codes of a /ToUnicode CMap (``bfchar`` and ``bfrange`` entries)."""
-    out: FontTable = {}
-    work = 0  # codes looked at: a real single-byte CMap has at most 256; a crafted one gets a few thousand
+def _to_unicode(cmap: bytes, wide: bool = False, limit: int = _MAX_CMAP_CODES) -> Tuple[FontTable, int]:
+    """The codes of a /ToUnicode CMap (``bfchar`` and ``bfrange`` entries): one-byte codes (``<41>``), or
+    two-byte ones (``<0041>``) for a Type0 font, and how many codes were looked at (at most about *limit*:
+    a real single-byte CMap has at most 256 and a subset font's two-byte one a few hundred)."""
+    out: FontTable = _Wide() if wide else {}
+    work = 0
     for block in _cmap_blocks(cmap, b"bfchar"):
-        for m in _BFCHAR.finditer(block):
+        for m in _BFCHAR[wide].finditer(block):
             work += 1
-            if work > _MAX_CMAP_CODES:
-                return out
+            if work > limit:
+                return out, work
             text = _unicode_hex(m.group(2))
             if text:
                 out[int(m.group(1), 16)] = text
     for block in _cmap_blocks(cmap, b"bfrange"):
-        for m in _BFRANGE.finditer(block):
+        for m in _BFRANGE[wide].finditer(block):
             lo, hi = int(m.group(1), 16), int(m.group(2), 16)
             count = max(0, hi - lo + 1)
             work += count + 1
-            if work > _MAX_CMAP_CODES:
-                return out
+            if work > limit:
+                return out, work
             dst = m.group(3)
             if dst[:1] == b"[":
-                for i, item in enumerate(islice(re.finditer(rb"<([0-9A-Fa-f]{1,64})>", dst), count)):
+                for i, item in enumerate(islice(_CMAP_DST.finditer(dst), count)):
                     text = _unicode_hex(item.group(1))
                     if text:
                         out[lo + i] = text
                 continue
-            base = _unicode_hex(dst[1:-1])
+            base = _unicode_hex(dst[1:-1], raw=True)
             if not base:
                 continue
+            # The range advances the last UTF-16 code point (U+FB01 ﬁ, U+FB02 ﬂ, ...); ligatures are normalised
+            # after that, so a ﬁ..ﬂ range does not turn into "fi", "fj".
+            prefix, first = base[:-1], ord(base[-1])
+            lig = _LIGATURE.search(prefix) is not None
             for i in range(count):
-                cp = ord(base[-1]) + i
-                if cp < 0x110000 and not 0xD800 <= cp < 0xE000:
-                    out[lo + i] = base[:-1] + chr(cp)
-    return out
+                cp = first + i
+                if cp >= 0x110000 or 0xD800 <= cp < 0xE000 or cp == 0xFFFD:
+                    continue
+                text = prefix + chr(cp)
+                out[lo + i] = unicodedata.normalize("NFKC", text) if lig or 0xFB00 <= cp <= 0xFB06 else text
+    return out, work
 
 
 def _dict_at(body: bytes, pos: int) -> bytes:
@@ -542,8 +578,9 @@ class _Fonts:
         self.objs = objs
         self.deadline = deadline
         self.tables: Dict[int, FontTable] = {}
-        self.cmaps: Dict[int, FontTable] = {}  # by stream object number (fonts often share one)
+        self.cmaps: Dict[Tuple[int, bool], FontTable] = {}  # by stream object number (fonts often share one)
         self.cmap_budget = 4 * _MAX_CMAP  # decompressed CMap bytes parsed, all fonts together
+        self.code_budget = _MAX_ALL_CODES  # CMap codes looked at, all fonts together
 
     def table(self, num: int) -> FontTable:
         table = self.tables.get(num)
@@ -556,25 +593,35 @@ class _Fonts:
     def _build(self, num: int) -> FontTable:
         """How the font's codes decode where Latin-1 would be wrong: the base encoding (a named /Encoding or
         the /BaseEncoding of an encoding dictionary; WinAnsi for 0x80-0x9F when none is named), /Differences glyph
-        names for codes below 0x20 or from 0x7F, then the font's /ToUnicode CMap (the producer's own mapping)."""
+        names for codes below 0x20 or from 0x7F, then the font's /ToUnicode CMap (the producer's own mapping).
+        A Type0 font (Identity-H) gets a two-byte table from its /ToUnicode CMap alone."""
         objs = self.objs
         body = objs.body(num)
-        enc = _dict_value(objs, body, b"Encoding")
-        named = re.search(rb"/Encoding\s*/([A-Za-z]{1,32})", body) or re.search(rb"/BaseEncoding\s*/([A-Za-z]{1,32})", enc)
-        table = dict(_WIN_ANSI)
-        table.update(_BASE_ENCODINGS.get(named.group(1), {}) if named else {})
-        table.update(_differences(enc)[0])
+        wide = re.search(rb"/Subtype\s*/Type0\b", body) is not None
+        table: FontTable = _Wide() if wide else dict(_WIN_ANSI)
+        if not wide:
+            enc = _dict_value(objs, body, b"Encoding")
+            named = re.search(rb"/Encoding\s*/([A-Za-z]{1,32})", body) or re.search(rb"/BaseEncoding\s*/([A-Za-z]{1,32})", enc)
+            table.update(_BASE_ENCODINGS.get(named.group(1), {}) if named else {})
+            table.update(_differences(enc)[0])
         ref = re.search(rb"/ToUnicode\s*(\d{1,10})\s+\d{1,5}\s+R", body)
         if ref:
-            ref_num = int(ref.group(1))
-            cmap = self.cmaps.get(ref_num)
-            stream = objs.stream(ref_num) if cmap is None else None
-            if cmap is None and stream is not None and self.cmap_budget > 0:
+            key = (int(ref.group(1)), wide)
+            cmap = self.cmaps.get(key)
+            stream = objs.stream(key[0]) if cmap is None else None
+            if cmap is None and stream is not None and self.cmap_budget > 0 and self.code_budget > 0:
                 raw = _decode(objs.data[stream.start:stream.end], stream.header, min(_MAX_CMAP, self.cmap_budget))
                 self.cmap_budget -= len(raw or b"") + 1024
-                cmap = self.cmaps[ref_num] = _to_unicode(raw) if raw and b"begincmap" in raw else {}
+                cmap, work = _to_unicode(raw, wide, min(_MAX_WIDE_CODES if wide else _MAX_CMAP_CODES, self.code_budget)) \
+                    if raw and b"begincmap" in raw else ({}, 0)
+                self.code_budget -= work
+                self.cmaps[key] = cmap
+            if wide:  # shared, not copied: thousands of fonts may point at one large two-byte CMap
+                return cmap if isinstance(cmap, _Wide) else table
             table.update(cmap or {})
-        return {code: text for code, text in table.items() if code > 0xFF or text != chr(code)}
+        if wide:
+            return table
+        return {code: text for code, text in table.items() if text != chr(code)}
 
     def page(self, resources: bytes) -> Dict[bytes, FontTable]:
         """The page's font resource names (``/F1``) and their tables."""
@@ -589,8 +636,8 @@ class _Fonts:
 
 
 def _shared_table(objs: "_Objects", fonts: _Fonts) -> FontTable:
-    """For text read without page resources (file order): the code mappings that all fonts agree on."""
-    tables = list(fonts.tables.values())
+    """For text read without page resources (file order): the code mappings that all simple fonts agree on."""
+    tables = [table for table in fonts.tables.values() if not isinstance(table, _Wide)]
     if not tables:  # no page tree: /Differences arrays anywhere in the file or its object streams
         buffers = [objs.data] + list({id(raw): raw for raw, _, _ in objs.packed.values()}.values())
         for buf in buffers:
@@ -653,7 +700,7 @@ def _info_string(objs: _Objects, info: bytes, key: bytes) -> str:
     if not m:
         return ""
     tok = m.group(1)
-    value = _unescape_literal(tok[1:-1]) if tok[:1] == b"(" else _hex_string(tok[1:-1])
+    value = _unescape_literal(tok[1:-1], True) if tok[:1] == b"(" else _hex_string(tok[1:-1], True)
     return " ".join(value.replace("\x00", "").split())[:300]
 
 

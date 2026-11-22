@@ -454,6 +454,35 @@ class PdfTests(unittest.TestCase):
         no_tree = extract_pdf(build_pdf([(4, b"", b"BT (A sentence about the employee\\222s form, Steps 2\\2264.) Tj ET")], trailer=b""))
         self.assertIn("employee’s form, Steps 2–4.", no_tree.text)
 
+    def test_type0_identity_h_fonts_decode_through_a_two_byte_cmap(self):
+        # xml2rfc PDFs (RFC 9110, 9293, 9562) set ligatures and some words in Type0 fonts with Identity-H:
+        # two-byte glyph codes that only the font's /ToUnicode CMap turns into text.
+        cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+                b"3 beginbfchar\n<087c> <0066 0069>\n<0003> <0020>\n<0100> <FB00>\nendbfchar\n"
+                b"3 beginbfrange\n<0044> <005d> <0061>\n<0024> <0025> [<0041> <0042>]\n<0200> <0201> <FB01>\nendbfrange\nendcmap")
+        content = (b"BT /F1 10 Tf 72 720 Td (This document ) Tj /F2 10 Tf <00560053004800460 04C087C00480056> Tj /F1 10 Tf ( the) Tj ET "
+                   b"BT /F2 10 Tf 72 700 Td [<00240003005800510047> -200 <000300250003> <020009990048000302010044005700> ] TJ ET "
+                   b"BT /F2 10 Tf 72 680 Td <FEFF0100004800460057> Tj /F1 10 Tf ( and the rest of the line.) Tj ET")
+        objects = [
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 10 0 R /F2 11 0 R >> >> /Contents 4 0 R >>", None),
+            (4, b"", content),
+            (10, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>", None),
+            (11, b"<< /Type /Font /Subtype /Type0 /BaseFont /NotoSerif /Encoding /Identity-H /DescendantFonts [12 0 R]"
+                 b" /ToUnicode 13 0 R >>", None),
+            (12, b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /NotoSerif >>", None),
+            (13, b"", cmap),
+        ]
+        result = extract_pdf(build_pdf(objects))
+        lines = [line for line in result.text.splitlines() if line]
+        self.assertEqual(lines[0], "This document specifies the")  # the fi ligature glyph <087c> maps to <0066 0069>
+        # A ﬁ..ﬂ range gives "fi", "fl" (not "fi", "fj"); the unmapped glyph 0x0999 and an odd trailing byte are dropped.
+        self.assertEqual(lines[1], "A und B fie flat")
+        self.assertEqual(lines[2], "ffect and the rest of the line.")  # FE FF here are glyph bytes, not a UTF-16 mark
+        # The same font without a CMap: glyph numbers are not text and are dropped rather than read as Latin-1.
+        bare = build_pdf(objects[:5] + [(11, objects[5][1].replace(b" /ToUnicode 13 0 R", b""), None)])
+        self.assertEqual([line for line in extract_pdf(bare).text.splitlines() if line][0], "This document the")
+
     def test_many_non_text_streams_do_not_hide_later_pages(self):
         # RFC 9110's PDF has 3,500 form XObjects (empty link appearances) before most page content: counting
         # them against the stream cap dropped the Abstract and the first sections without a word.
