@@ -2,7 +2,8 @@
 
 A domain matches itself and its subdomains ("python.org" matches "docs.python.org", never
 "evilpython.org"). Domains and result hosts are compared in their ASCII (punycode) form, so "bücher.de",
-"BÜCHER.de" and "xn--bcher-kva.de" are the same site. Exclusion wins over inclusion.
+"BÜCHER.de" and "xn--bcher-kva.de" are the same site. Exclusion wins over inclusion. The fetcher connects to
+the same ASCII form (host_to_ascii), so a host that passed the scope check is the host that is contacted.
 """
 
 from __future__ import annotations
@@ -36,21 +37,75 @@ def _is_ipv6(value: str) -> bool:
 _DOTS = str.maketrans({"。": ".", "．": ".", "｡": "."})
 
 
+_ASCII_LABEL_CHARS = re.compile(r"[a-z0-9_-]*")
+
+
 def _idn_to_ascii(host: str) -> str:
-    """ASCII form of a lower-cased host as IDNA2008 writes it: each non-ASCII label NFC-normalised and
-    punycoded as it is, so "straße.de" stays apart from "strasse.de" and Greek final "ς" from "σ" (Python's
-    "idna" codec is IDNA2003, which maps them together). Raises UnicodeError for a label with characters a
-    host name cannot have, among them the invisible joiners ZWJ and ZWNJ, which IDNA2003 silently deleted."""
+    """ASCII form of a host as IDNA2008 (with the UTS #46 mapping browsers apply) writes it: compatibility
+    forms are mapped first, as browsers do (full-width "ｅxample.com" is example.com, "ﬁ" is "fi"), then each
+    non-ASCII label is lower-cased, NFC-normalised and punycoded as it is, so "straße.de" stays apart from
+    "strasse.de" and Greek final "ς" from "σ" (Python's "idna" codec is IDNA2003, which maps them together).
+    Raises UnicodeError for a label with characters a host name cannot have, among them the soft hyphen and
+    the invisible joiners ZWJ and ZWNJ, which IDNA2003 silently deleted."""
+    host = unicodedata.normalize("NFKC", host.translate(_DOTS)).lower()
     host = unicodedata.normalize("NFC", host.translate(_DOTS))
     labels = []
     for label in host.split("."):
-        if not label.isascii():
+        if label.isascii():
+            if not _ASCII_LABEL_CHARS.fullmatch(label):
+                raise UnicodeError(f"invalid character in host label {label!r}")
+        else:
             if not all(c == "-" or unicodedata.category(c)[0] in "LM" or unicodedata.category(c) == "Nd"
                        for c in label):
                 raise UnicodeError(f"invalid character in host label {label!r}")
             label = "xn--" + label.encode("punycode").decode("ascii")
         labels.append(label)
     return ".".join(labels)
+
+
+def _visible(text: str) -> str:
+    """*text* with invisible and control characters written as \\uXXXX, for an error message."""
+    return "".join(c if unicodedata.category(c)[0] not in "CZ" else f"\\u{ord(c):04x}" for c in text)
+
+
+def host_to_ascii(host: str) -> str:
+    """The ASCII host name to connect to for a URL's host (lower case, trailing dot kept): the same form the
+    domain scope compares (see to_ascii), so that the host that was checked is the host that is contacted.
+    Raises ValueError with a message for the model when the host has characters a host name cannot contain
+    (a soft hyphen, an invisible joiner, a symbol) instead of letting Python's IDNA2003 codec delete or map them."""
+    host = (host or "").strip().lower()
+    if host.isascii():
+        return host
+    try:
+        out = _idn_to_ascii(host)
+        if len(out) > 253 or not all(len(label) <= 63 for label in out.split(".")):
+            raise UnicodeError("label too long")
+    except UnicodeError:
+        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname (it has characters a hostname "
+                         "cannot contain, such as a soft hyphen or an invisible joiner)") from None
+    return out
+
+
+def _idna2003(host: str) -> Optional[str]:
+    """The ASCII form Python's own "idna" codec (IDNA2003, as http.client and getaddrinfo use it) gives a
+    non-ASCII host, or None when it cannot encode it."""
+    try:
+        return host.encode("idna").decode("ascii").lower().rstrip(".")
+    except (UnicodeError, ValueError):
+        return None
+
+
+def _domain_idna2003(domain: str) -> Optional[str]:
+    """A normalised (punycode) domain as Python's IDNA2003 codec writes its Unicode form, or None when it has
+    no punycode label or cannot be converted."""
+    if "xn--" not in domain:
+        return None
+    try:
+        unicode = ".".join(lb[4:].encode("ascii").decode("punycode") if lb.startswith("xn--") else lb
+                           for lb in domain.split("."))
+    except (UnicodeError, ValueError):
+        return None
+    return _idna2003(unicode)
 
 
 def to_ascii(host: str) -> str:
@@ -133,6 +188,9 @@ class DomainScope:
     exclude: Tuple[str, ...] = ()
     # Included domains that are not wholly excluded: the ones a query can be scoped to.
     effective: Tuple[str, ...] = field(init=False, default=())
+    # The included domains also as Python's IDNA2003 codec spells them ("xn--strae-oqa.de" → strasse.de), for
+    # the IDNA2003 spelling of a host (see allows_host).
+    _include_idna2003: Tuple[str, ...] = field(init=False, default=(), repr=False, compare=False)
 
     def __post_init__(self) -> None:
         include = _collapse(self.include)
@@ -140,6 +198,8 @@ class DomainScope:
         object.__setattr__(self, "include", include)
         object.__setattr__(self, "exclude", exclude)
         object.__setattr__(self, "effective", tuple(d for d in include if not any(host_matches(d, x) for x in exclude)))
+        object.__setattr__(self, "_include_idna2003",
+                           tuple(dict.fromkeys(include + tuple(filter(None, map(_domain_idna2003, include))))))
 
     @classmethod
     def of(cls, include: Optional[Sequence[str]] = None, exclude: Optional[Sequence[str]] = None) -> "DomainScope":
@@ -157,12 +217,22 @@ class DomainScope:
         return bool(self.include) and not self.effective
 
     def allows_host(self, host: str) -> bool:
-        host = to_ascii(host)
-        if not host:
+        """Whether the scope allows *host*. A non-ASCII host is judged in both spellings, IDNA2008 (which the
+        fetcher connects to) and Python's IDNA2003 codec ("ｅxample.com", "ex\\u00adample.com", "straße.de" →
+        strasse.de): excluded when either is excluded, included only when both are included (the IDNA2003
+        spelling compared with the included domains' own IDNA2003 spelling, so straße.de is in its own scope)."""
+        raw = (host or "").strip().lower()
+        primary = to_ascii(raw)
+        old = None if raw.isascii() else _idna2003(raw)
+        forms = [f for f in (primary, old) if f]
+        if not forms:
             return not self.include
-        if any(host_matches(host, d) for d in self.exclude):
+        if any(host_matches(f, d) for f in forms for d in self.exclude):
             return False
-        return not self.include or any(host_matches(host, d) for d in self.include)
+        if not self.include:
+            return True
+        return (any(host_matches(primary, d) for d in self.include)
+                and (old is None or any(host_matches(old, d) for d in self._include_idna2003)))
 
     def allows(self, result: Any) -> bool:
         """For a URL string or a SearchResult; a Google News redirect is judged by its publisher."""
@@ -212,5 +282,5 @@ class DomainScope:
 
 NO_SCOPE = DomainScope()
 
-__all__ = ["MAX_DOMAINS", "SITE_QUERY_BUDGET", "DomainScope", "NO_SCOPE", "host_matches", "normalize_domain",
-           "parse_domains", "to_ascii"]
+__all__ = ["MAX_DOMAINS", "SITE_QUERY_BUDGET", "DomainScope", "NO_SCOPE", "host_matches", "host_to_ascii",
+           "normalize_domain", "parse_domains", "to_ascii"]

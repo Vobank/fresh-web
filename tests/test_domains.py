@@ -3,8 +3,12 @@ import unittest
 from urllib.parse import parse_qs, urlsplit
 
 from fresh_web.cache import DiskCache
-from fresh_web.domains import MAX_DOMAINS, DomainScope, host_matches, normalize_domain, parse_domains, to_ascii
-from fresh_web.reader import Page
+from fresh_web.domains import (MAX_DOMAINS, DomainScope, host_matches, host_to_ascii, normalize_domain, parse_domains,
+                                to_ascii)
+from fresh_web.fetcher import FetchError, Fetcher, validate_url
+from fresh_web.netguard import BlockedAddressError, NetGuard
+from fresh_web.ratelimit import HostRateLimiter
+from fresh_web.reader import Page, Reader
 from fresh_web.research import run_research
 from fresh_web.search import SearchOutcome, SearchResult
 from fresh_web.search.ddg import DuckDuckGo
@@ -207,6 +211,84 @@ class QueryBuildingTests(unittest.TestCase):
         sx = FakeFetcher({"http://127.0.0.1:8888/search": (200, JSON, b'{"results":[]}')})
         SearXNG(sx, "en-US", "http://127.0.0.1:8888").search_scoped("python", "any", 10, scope)
         self.assertEqual(parse_qs(urlsplit(sx.calls[0][0]).query)["q"][0], "python")
+
+
+class _RecordingGuard(NetGuard):
+    """Records the host names the fetcher asks to resolve and refuses them all (no network)."""
+
+    def __init__(self):
+        super().__init__(False)
+        self.hosts = []
+
+    def resolve(self, host, port):
+        self.hosts.append(host)
+        raise BlockedAddressError(f"host '{host}' is not reachable in tests")
+
+
+class IdnHostTests(unittest.TestCase):
+    """The scope check and the fetcher read a host name the same way (review #25): Python's own IDNA2003
+    codec, which http.client and getaddrinfo use, maps full-width letters to ASCII, deletes soft hyphens and
+    turns \u00df into ss, so a URL that passed `exclude example.com` could still reach example.com."""
+
+    def test_host_to_ascii(self):
+        self.assertEqual(host_to_ascii("\uff45xample.com"), "example.com")  # full-width e, as browsers map it
+        self.assertEqual(host_to_ascii("B\u00fccher.de"), "xn--bcher-kva.de")
+        self.assertEqual(host_to_ascii("stra\u00dfe.de"), "xn--strae-oqa.de")  # IDNA2008: not strasse.de
+        self.assertEqual(host_to_ascii("Example.COM."), "example.com.")
+        for bad in ("ex\u00adample.com", "exa\u200dmple.com", "x\u2603.de", "\uff45x\uff0fample.com"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "not a valid hostname"):
+                host_to_ascii(bad)
+        with self.assertRaisesRegex(ValueError, r"'ex\\u00adample\.com'"):  # the invisible character is shown
+            host_to_ascii("ex\u00adample.com")
+
+    def test_scope_judges_both_spellings(self):
+        exclude = DomainScope.of(exclude=["example.com"])
+        for url in ("https://\uff45xample.com/", "https://ex\u00adample.com/", "https://EX\u00adAMPLE.com/a",
+                    "https://www.\uff45xample.com/"):
+            with self.subTest(url=url):
+                self.assertFalse(exclude.allows(url))
+        include = DomainScope.of(["example.com"])
+        self.assertTrue(include.allows("https://\uff45xample.com/"))  # both spellings are example.com
+        self.assertFalse(include.allows("https://ex\u00adample.com/"))  # IDNA2008 has no such host
+        # stra\u00dfe.de is xn--strae-oqa.de (IDNA2008) or strasse.de (IDNA2003): excluded if either is.
+        self.assertFalse(DomainScope.of(exclude=["strasse.de"]).allows("https://stra\u00dfe.de/"))
+        self.assertFalse(DomainScope.of(["strasse.de"]).allows("https://stra\u00dfe.de/"))
+        self.assertTrue(DomainScope.of(["stra\u00dfe.de"]).allows("https://stra\u00dfe.de/"))
+        # Ordinary internationalised hosts and Unicode paths still work.
+        self.assertTrue(DomainScope.of(["b\u00fccher.de"]).allows("https://www.b\u00fccher.de/x"))
+        self.assertTrue(DomainScope.of(["wikipedia.org"]).allows("https://de.wikipedia.org/wiki/Stra\u00dfe"))
+        self.assertTrue(DomainScope.of(exclude=["example.com"]).allows("https://b\u00fccher.de/"))
+
+    def test_fetcher_connects_to_the_checked_host(self):
+        self.assertEqual(validate_url("https://\uff45xample.com/")[1], "example.com")
+        self.assertEqual(validate_url("https://B\u00fccher.de/x")[1], "xn--bcher-kva.de")
+        self.assertEqual(validate_url("https://de.wikipedia.org/wiki/Stra\u00dfe")[1], "de.wikipedia.org")
+        with self.assertRaises(FetchError) as ctx:
+            validate_url("https://ex\u00adample.com/")
+        self.assertEqual(ctx.exception.kind, "invalid_url")
+        self.assertIn("soft hyphen", str(ctx.exception))
+        guard = _RecordingGuard()
+        fetcher = Fetcher(test_config(), HostRateLimiter(0), guard)
+        for url in ("http://\uff45xample.com/", "http://stra\u00dfe.de/", "http://b\u00fccher.de/stra\u00dfe"):
+            with self.assertRaises(FetchError):
+                fetcher.get(url)
+        self.assertEqual(guard.hosts, ["example.com", "xn--strae-oqa.de", "xn--bcher-kva.de"])
+        with self.assertRaises(FetchError) as ctx:
+            fetcher.get("http://ex\u00adample.com/")
+        self.assertEqual(ctx.exception.kind, "invalid_url")
+        self.assertEqual(len(guard.hosts), 3)  # never resolved
+
+    def test_web_read_rejects_a_soft_hyphen_host(self):
+        guard = _RecordingGuard()
+        rt = FakeRuntime([], {})
+        rt.reader = Reader(test_config(), Fetcher(test_config(), HostRateLimiter(0), guard), DiskCache(None, enabled=False))
+        text, err = call_tool(rt, "web_read", {"url": "https://ex\u00adample.com/"})
+        self.assertTrue(err)
+        self.assertIn("not a valid hostname", text)
+        self.assertEqual(guard.hosts, [])
+        text, err = call_tool(rt, "web_read", {"url": "https://\uff45xample.com/"})
+        self.assertTrue(err)
+        self.assertEqual(guard.hosts, ["example.com"])
 
 
 class EngineScopeTests(unittest.TestCase):

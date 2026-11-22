@@ -24,6 +24,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 from .config import Config
+from .domains import host_to_ascii
 from .netguard import BlockedAddressError, NetGuard
 from .ratelimit import HostRateLimiter
 from .urls import display_url
@@ -73,7 +74,7 @@ class Response:
 
 
 def validate_url(url: str) -> Tuple[str, str, int]:
-    """Return (scheme, host, port) or raise FetchError for unsupported URLs."""
+    """Return (scheme, ASCII host, port) or raise FetchError for unsupported URLs."""
     if not isinstance(url, str) or not url.strip():
         raise FetchError("invalid_url", "URL is empty")
     if len(url) > 8192:
@@ -91,6 +92,13 @@ def validate_url(url: str) -> Tuple[str, str, int]:
     host = parts.hostname or ""
     if not host:
         raise FetchError("invalid_url", "URL has no host")
+    try:
+        # The ASCII form the domain scope compares: http.client, the address check, SNI and the Host header all
+        # get this name, never Python's IDNA2003 reading of it (which maps full-width letters and deletes soft
+        # hyphens, so "ex\u00adample.com" would quietly reach example.com).
+        host = host_to_ascii(host)
+    except ValueError as exc:
+        raise FetchError("invalid_url", str(exc)) from None
     if port is None:
         port = 443 if scheme == "https" else 80
     return scheme, host, port
@@ -164,7 +172,7 @@ def _gunzip(data: bytes, limit: int, deadline: Optional[float] = None) -> bytes:
 
 def _origin(url: str) -> Tuple[str, str, int]:
     scheme, host, port = validate_url(url)
-    return scheme, host.lower(), port
+    return scheme, host, port
 
 
 class _Watchdog:
