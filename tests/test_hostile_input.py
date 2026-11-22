@@ -517,3 +517,17 @@ class Review13Tests(unittest.TestCase):
             tracemalloc.stop()
         self.assertLess(elapsed, 3.0)
         self.assertLess(peak, 64_000_000)  # about 10 MB: one shared table, codes capped per CMap and per document
+
+    def test_footer_label_beats_a_date_inside_a_sentence(self):
+        html = ("<html><body><h1>Annual report</h1><p>The report, published on 3 May 2019, covers the year.</p><p>" +
+                "Findings and tables. " * 300 + "</p><footer><p>Last updated: November 10, 2026</p></footer></body></html>")
+        meta = extract_html(html, "https://e.com/report").meta
+        self.assertIsNone(meta.published)
+        self.assertEqual(meta.modified.date().isoformat(), "2026-11-10")
+
+    def test_compact_date_in_a_year_folder(self):
+        from fresh_web.dates import date_from_url
+        self.assertEqual(date_from_url("https://www.debian.org/News/2025/20250809").date().isoformat(), "2025-08-09")
+        self.assertEqual(date_from_url("https://www.debian.org/News/2025/20250809.en.html").date().isoformat(), "2025-08-09")
+        self.assertIsNone(date_from_url("https://e.com/2025/20241309"))  # month 13
+        self.assertIsNone(date_from_url("https://e.com/2025/20240809"))  # a different year: an id, not a date

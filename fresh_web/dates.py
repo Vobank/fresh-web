@@ -150,12 +150,14 @@ def freshness_window(freshness: str) -> Optional[timedelta]:
 
 
 _URL_DATE = re.compile(r"/((?:19|20)\d{2})[/-](0[1-9]|1[0-2])[/-](0[1-9]|[12]\d|3[01])(?=[/._-]|$)")
+# A year folder holding a compact date of that year: Debian News /News/2025/20250809.
+_URL_YEAR_COMPACT = re.compile(r"/((?:19|20)\d{2})/\1(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=[/._-]|$)")
 
 
 def date_from_url(url: str, now: Optional[datetime] = None) -> Optional[datetime]:
-    """A publication date written into the URL path, such as /2014/03/12/ or /2014-03-12-title."""
+    """A publication date written into the URL path, such as /2014/03/12/, /2014-03-12-title or /2014/20140312."""
     path = url.split("?", 1)[0].split("#", 1)[0]
-    m = _URL_DATE.search(path)
+    m = _URL_DATE.search(path) or _URL_YEAR_COMPACT.search(path)
     if not m:
         return None
     return parse_date("-".join(m.groups()), now)
