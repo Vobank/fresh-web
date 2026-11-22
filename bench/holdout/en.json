@@ -614,6 +614,86 @@
           "text": "The RTX 4090 was the fastest gaming card of 2022, with 24GB of memory and DLSS 3 frame generation.\n\nAt 4K it beat the RTX 3090 Ti by more than 50 percent in our tests.\n\nIs it worth it? For most players the RTX 4080 is the better deal."
         }
       ]
+    },
+    {
+      "id": "en-usa-population",
+      "question": "What was the population of the USA in 2023?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-usa-population-0.example/page0",
+          "title": "Population of the United States",
+          "on_topic": true,
+          "text": "The Census Bureau publishes a new national estimate every December, based on births, deaths and migration.\n\nThe resident population of the United States was about 334.9 million on 1 July 2023, up roughly 1.6 million from a year earlier.\n\nTexas and Florida added the most people, while New York and California lost residents to other states.",
+          "golden": "The resident population of the United States was about 334.9 million on 1 July 2023, up roughly 1.6 million from a year earlier."
+        },
+        {
+          "url": "https://en-usa-population-1.example/page1",
+          "title": "Demographics of India",
+          "on_topic": false,
+          "text": "India's population in 2023 was estimated at about 1.43 billion, and during that year it overtook China as the most populous country.\n\nMore than a quarter of the population is under 15, and the median age is around 28.\n\nUttar Pradesh is the most populous state, with over 240 million inhabitants."
+        }
+      ]
+    },
+    {
+      "id": "en-dark-matter-discovery",
+      "question": "Who discovered dark matter?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-dark-matter-discovery-0.example/page0",
+          "title": "Dark matter: a short history",
+          "on_topic": true,
+          "text": "Astronomers noticed in the 1930s that galaxy clusters seemed to hold far more mass than their stars could explain.\n\nFritz Zwicky is usually credited with discovering dark matter: in 1933 he found that galaxies in the Coma Cluster moved too fast to be held together by visible matter alone.\n\nIn the 1970s Vera Rubin's measurements of galaxy rotation curves turned the idea into mainstream science.",
+          "golden": "Fritz Zwicky is usually credited with discovering dark matter: in 1933 he found that galaxies in the Coma Cluster moved too fast to be held together by visible matter alone."
+        },
+        {
+          "url": "https://en-dark-matter-discovery-1.example/page1",
+          "title": "Dark energy",
+          "on_topic": false,
+          "text": "Dark energy was discovered in 1998 by two teams studying distant type Ia supernovae, led by Saul Perlmutter, Brian Schmidt and Adam Riess.\n\nThe supernovae were fainter than expected, which meant the expansion of the universe is speeding up.\n\nThe three shared the 2011 Nobel Prize in Physics for the discovery."
+        }
+      ]
+    },
+    {
+      "id": "en-excel-mean",
+      "question": "How to calculate the mean in Excel",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-excel-mean-0.example/page0",
+          "title": "Excel AVERAGE function",
+          "on_topic": true,
+          "text": "Spreadsheets offer several ways to summarise a column of numbers, from simple totals to statistical functions.\n\nTo calculate the mean in Excel, type =AVERAGE( and select the range, for example =AVERAGE(A2:A20), then press Enter; empty cells and text are ignored.\n\nAVERAGEIF and AVERAGEIFS calculate the mean of only those cells that meet one or more conditions.",
+          "golden": "To calculate the mean in Excel, type =AVERAGE( and select the range, for example =AVERAGE(A2:A20), then press Enter; empty cells and text are ignored."
+        },
+        {
+          "url": "https://en-excel-mean-1.example/page1",
+          "title": "Excel MEDIAN function",
+          "on_topic": false,
+          "text": "The MEDIAN function returns the middle number of a set: =MEDIAN(A2:A20) sorts the values internally and picks the one in the middle.\n\nWith an even number of values, Excel calculates the average of the two middle numbers.\n\nThe median is less affected by outliers than other measures, which is why it is used for incomes and house prices."
+        }
+      ]
+    },
+    {
+      "id": "en-volleyball-serve",
+      "question": "How do you serve in volleyball?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-volleyball-serve-0.example/page0",
+          "title": "Volleyball serving technique",
+          "on_topic": true,
+          "text": "Every rally in volleyball begins with a serve from behind the end line, and the server has eight seconds after the whistle.\n\nTo serve in volleyball, toss the ball in front of your hitting shoulder, step forward with the opposite foot and strike the ball with the heel of an open hand so it clears the net.\n\nBeginners usually start with an underhand serve before moving on to the overhand float serve and the jump serve.",
+          "golden": "To serve in volleyball, toss the ball in front of your hitting shoulder, step forward with the opposite foot and strike the ball with the heel of an open hand so it clears the net."
+        },
+        {
+          "url": "https://en-volleyball-serve-1.example/page1",
+          "title": "How to serve in tennis",
+          "on_topic": false,
+          "text": "A tennis serve starts with a ball toss slightly in front of you, while the racket drops behind your back.\n\nReach up, hit the ball at the highest point you can and aim diagonally into the opponent's service box; you get two attempts.\n\nMost club players use a slice or kick serve as their second serve because it is safer."
+        }
+      ]
     }
   ]
 }
