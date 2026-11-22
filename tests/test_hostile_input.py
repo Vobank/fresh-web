@@ -474,3 +474,17 @@ class Review9Tests(unittest.TestCase):
     def test_italian_function_words_are_not_topic_terms(self):
         from fresh_web.research import tokenize, _key_terms
         self.assertEqual(_key_terms(tokenize("quanti abitanti ha Roma", query=True)), ["abitanti", "roma"])
+
+
+class Review12Tests(unittest.TestCase):
+    def test_released_heading_dates_the_page(self):
+        html = ("<html><body><h1>OpenBSD 7.6</h1><p>Released Oct 8, 2024</p><p>" + "Notes and changes. " * 40 +
+                "</p></body></html>")
+        meta = extract_html(html, "https://e.com/76.html").meta
+        self.assertEqual((meta.published or meta.modified).date().isoformat(), "2024-10-08")
+
+    def test_head_label_beats_a_footer_label(self):
+        html = ("<html><body><h1>About the security content of iOS 18.2</h1><p>Released December 11, 2024</p><p>" +
+                "Impact and description. " * 60 + "</p><footer><p>Published Date: April 02, 2025</p></footer></body></html>")
+        meta = extract_html(html, "https://e.com/121837").meta
+        self.assertEqual((meta.published or meta.modified).date().isoformat(), "2024-12-11")

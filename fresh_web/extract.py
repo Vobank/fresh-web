@@ -876,13 +876,17 @@ def _visible_date(doc: Document) -> Tuple[Optional[datetime], bool]:
     text = "\n".join(part for part in blocks if part)
     best: Optional[Tuple[int, datetime, bool]] = None
     for chunk in (text[:3000], text[-3000:]):
+        if best is not None:  # the tail (footer) is read only when the head found nothing
+            break
         for m in _VISIBLE_DATE.finditer(chunk):
             before = chunk[:m.start()].rsplit("\n", 1)[-1]
             # A byline separator starts a label too: "By Jane Doe · Posted on November 10, 2026".
             starts_block = not _BYLINE_SEP.split(before)[-1].strip(" -*")
             strength = 2 if m.group("colon") else 1 if starts_block else 0
             if (m.group("rel") or m.group("post")) and (
-                    strength < (2 if m.group("rel") else 1) or _AUX_BEFORE.search(before)):
+                    # "Release date" needs a colon; a bare "Released Oct 8, 2024" heading a block counts.
+                    strength < (2 if m.group("rel") and m.group("rel").lower() != "released" else 1)
+                    or _AUX_BEFORE.search(before)):
                 continue
             if best is not None and strength <= best[0]:
                 continue

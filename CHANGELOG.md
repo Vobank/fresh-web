@@ -42,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #12: a bare "Released Oct 8, 2024" heading a block dates the page again (OpenBSD, Apple security pages), and a footer label is read only when the page head has no date.
 - Review #11: an English question with one accented foreign function word is no longer routed to another
   language ("What is the population of São Paulo?", "Who composed Für Elise", "Deutschland über alles" stay English
   and search en.wikipedia.org): a language's letters count only outside its own function words; "são" is an
