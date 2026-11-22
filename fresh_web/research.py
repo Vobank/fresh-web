@@ -99,7 +99,7 @@ _HANGUL = "ᄀ-ᇿ㄰-㆏가-힯"
 _CJK = _HAN + _HIRAGANA + _KATAKANA + _HANGUL
 _TOKEN = re.compile(
     rf"(?P<han>[{_HAN}]+)|(?P<kana>[{_HIRAGANA}]+|[{_KATAKANA}]+)|(?P<hangul>[{_HANGUL}]+)"
-    rf"|(?P<word>[^\W_{_CJK}](?:[^\W{_CJK}]|['+#.-])*)",
+    rf"|(?P<word>[^\W_{_CJK}](?:[^\W{_CJK}]|[̀-ͯ'+#.-])*)",
     re.UNICODE,
 )
 # Function characters that end a Han word: split the run there instead of bridging them with a bigram.
@@ -156,7 +156,13 @@ def tokenize(text: str, query: bool = False) -> List[str]:
         text = _JA_REQUEST.sub(" ", text)
     if "’" in text or "ʼ" in text:  # typographic apostrophes: "Tokyo’s", "l’Australie"
         text = text.replace("’", "'").replace("ʼ", "'")
-    text = text.lower()
+    if not text.isascii():
+        # Decomposed input ("Jürgen") is composed first. Turkish dotted capital I lowers to "i" plus a
+        # combining dot, which would split "İstanbul" in two: it becomes a plain "i".
+        text = unicodedata.normalize("NFC", text).replace("İ", "i")
+        text = text.lower().replace("i̇", "i")
+    else:
+        text = text.lower()
     plain: Dict[str, int] = {}  # language -> how many of its always-dropped words the text has
     ambiguous: Dict[str, int] = {}
     held: List[Tuple[int, str]] = []  # (position in out, word) of words that are stopwords only in some languages
@@ -212,7 +218,23 @@ _AR_PREFIX = ("وال", "بال", "فال", "كال", "لل", "ال")
 _AR_NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي"})
 
 
+# Latin letters that NFKD does not decompose into a base letter and a mark.
+_LATIN_FOLD = {"\u00df": "ss", "\u0142": "l", "\u00f8": "o", "\u0111": "d", "\u00f0": "d", "\u00e6": "ae", "\u0153": "oe", "\u0127": "h", "\u0131": "i",
+               "\u00fe": "th", "\u0167": "t", "\u0140": "l", "\u0138": "k", "\u014b": "n", "\u01e5": "g", "\u0180": "b", "\u0268": "i"}
+
+
+def _fold_latin(c: str) -> str:
+    folded = _LATIN_FOLD.get(c)
+    if folded is None:
+        folded = "".join(x for x in unicodedata.normalize("NFKD", c) if not unicodedata.combining(x))
+        _LATIN_FOLD[c] = folded
+    return folded
+
+
 def _fold(w: str) -> str:
+    """Matching form of a word: Latin and Greek letters lose their diacritics ("\u0142\u00f3d\u017a" \u2192 "lodz", "h\u00e0 n\u1ed9i" \u2192
+    "ha noi", "troms\u00f8" \u2192 "tromso", "\u0131\u015f\u0131k" \u2192 "isik", "\u03b1\u03b8\u03ae\u03bd\u03b1" \u2192 "\u03b1\u03b8\u03b7\u03bd\u03b1"), Cyrillic \u0451 is \u0435 ("\u0445\u0440\u0443\u0449\u0451\u0432" \u2192
+    "\u0445\u0440\u0443\u0449\u0435\u0432"; \u0439 stays \u0439), Arabic letter variants and the article are normalised."""
     if w.isascii():
         return w
     if "\u0600" <= w[0] <= "\u06ff":
@@ -221,10 +243,14 @@ def _fold(w: str) -> str:
             if w.startswith(pre) and len(w) - len(pre) >= 3:
                 return w[len(pre):]
         return w
+    if "\u0451" in w:
+        w = w.replace("\u0451", "\u0435")
     out = []
     for c in w:
-        if "\u00c0" <= c <= "\u024f":
-            c = "ss" if c == "\u00df" else "".join(x for x in unicodedata.normalize("NFKD", c) if not unicodedata.combining(x))
+        # Latin-1 Supplement, Latin Extended-A/B, combining marks, Greek (tonos), Latin Extended Additional
+        # (Vietnamese), Greek Extended, Latin ligatures ("\ufb01").
+        if "\u00c0" <= c <= "\u03ff" or "\u1e00" <= c <= "\u1fff" or "\ufb00" <= c <= "\ufb06":
+            c = _fold_latin(c)
         out.append(c)
     return "".join(out)
 

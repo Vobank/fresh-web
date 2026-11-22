@@ -162,6 +162,28 @@ class TextTests(unittest.TestCase):
         canberra = "Canberra est la capitale de l’Australie depuis 1913. La ville compte environ 470 000 habitants."
         self.assertTrue(on_topic(coverage("Quelle est la capitale de l'Australie ?", "Canberra", canberra)))
 
+    def test_letters_without_a_decomposition_and_dotted_i_are_folded(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        for typed, native in (("Lodz", "Łódź"), ("Wroclaw", "Wrocław"), ("Tromso", "Tromsø"), ("Istanbul", "İstanbul"),
+                              ("ISTANBUL", "İSTANBUL"), ("Ha Noi", "Hà Nội"), ("isik", "Işık"), ("ışık", "IŞIK"),
+                              ("Strasse", "Straße"), ("Aeroe", "Ærøe"), ("Da Nang", "Đà Nẵng"), ("oeuvre", "œuvre"),
+                              ("Jurgen", "Jürgen"), ("Jürgen", "Jürgen"), ("Istanbul", "i̇stanbul"),
+                              ("елка", "ёлка"), ("Хрущев", "Хрущёв"), ("ΑΘΗΝΑ", "Αθήνα"), ("finance", "ﬁnance")):
+            self.assertEqual(tokenize(typed), tokenize(native), (typed, native))
+        self.assertEqual(tokenize("İstanbul'da"), tokenize("istanbul'da"))
+        self.assertEqual(len(tokenize("İstanbul")), 1)  # not split at the combining dot of "i̇"
+        self.assertNotEqual(tokenize("йод"), tokenize("иод"))  # й is a letter of its own, not и with a mark
+        for question, title, text in (
+                ("Lodz population", "Łódź - Wikipedia", "Łódź is a city in central Poland. Its population was 655,279 in 2022."),
+                ("Wroclaw population", "Wrocław - Wikipedia", "Wrocław is a city in south-western Poland. Population 674,000."),
+                ("Tromso population", "Tromsø", "Tromsø is a city in Norway. The population is 78,000."),
+                ("Istanbul population", "İstanbul - Vikipedi", "İstanbul population: 15.6 million people live in İstanbul."),
+                ("Hà Nội population", "Ha Noi population", "Ha Noi has a population of 8.4 million people.")):
+            self.assertEqual(coverage(question, title, text), 1.0, question)
+
     def test_split_passages(self):
         text = "# Heading\n\nShort para one.\n\n" + ("A sentence that goes on. " * 80) + "\n\nTail paragraph here."
         passages = split_passages(text, target=300, hard_max=500)
