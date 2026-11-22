@@ -13,9 +13,9 @@ standard library (3.9+). It gives the model three tools:
 | `web_read` | Fetch a URL and return clean Markdown of HTML, RSS/Atom, JSON, plain text or simple PDFs, with published/modified dates. Long pages are paginated with `start`. |
 | `web_research` | One call: search, read the top sources in parallel, return the most relevant **verbatim** passages with `[n]` citations and dates. Off-topic sources are skipped and replaced by the next result. No AI summarisation: Claude writes the answer. |
 
-Everything a web page or search engine controls (text, title, author, site name, redirect target, result titles) is
-untrusted: it is wrapped in `<untrusted-web-content>` envelopes, invisible characters are stripped, URLs are printed
-percent-encoded, and lines that look like prompt injection are flagged. Private network addresses are blocked,
+Everything a web page or search engine controls (text, title, author, site name, redirect target, result titles and
+snippets, server error messages) is untrusted: it is wrapped in `<untrusted-web-content>` envelopes, invisible
+characters are stripped, URLs are printed percent-encoded, and lines that look like prompt injection are flagged. Private network addresses are blocked,
 `robots.txt` is respected (RFC 9309), and every fetch has a hard deadline.
 
 ## Install
@@ -119,7 +119,8 @@ and `--version`. With no subcommand, `python -m fresh_web` runs the MCP server.
 - `web_search`: `query` (required), `kind` (`web`|`news`|`tech`, default `web`), `freshness`
   (`any`|`day`|`week`|`month`|`year`, default `any`), `max_results` (1-25, default 8).
 - `web_read`: `url` (required), `max_chars` (500-100000, default 12000), `start` (offset, default 0),
-  `links` (`dedupe`|`inline`|`none`, default `dedupe`).
+  `links` (`dedupe`|`inline`|`none`, default `dedupe`). Offsets count characters of the page text itself; injection
+  markers are added only to the part returned by each call (and do not shift later offsets).
 - `web_research`: `question` (required), `freshness`, `max_sources` (1-8, default 5), `kind`
   (`auto`|`web`|`news`|`tech`, default `auto`), `max_chars` (2000-30000, default 9000).
 
@@ -144,7 +145,7 @@ Everything is optional and read from environment variables. Out-of-range numbers
 | `FRESH_WEB_READ_TTL` | `3600` | 0-2592000 seconds | How long a read page is served from cache (0 disables). |
 | `FRESH_WEB_SEARCH_TTL` | `900` | 0-604800 seconds | How long search results are cached (`freshness=day` is capped at 300). |
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | 0-30 seconds | Minimum gap between request starts to the same host. |
-| `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | string | User-Agent sent with requests. |
+| `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | string | User-Agent sent with requests. `robots.txt` is always matched for the product token `fresh-web` (its own group, else `*`), whatever this is set to. |
 | `FRESH_WEB_REGION` | `en-US` | locale such as `de-DE` | Search region and `Accept-Language`. |
 | `FRESH_WEB_WIKI_LANG` | language part of region | e.g. `de` | Wikipedia language edition. |
 | `FRESH_WEB_BACKENDS` | empty (all) | comma list | Allow-list of backend names. |
@@ -185,6 +186,9 @@ When another tool is the better pick: you need JavaScript-rendered pages, a larg
 - **Research relevance is lexical.** `web_research` ranks passages by term overlap, not by understanding, and may include weakly related sources; Claude must verify.
 - **PDFs:** only simple text PDFs are extracted; scanned or complex PDFs may yield nothing (a hint suggests an HTML abstract page when one exists).
 - Respecting `robots.txt` means some news sites cannot be read; the failure is reported.
+- **Pathological markup** (hundreds of thousands of elements, extreme nesting) is rendered within a fixed budget; if the
+  budget runs out, the text is cut short and a note says so.
+- **JSON-RPC batches** are accepted only for MCP protocol revisions before 2025-06-18, which removed them.
 
 ## Troubleshooting
 
@@ -216,7 +220,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-169 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+209 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## License

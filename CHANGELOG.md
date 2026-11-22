@@ -17,8 +17,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Entity declarations anywhere in a feed (not only in the first 20 KB) keep it away from expat; feed links lose
   invisible and bidi characters; `fec0::/10` (site-local IPv6) is blocked.
 - `web_research`: URLs and server errors of sources that could not be read are printed inside the envelope.
+- HTML rendering is linear for nested tables and definition lists: each cell and term is rendered once (nested tables
+  of depth 20: 4.8 s → under 0.01 s, depth 30 would have taken hours; nested `<dl>` of depth 20: 5.7 s and 34 MB of
+  output → under 0.01 s and 0.4 KB). A global render budget (nodes visited, characters produced across nesting levels)
+  backs this up for any future construct: when it runs out the text is cut short with a note. Blockquote markers stop
+  at six levels, like list indentation.
+- The HTML parser joins text split into many pieces (stray end tags, comments, tags past the node cap) once instead
+  of re-copying it per piece: 5 MB of `x</q>` took 25 s, now 2 s.
+- Invisible, bidi and tag characters can no longer reach the agent through search results: every `SearchResult`
+  field is cleaned and kept on one line when created (feed `<source>` names, Brave hostnames, Wikipedia titles, HN
+  ids were not), backend failure reasons are cleaned, and `envelope()` cleans its body and source again.
+- Failed fetches print only the requested URL's host outside the envelope; the error details, which can name a
+  redirect target or quote the server, go inside it and are flagged.
+- `web_read` flags instruction-like lines in the returned slice only, judging cut lines whole, instead of scanning
+  the whole page on every call and pagination step (a 5.5 MB adversarial line cost about 5 s per call).
+- JSON-RPC batches are rejected for protocol 2025-06-18 and later (MCP removed them); for older revisions a batch
+  containing tool calls runs on the worker pool instead of blocking the input thread.
+- More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Layout tables keep their links (cells were rendered twice and link de-duplication dropped them the second time),
+  and text sitting directly inside a `<table>` (or past the parser's nesting cap) is no longer lost.
+- A UTF-16/32 label in `<meta charset>` or `<?xml encoding?>` without a byte-order mark decodes as UTF-8 (WHATWG),
+  and a UTF-16/32 `Content-Type` label on bytes without NULs is ignored: such pages were decoded as CJK garbage.
+- The injection heuristic for "ignore ..." needs an instruction noun (instructions, prompt, directives), or a
+  backward-pointing qualifier for rules/context/messages: ordinary prose such as "You can generally ignore the
+  messages about skipped tests" (CPython's README) is no longer flagged.
 - `robots.txt` with a UTF-8 byte-order mark is honoured; the first research passage of a source also respects the
   per-source budget.
 - Hard per-fetch deadline: a watchdog shuts the socket down at `FRESH_WEB_TIMEOUT`, so a server that trickles bytes
@@ -32,8 +56,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   the Windows launcher enforces Python 3.9+ for `py -3` too.
 - API keys, tokens and cookies are dropped when a redirect leaves the original origin (including https to http), and
   request bodies are never resent to another origin.
-
-### Fixed
 - `bin/fresh-web` is executable in git (it was 100644, so the plugin failed to start on Linux and macOS with EACCES).
 - The HTTP `Last-Modified` header is no longer reported as the article's modified date; a date in the URL path is
   used when the page has none, and the header is shown separately as "server Last-Modified".
@@ -47,7 +69,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 - `web_read` output: the first line is the requested `URL:`; title, author, site and `Redirected to:` are the first
   lines inside the envelope.
-- CI starts each launcher with an MCP `initialize` request; 169 tests.
+- `FRESH_WEB_USER_AGENT` is documented as not changing `robots.txt` matching, which always uses the `fresh-web` token.
+- CI starts each launcher with an MCP `initialize` request; 209 tests.
 
 ## [0.1.0] - 2026-11-21
 
