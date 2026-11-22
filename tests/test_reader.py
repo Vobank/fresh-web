@@ -425,6 +425,35 @@ class PdfTests(unittest.TestCase):
                                                     + body * 2 + b") Tj ET")])
         self.assertEqual(extract_pdf(long_title).title, "")
 
+    def test_win_ansi_and_mac_roman_encodings(self):
+        # The IRS W-4 sets "Employee’s" and "Steps 2–4" in WinAnsiEncoding fonts: as Latin-1, 0x92 and 0x96
+        # are C1 control characters that the cleanup strips ("Employees", "Steps 24").
+        content = (b"BT /F1 10 Tf 72 720 Td (Employee\\222s Withholding Certificate, Steps 2\\2264 \\223if any\\224) Tj ET "
+                   b"BT /F2 10 Tf 72 700 Td (Mac Roman: it\\325s 1\\3203 pages, caf\\216 \\245 done) Tj ET "
+                   b"BT /F3 10 Tf 72 680 Td (Base encoding plus differences: \\325 and \\002rst) Tj ET "
+                   b"BT /F4 10 Tf 72 660 Td (No encoding named \\205 still WinAnsi\\222s quotes) Tj ET")
+        objects = [
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 10 0 R /F2 11 0 R /F3 12 0 R /F4 13 0 R >> >>"
+                b" /Contents 4 0 R >>", None),
+            (4, b"", content),
+            (10, b"<< /Type /Font /Subtype /TrueType /BaseFont /HelveticaNeue /Encoding /WinAnsiEncoding >>", None),
+            (11, b"<< /Type /Font /Subtype /Type1 /BaseFont /Times /Encoding /MacRomanEncoding >>", None),
+            (12, b"<< /Type /Font /Subtype /Type1 /BaseFont /X /Encoding << /BaseEncoding /MacRomanEncoding"
+                 b" /Differences [ 2 /fi ] >> >>", None),
+            (13, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", None),
+        ]
+        r = Reader(test_config(), FakeFetcher({"https://p.test/fw4.pdf": (200, {"Content-Type": "application/pdf"}, build_pdf(objects))}),
+                   DiskCache(None, enabled=False))
+        text = r.read("https://p.test/fw4.pdf").text
+        self.assertIn("Employee’s Withholding Certificate, Steps 2–4 “if any”", text)
+        self.assertIn("Mac Roman: it’s 1–3 pages, café • done", text)
+        self.assertIn("Base encoding plus differences: ’ and first", text)
+        self.assertIn("No encoding named … still WinAnsi’s quotes", text)
+        # No page tree (file order, fonts unknown): 0x80-0x9F still decode as WinAnsi.
+        no_tree = extract_pdf(build_pdf([(4, b"", b"BT (A sentence about the employee\\222s form, Steps 2\\2264.) Tj ET")], trailer=b""))
+        self.assertIn("employee’s form, Steps 2–4.", no_tree.text)
+
     def test_many_non_text_streams_do_not_hide_later_pages(self):
         # RFC 9110's PDF has 3,500 form XObjects (empty link appearances) before most page content: counting
         # them against the stream cap dropped the Abstract and the first sections without a word.

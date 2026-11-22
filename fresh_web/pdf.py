@@ -95,6 +95,24 @@ _TOKEN_RE = re.compile(
 FontTable = Dict[int, str]  # character code -> text, for codes that Latin-1 would decode wrongly
 
 
+def _codepage(codec: str, low: int, high: int) -> FontTable:
+    out: FontTable = {}
+    for code in range(low, high + 1):
+        try:
+            out[code] = bytes([code]).decode(codec)
+        except UnicodeDecodeError:
+            pass  # undefined in this code page (cp1252 0x81, 0x8D, ...)
+    return out
+
+
+# WinAnsiEncoding is cp1252: 0x80-0x9F hold ’ “ ” – — € … where Latin-1 has C1 control characters, which
+# the cleanup strips ("Employee’s" became "Employees", "Steps 2–4" became "Steps 24"). A code there that no
+# font table maps is decoded the WinAnsi way: it is by far the most common simple-font encoding.
+_WIN_ANSI = _codepage("cp1252", 0x80, 0x9F)
+_BASE_ENCODINGS: Dict[bytes, FontTable] = {b"WinAnsiEncoding": _WIN_ANSI,
+                                           b"MacRomanEncoding": _codepage("mac_roman", 0x80, 0xFF)}
+
+
 def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional[Dict[bytes, FontTable]] = None,
                   font: Optional[List[Optional[FontTable]]] = None,
                   runs: Optional[List[Tuple[float, str]]] = None) -> str:
@@ -113,7 +131,7 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
     saved: List[Optional[FontTable]] = []  # q/Q graphics-state stack (the font is part of it)
 
     def show(s: str) -> str:
-        return s.translate(table) if table else s
+        return s.translate(table or _WIN_ANSI)
 
     def emit(piece: str, text: bool = False) -> None:
         out.append(piece)
@@ -536,11 +554,16 @@ class _Fonts:
         return table
 
     def _build(self, num: int) -> FontTable:
-        """How the font's codes decode where Latin-1 would be wrong: /Differences glyph names for codes below
-        0x20 or from 0x7F, overridden by the font's /ToUnicode CMap (the producer's own mapping)."""
+        """How the font's codes decode where Latin-1 would be wrong: the base encoding (a named /Encoding or
+        the /BaseEncoding of an encoding dictionary; WinAnsi for 0x80-0x9F when none is named), /Differences glyph
+        names for codes below 0x20 or from 0x7F, then the font's /ToUnicode CMap (the producer's own mapping)."""
         objs = self.objs
         body = objs.body(num)
-        table = _differences(_dict_value(objs, body, b"Encoding"))[0]
+        enc = _dict_value(objs, body, b"Encoding")
+        named = re.search(rb"/Encoding\s*/([A-Za-z]{1,32})", body) or re.search(rb"/BaseEncoding\s*/([A-Za-z]{1,32})", enc)
+        table = dict(_WIN_ANSI)
+        table.update(_BASE_ENCODINGS.get(named.group(1), {}) if named else {})
+        table.update(_differences(enc)[0])
         ref = re.search(rb"/ToUnicode\s*(\d{1,10})\s+\d{1,5}\s+R", body)
         if ref:
             ref_num = int(ref.group(1))
@@ -584,7 +607,9 @@ def _shared_table(objs: "_Objects", fonts: _Fonts) -> FontTable:
         for code, text in table.items():
             if merged.setdefault(code, text) != text:
                 conflicts.add(code)
-    return {code: text for code, text in merged.items() if code not in conflicts}
+    shared = dict(_WIN_ANSI)  # 0x80-0x9F that the fonts do not agree on: WinAnsi, as for an unknown font
+    shared.update((code, text) for code, text in merged.items() if code not in conflicts)
+    return shared
 
 
 def _page_streams(objs: _Objects, deadline: float,
