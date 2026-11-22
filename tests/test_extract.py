@@ -109,10 +109,29 @@ class LegacyPageTests(unittest.TestCase):
                 ("<p>Date published: 2025-02-04</p>", "2025-02-04", None),
                 ("<p>Last updated March 3rd, 2004</p>", None, "2004-03-03"),
                 ("<p>He was released on bail.</p><p>Updated: 2026-01-02</p>", None, "2026-01-02"),
-                ("<p>Version 2</p><p>Released in 2025</p>", None, None)):
+                ("<p>Version 2</p><p>Released in 2025</p>", None, None),
+                # "released" and "posted" in a sentence are verbs, not labels.
+                ("<p>The iPhone 16 was released on September 20, 2024.</p>", None, None),
+                ("<p>The results will be posted on March 3, 2030.</p>", None, None),
+                ("<p>Released: 2025-02-04</p>", "2025-02-04", None),
+                ("<p>By Jane Doe · Posted on November 10, 2026</p>", "2026-11-10", None),
+                # A film infobox gives the film's release, not the page's date.
+                ("<h1>Inception (2010)</h1><table><tr><td>Release date</td><td>July 16, 2010</td></tr></table>", None, None),
+                # A ":" label beats a bare one, which beats a label inside a sentence.
+                ("<p>Published March 1, 2020</p><p>Updated: 2026-01-02</p>", None, "2026-01-02"),
+                ("<p>It was first published on May 4, 1999 in London.</p><p>Last updated March 3rd, 2004</p>",
+                 None, "2004-03-03")):
             meta = extract_html(f"<html><body>{body}{filler}</body></html>", "https://x.test/page").meta
             self.assertEqual(meta.published and meta.published.date().isoformat(), published, body)
             self.assertEqual(meta.modified and meta.modified.date().isoformat(), modified, body)
+
+    def test_a_release_date_in_prose_does_not_beat_the_footer_date(self):
+        html = ("<html><body><article><h1>iPhone 17 review</h1><p>The iPhone 16 was released on September 20, "
+                "2024, and Apple has now followed it up.</p><p>" + "text " * 200 + "</p></article>"
+                "<footer>Posted on November 10, 2026</footer></body></html>")
+        meta = extract_html(html, "https://example.test/review").meta
+        self.assertEqual(meta.published.date().isoformat(), "2026-11-10")
+        self.assertIsNone(meta.modified)
 
 
 class LinkModeTests(unittest.TestCase):

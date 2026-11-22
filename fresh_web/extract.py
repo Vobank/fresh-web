@@ -843,29 +843,53 @@ def _tidy(markdown: str) -> str:
 
 
 # A date after a label in the visible text: "Last updated March 3, 2004", "Release Date: Feb. 4, 2025"
-# (python.org), "Published on 4 February 2025", "Date published: 2025-02-04".
+# (python.org), "Published on 4 February 2025", "Date published: 2025-02-04", "Posted on November 10, 2026".
 _VISIBLE_DATE = re.compile(
-    r"\b(?:(?P<pub>published|posted|released|release\s+date|publication\s+date|date\s+published|published\s+date)"
-    r"|(?:last\s+)?(?:updated|modified|revised|last\s+update|date\s+modified))(?:\s+on)?\s*:?\s*"
+    r"\b(?:(?P<rel>released|release\s+date)|(?P<post>posted)"
+    r"|(?P<pub>published|publication\s+date|date\s+published|published\s+date)"
+    r"|(?:last\s+)?(?:updated|modified|revised|last\s+update|date\s+modified))(?:\s+on)?\s*(?P<colon>:)?\s*"
     r"(?P<date>[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9}\.?,?\s+\d{4}"
     r"|\d{4}-\d{2}-\d{2})",
     re.IGNORECASE,
 )
+# "The iPhone 16 was released on …", "will be posted on …": the verb in a sentence, not a label.
+_AUX_BEFORE = re.compile(r"\b(?:was|were|is|are|be|been|being|will|would|has|have|had|gets?|got)\s+(?:\w+\s+)?$", re.I)
+_BLOCK_SEP = "\x1e"
+_BYLINE_SEP = re.compile(r"[·•|]|\s[—–]\s")
 
 
 def _visible_date(doc: Document) -> Tuple[Optional[datetime], bool]:
     """Fallback for pages without metadata: a labelled date in the visible text, and whether the label
-    names a publication or release ("Release Date: Feb. 4, 2025") rather than an update."""
+    names a publication or release ("Release Date: Feb. 4, 2025") rather than an update.
+
+    A label followed by ":" beats one that starts a block ("Posted on November 10, 2026" in a footer),
+    which beats one inside a sentence; among equals the first wins. "Released" and "posted" are also
+    ordinary verbs ("The iPhone 16 was released on September 20, 2024"), so they count only as labels:
+    "posted" with a colon or at the start of a block, a release label only with a colon. A bare "Release
+    date July 16, 2010" is how infoboxes and spec tables give the release of the film or product the page
+    is about, not the date of the page.
+    """
     from .dates import parse_date
 
     body = doc.find("body") or doc.root
-    text = " ".join(body.text(blocks=True).split())
+    blocks = (" ".join(part.split()) for part in body.text(blocks=True, sep=_BLOCK_SEP).split(_BLOCK_SEP))
+    text = "\n".join(part for part in blocks if part)
+    best: Optional[Tuple[int, datetime, bool]] = None
     for chunk in (text[:3000], text[-3000:]):
         for m in _VISIBLE_DATE.finditer(chunk):
+            before = chunk[:m.start()].rsplit("\n", 1)[-1]
+            # A byline separator starts a label too: "By Jane Doe · Posted on November 10, 2026".
+            starts_block = not _BYLINE_SEP.split(before)[-1].strip(" -*")
+            strength = 2 if m.group("colon") else 1 if starts_block else 0
+            if (m.group("rel") or m.group("post")) and (
+                    strength < (2 if m.group("rel") else 1) or _AUX_BEFORE.search(before)):
+                continue
+            if best is not None and strength <= best[0]:
+                continue
             dt = parse_date(m.group("date"))
             if dt:
-                return dt, bool(m.group("pub"))
-    return None, False
+                best = (strength, dt, bool(m.group("rel") or m.group("post") or m.group("pub")))
+    return (best[1], best[2]) if best else (None, False)
 
 
 def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optional[Dict[str, str]] = None) -> Extraction:

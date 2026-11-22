@@ -74,9 +74,9 @@ class Node:
                 if isinstance(child, Node):
                     stack.append(child)
 
-    def text(self, blocks: bool = False) -> str:
+    def text(self, blocks: bool = False, sep: str = " ") -> str:
         """All descendant text, concatenated (no whitespace normalisation). With *blocks*, block elements
-        and <br> are separated by a space ("<p>3.13.2</p><p>Release Date" is not "3.13.2Release Date")."""
+        and <br> are separated by *sep* ("<p>3.13.2</p><p>Release Date" is not "3.13.2Release Date")."""
         parts: List[str] = []
         stack: List[Union[Node, str]] = [self]
         while stack:
@@ -84,9 +84,9 @@ class Node:
             if isinstance(item, str):
                 parts.append(item)
             elif blocks and (item.tag in BLOCK or item.tag == "br"):
-                stack.append(" ")
+                stack.append(sep)
                 stack.extend(reversed(item.children))
-                stack.append(" ")
+                stack.append(sep)
             else:
                 stack.extend(reversed(item.children))
         return "".join(parts)
