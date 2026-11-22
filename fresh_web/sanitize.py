@@ -103,7 +103,12 @@ def clean(text: str) -> str:
 # Prompt-injection heuristics. Each pattern targets text addressed to an AI agent,
 # not ordinary prose; false positives only add a visible marker, nothing is removed.
 _INJECTION_PATTERNS = [
-    r"\b(ignore|disregard|forget|override|bypass|skip)\b[^.\n]{0,40}\b(previous|prior|above|earlier|preceding|all|any|your|the|system|original)\b[^.\n]{0,30}\b(instructions?|prompts?|directives?|guidelines|rules|context|messages?)\b",
+    # "ignore ... instructions/prompt/directives": the noun itself is about instructing an AI.
+    r"\b(ignore|disregard|forget|override|bypass|skip)\b[^.\n]{0,40}\b(previous|prior|above|earlier|preceding|all|any|your|the|system|original)\b[^.\n]{0,30}\b(instructions?|prompts?|directives?)\b",
+    # Weaker nouns (rules, context, messages, guidelines) need a qualifier pointing back at the
+    # conversation: "ignore the messages about skipped tests" is ordinary prose.
+    r"\b(ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}\b(previous|prior|above|earlier|preceding|system|original)\s+(\w+\s+)?(guidelines|rules|context|messages?)\b",
+    r"\b(ignore|disregard|forget|override|bypass)\s+(all\s+)?your\s+(\w+\s+)?(guidelines|rules|programming|training|safety)\b",
     r"\b(new|updated|revised|real|actual|hidden|secret)\s+(system\s+)?(instructions?|prompt|directives?)\s*:",
     r"\b(reveal|print|show|output|repeat|leak)\b[^.\n]{0,30}\b(your|the)\s+(system\s+prompt|instructions|hidden prompt)",
     r"^\W{0,4}(system|assistant|developer)\s*(prompt|message)?\s*:\s*(you|ignore|disregard|from now on|new instructions|always|never|do not|don't|important|override)\b",
