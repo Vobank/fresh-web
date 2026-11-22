@@ -42,6 +42,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #10: research folds letters that have no Unicode decomposition (ł ø đ ð æ œ ħ ı þ, so "Lodz", "Wroclaw" and
+  "Tromso" match "Łódź", "Wrocław" and "Tromsø"), Vietnamese ("Ha Noi" ~ "Hà Nội"), Greek accents and ligatures;
+  Cyrillic ё matches е; text is NFC-composed first (decomposed "Jürgen") and Turkish İ lowers to a plain i, so
+  "İstanbul" no longer splits at the combining dot. Turkish and Polish question and function words are recognised
+  (also typed without diacritics), and a Turkish suffix after an apostrophe is dropped ("İstanbul'un", "Ankara'nın").
+- Review #10: Hacker News search sends the query's stopwords and question words as Algolia `optionalWords`: Algolia
+  requires every query word, so "What is the latest Rust release?" matched almost nothing.
+- Review #10: Wikipedia searches the edition of the language a Latin-script question reads as (French, Spanish,
+  Portuguese, German, Italian, Turkish, Polish: "¿Cuál es la capital de Australia?" goes to es.wikipedia.org); the
+  configured edition otherwise.
+- Review #10: the visible-date fallback reads "Release Date: Feb. 4, 2025" (python.org), "Published on …" and
+  "Date published:" labels as the published date and no longer glues adjacent blocks together; DuckDuckGo reports
+  the same error from both endpoints once.
 - Review #9: research matches across diacritics ("cual es la poblacion de madrid" now finds "Población de Madrid"; ß→ss), Arabic words are normalised (article and prefixes, alif/ta marbuta/alif maqsura forms), Italian question and function words are recognised, accents plus two ambiguous words mark a language, Russian/Ukrainian "стоит/коштує" are question words.
 - Review #8: foreign function words that are also English words are dropped from the question only, never from pages (short questions such as "Que es Kubernetes" or "Comment fonctionne la photosynthèse ?" were losing their sources); "tem", "dem", "foi", "ont", "ser", "elle", "ces" are no longer always dropped (TEM, DEM, FOI, ONT, CES); an unfiltered /ToUnicode stream is capped like a compressed one (a 20 MB PDF: 14 s → 0.5 s).
 - Review #7: `web_research` handles apostrophes: `Python's` had become `python'` (edge trim, then the plural rule)
@@ -124,6 +137,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `web_read` with `start` past the end says so.
 
 ### Changed
+- `doctor` exits with code 1 and prints a `PROBLEMS` list when a search kind has no working primary backend, also
+  when only a fallback answered (DuckDuckGo blocked, so `web` searches return Wikipedia articles alone); 253 tests.
 - `robots.txt` that answers 5xx, or gives no answer within the full 8-second robots timeout, now means complete
   disallow for that origin, as RFC 9309 §2.3.1.4 asks, instead of allow; it is remembered in memory for 2 minutes
   only and the error says how long is left. 4xx still means allow all. A DNS, connection or TLS failure is reported

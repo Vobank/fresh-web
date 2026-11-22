@@ -69,6 +69,9 @@ cd /path/to/fresh-web
 PYTHONPATH=. python -m fresh_web doctor
 ```
 
+It exits with code 1 and lists the problems when a search kind has no working primary backend, including when only
+a fallback answered (with DuckDuckGo blocked, `web` searches would return Wikipedia articles alone).
+
 ## Example output
 
 ```text
@@ -147,7 +150,7 @@ Everything is optional and read from environment variables. Out-of-range numbers
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | 0-30 seconds | Minimum gap between request starts to the same host. |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | string | User-Agent sent with requests. `robots.txt` is always matched for the product token `fresh-web` (its own group, else `*`), whatever this is set to. |
 | `FRESH_WEB_REGION` | `en-US` | locale such as `de-DE` | Search region and `Accept-Language`. |
-| `FRESH_WEB_WIKI_LANG` | language part of region | e.g. `de` | Wikipedia language edition for Latin-script queries; queries in another script (Cyrillic, CJK, Arabic, Hebrew, Greek, Devanagari, Thai) go to that script's edition. |
+| `FRESH_WEB_WIKI_LANG` | language part of region | e.g. `de` | Wikipedia language edition for Latin-script queries (a question that reads as French, Spanish, Portuguese, German, Italian, Turkish or Polish goes to that edition); queries in another script (Cyrillic, CJK, Arabic, Hebrew, Greek, Devanagari, Thai) go to that script's edition. |
 | `FRESH_WEB_BACKENDS` | empty (all) | comma list | Allow-list of backend names. |
 | `FRESH_WEB_DISABLE_BACKENDS` | empty | comma list | Deny-list of backend names (e.g. `google-news`). |
 | `BRAVE_API_KEY` | empty | key | Adds Brave Search as an extra backend. |
@@ -220,7 +223,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-247 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+253 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
