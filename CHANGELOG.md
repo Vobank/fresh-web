@@ -97,7 +97,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Review #11: `doctor` runs its searches with the cache bypassed: a result cached while a backend worked hid that it
   was down (and an old failure that it was back).
 - Review #11: Hacker News `optionalWords` are only stopwords and question words: "C" in "C vs Rust" and "7" in
-  "Windows 7 end of life" stay required; 257 tests.
+  "Windows 7 end of life" stay required.
 - Review #10: research folds letters that have no Unicode decomposition (ł ø đ ð æ œ ħ ı þ, so "Lodz", "Wroclaw" and
   "Tromso" match "Łódź", "Wrocław" and "Tromsø"), Vietnamese ("Ha Noi" ~ "Hà Nội"), Greek accents and ligatures;
   Cyrillic ё matches е; text is NFC-composed first (decomposed "Jürgen") and Turkish İ lowers to a plain i, so
@@ -194,7 +194,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 - `doctor` exits with code 1 and prints a `PROBLEMS` list when a search kind has no working primary backend, also
-  when only a fallback answered (DuckDuckGo blocked, so `web` searches return Wikipedia articles alone); 253 tests.
+  when only a fallback answered (DuckDuckGo blocked, so `web` searches return Wikipedia articles alone).
 - `robots.txt` that answers 5xx, or gives no answer within the full 8-second robots timeout, now means complete
   disallow for that origin, as RFC 9309 §2.3.1.4 asks, instead of allow; it is remembered in memory for 2 minutes
   only and the error says how long is left. 4xx still means allow all. A DNS, connection or TLS failure is reported
@@ -204,7 +204,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `web_read` output: the first line is the requested `URL:`; title, author, site and `Redirected to:` are the first
   lines inside the envelope.
 - `FRESH_WEB_USER_AGENT` is documented as not changing `robots.txt` matching, which always uses the `fresh-web` token.
-- CI starts each launcher with an MCP `initialize` request; 242 tests.
+- CI starts each launcher with an MCP `initialize` request.
 
 ## [0.1.0] - 2026-11-21
 
