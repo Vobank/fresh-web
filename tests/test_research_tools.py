@@ -105,11 +105,14 @@ class TextTests(unittest.TestCase):
                                 ("Does size matter?", ["size", "matter"]), ("leap year", ["leap", "year"]),
                                 # German: the lower-case word after the question word frames it
                                 ("Wie hoch ist der höchste Berg Österreichs?", ["hochste", "berg", "osterreich"]),
-                                ("Was regelt die DSGVO?", ["die", "dsgvo"]),
+                                ("Was verdient ein Hausarzt in der Schweiz?", ["hausarzt", "schweiz"]),
                                 ("Wie alt ist Angela Merkel?", ["angela", "merkel"]),
                                 ("Wo liegt Timbuktu?", ["liegt", "timbuktu"]),
+                                # ...only in a question that reads as German
+                                ("Was regelt die DSGVO?", ["regelt", "die", "dsgvo"]),
                                 ("Was Brexit a mistake?", ["brexit", "mistake"]),
-                                ("Was water found on Mars?", ["water", "found", "mar"])):
+                                ("Was water found on Mars?", ["water", "found", "mar"]),
+                                ("Was oxygen discovered before hydrogen?", ["oxygen", "discovered", "before", "hydrogen"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
 
     def test_a_one_line_passage_does_not_outrank_the_explanation(self):

@@ -364,9 +364,10 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     if len(specific) >= 2:
         content = specific
     # German writes every noun with a capital: a lower-case word right after the question word is a verb or
-    # an adjective that frames the question ("Wie hoch ist …", "Was regelt die DSGVO?", "Wie alt ist …").
+    # an adjective that frames the question ("Wie hoch ist …", "Was verdient ein …", "Wie alt ist …"). Only in a
+    # question that reads as German: "Was oxygen discovered …" is English, "oxygen" its topic.
     german = _DE_FRAME.match(question)
-    if german and (german.group(1) or german.group(3).endswith(("t", "en"))):  # English "Was water …" stays
+    if german and question_language(question) == "de":  # English "Was oxygen discovered …" stays
         frame = set(tokenize(german.group(3)))
         specific = [t for t in content if t not in frame]
         if len(specific) >= 2:
