@@ -457,3 +457,20 @@ class Review8Tests(unittest.TestCase):
     def test_unfiltered_cmap_is_capped(self):
         from fresh_web import pdf
         self.assertEqual(len(pdf._decode(b"x" * 1000, b"<< /Length 1000 >>", 100)), 100)
+
+
+class Review9Tests(unittest.TestCase):
+    def test_unaccented_questions_match_accented_pages(self):
+        from fresh_web.research import tokenize, _key_terms
+        for question, page in (("cual es la poblacion de madrid", "Población de Madrid: 3.255.944 habitantes."),
+                               ("cuantos habitantes tiene mexico", "Población de México: habitantes por estado."),
+                               ("qual e a populacao de sao paulo", "População de São Paulo em 2026."),
+                               ("Wie gross ist der Bodensee", "Der Bodensee ist groß: 536 km²."),
+                               ("ما هي عاصمة البرتغال", "لشبونة هي العاصمة البرتغالية وأكبر مدن البرتغال")):
+            terms = set(_key_terms(tokenize(question, query=True)))
+            found = terms & set(tokenize(page))
+            self.assertGreater(len(found) / max(1, len(terms)), 0.5, (question, terms, found))
+
+    def test_italian_function_words_are_not_topic_terms(self):
+        from fresh_web.research import tokenize, _key_terms
+        self.assertEqual(_key_terms(tokenize("quanti abitanti ha Roma", query=True)), ["abitanti", "roma"])

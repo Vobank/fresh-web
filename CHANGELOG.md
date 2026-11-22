@@ -42,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #9: research matches across diacritics ("cual es la poblacion de madrid" now finds "Población de Madrid"; ß→ss), Arabic words are normalised (article and prefixes, alif/ta marbuta/alif maqsura forms), Italian question and function words are recognised, accents plus two ambiguous words mark a language, Russian/Ukrainian "стоит/коштує" are question words.
 - Review #8: foreign function words that are also English words are dropped from the question only, never from pages (short questions such as "Que es Kubernetes" or "Comment fonctionne la photosynthèse ?" were losing their sources); "tem", "dem", "foi", "ont", "ser", "elle", "ces" are no longer always dropped (TEM, DEM, FOI, ONT, CES); an unfiltered /ToUnicode stream is capped like a compressed one (a 20 MB PDF: 14 s → 0.5 s).
 - Review #7: `web_research` handles apostrophes: `Python's` had become `python'` (edge trim, then the plural rule)
   and matched nothing, so "Python's GIL removal status" skipped every source. Typographic apostrophes are normalised,

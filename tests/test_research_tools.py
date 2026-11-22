@@ -69,10 +69,10 @@ class TextTests(unittest.TestCase):
             return topic_coverage(question, [src], {0: split_passages(text)})[0]
 
         for question, terms in (("Какова численность населения Токио", ["численность", "населения", "токио"]),
-                                ("¿Cuál es la población de Tokio?", ["población", "tokio"]),
+                                ("¿Cuál es la población de Tokio?", ["poblacion", "tokio"]),
                                 ("Welche Einwohnerzahl hat Tokio?", ["einwohnerzahl", "tokio"]),
                                 ("Quelle est la population de Tokyo ?", ["population", "tokyo"]),
-                                ("Qual é a população de Tóquio?", ["população", "tóquio"]),
+                                ("Qual é a população de Tóquio?", ["populacao", "toquio"]),
                                 ("Яка чисельність населення Токіо?", ["чисельність", "населення", "токіо"]),
                                 ("ما هو عدد سكان طوكيو", ["عدد", "سكان", "طوكيو"])):
             self.assertEqual(_key_terms(tokenize(question, query=True)), terms, question)
@@ -105,11 +105,11 @@ class TextTests(unittest.TestCase):
                                ("von Neumann architecture", "von"), ("Smith et al. 2020", "et")):
             self.assertIn(term, tokenize(question, query=True), question)
         # ...dropped where the question reads as that language.
-        self.assertEqual(tokenize("¿Cuál es la población de Madrid?", query=True), ["población", "madrid"])
+        self.assertEqual(tokenize("¿Cuál es la población de Madrid?", query=True), ["poblacion", "madrid"])
         self.assertEqual(tokenize("cual es la poblacion de madrid", query=True), ["poblacion", "madrid"])
         self.assertEqual(tokenize("Quelle est la population de Tokyo ?", query=True), ["population", "tokyo"])
         self.assertEqual(tokenize("Comment installer Python sur Windows avec pip ?", query=True), ["installer", "python", "window", "pip"])
-        self.assertEqual(tokenize("Qual é a população dos Estados Unidos?", query=True), ["população", "estado", "unido"])
+        self.assertEqual(tokenize("Qual é a população dos Estados Unidos?", query=True), ["populacao", "estado", "unido"])
         self.assertEqual(tokenize("Wann war die Wiedervereinigung?", query=True), ["wiedervereinigung"])
         # One unambiguous word is not enough: German "hat" stays in "Welche Einwohnerzahl hat Tokio?".
         self.assertEqual(tokenize("Welche Einwohnerzahl hat Tokio?", query=True), ["einwohnerzahl", "tokio"])
@@ -123,7 +123,7 @@ class TextTests(unittest.TestCase):
                                 ("Wie viel kostet ein Deutschlandticket?", ["kostet", "deutschlandticket"]),
                                 ("¿Cuántos habitantes tiene Barcelona?", ["habitante", "barcelona"]),
                                 ("cuantos habitantes tiene barcelona", ["habitante", "barcelona"]),
-                                ("¿Cuántas provincias hay en España?", ["provincia", "españa"]),
+                                ("¿Cuántas provincias hay en España?", ["provincia", "espana"]),
                                 ("Combien d'habitants a Paris ?", ["habitant", "paris"]),
                                 ("Combien y a-t-il d'habitants à Lyon ?", ["habitant", "lyon"]),
                                 ("Quantos habitantes tem Lisboa?", ["habitante", "lisboa"]),

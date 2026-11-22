@@ -6,6 +6,7 @@ No LLM calls: passages are verbatim excerpts ranked with BM25 plus small bonuses
 from __future__ import annotations
 
 import math
+import unicodedata
 import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -32,7 +33,7 @@ STOPWORDS = set(
 # not contain, and good sources are dropped as off-topic. Cyrillic and Arabic words cannot be English
 # topic words, so they are always dropped.
 STOPWORDS |= set(
-    """какова каков каково каковы какой какая какое какие каких каким какую сколько когда где кто что чем
+    """какова каков каково каковы какой какая какое какие каких каким какую сколько стоит стоят стоимость коштує коштують когда где кто что чем
     почему зачем как ли это этот эта эти есть был была было были для или но не на по от до из за при про
     самый самая самое самые последний последняя последнее последние последней новый новая новое новые
     сейчас сегодня текущий текущая расскажи скажи объясни покажи найди пожалуйста какого какому каком
@@ -64,9 +65,13 @@ _LANG_WORDS: Dict[str, Tuple[str, str]] = {
            eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt
            viele viel vielen  nicht ich sie auch noch wird werden wurde wurden kann können über""",
            "im aus die war hat mit des von es den dem"),
+    "it": ("""qual quale quali chi cosa che perché quando dove quanti quante quanto quanta come della dello delle
+           degli dei nel nella nelle negli sono è stato stata uno una gli ancora oggi ultimo ultima più molto anche
+           questo questa questi queste quello quella""",
+           "il la le lo ha si di da con per tra fra al del alla un mi ti ci"),
 }
-# Letters that mark a text as the language ("población", "l'été", "população", "Größe").
-_LANG_LETTERS = {"es": "ñáéíóú¿¡", "fr": "àâçèéêëîïôûùœ", "pt": "ãõçáâêéíóôú", "de": "äöüß"}
+# Letters that mark a text as the language ("población", "l'été", "população", "Größe", "perché").
+_LANG_LETTERS = {"es": "ñáéíóú¿¡", "fr": "àâçèéêëîïôûùœ", "pt": "ãõçáâêéíóôú", "de": "äöüß", "it": "àèéìòù"}
 _LANG_OF: Dict[str, List[Tuple[str, bool]]] = {}  # word -> [(language, ambiguous)]
 for _lang, (_plain, _ambiguous) in _LANG_WORDS.items():
     STOPWORDS.update(_plain.split())
@@ -181,7 +186,7 @@ def tokenize(text: str, query: bool = False) -> List[str]:
             continue
         if langs:
             held.append((len(out), w))
-        out.append(_stem(w))
+        out.append(_stem(_fold(w)))
     if held and query:
         foreign = _foreign_languages(text, plain, ambiguous)
         drop = {i for i, w in held if any(amb and lang in foreign for lang, amb in _LANG_OF[w])}
@@ -195,10 +200,33 @@ def _foreign_languages(text: str, plain: Dict[str, int], ambiguous: Dict[str, in
     ("cuántos … tiene", "wie viele"), or one together with the language's letters ("quel" + "é") or with one
     of its ambiguous words ("quantos … tem"); "¿" or "¡" alone marks Spanish."""
     found = {"es"} if ("¿" in text or "¡" in text) else set()
-    for lang, n in plain.items():
-        if n >= 2 or (n >= 1 and n + ambiguous.get(lang, 0) >= 2) or any(c in text for c in _LANG_LETTERS[lang]):
+    for lang in set(plain) | set(ambiguous):
+        n, a = plain.get(lang, 0), ambiguous.get(lang, 0)
+        letters = any(c in text for c in _LANG_LETTERS[lang])
+        if n >= 2 or (n >= 1 and (n + a >= 2 or letters)) or (a >= 2 and letters):
             found.add(lang)
     return found
+
+
+_AR_PREFIX = ("وال", "بال", "فال", "كال", "لل", "ال")
+_AR_NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي"})
+
+
+def _fold(w: str) -> str:
+    if w.isascii():
+        return w
+    if "\u0600" <= w[0] <= "\u06ff":
+        w = w.translate(_AR_NORM)
+        for pre in _AR_PREFIX:
+            if w.startswith(pre) and len(w) - len(pre) >= 3:
+                return w[len(pre):]
+        return w
+    out = []
+    for c in w:
+        if "\u00c0" <= c <= "\u024f":
+            c = "ss" if c == "\u00df" else "".join(x for x in unicodedata.normalize("NFKD", c) if not unicodedata.combining(x))
+        out.append(c)
+    return "".join(out)
 
 
 def _normalize_word(raw: str) -> str:
