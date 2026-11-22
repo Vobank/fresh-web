@@ -579,6 +579,10 @@ class Review23Tests(unittest.TestCase):
                                 ("¿Cómo funciona la fotosíntesis?", ["fotosintesis"]),
                                 ("Jak działa fotowoltaika?", ["fotowoltaika"]),
                                 ("Come funziona il 730?", ["730"]),
+                                ("量子计算机是如何工作的", ["量子", "子计", "计算", "算机"]),
+                                ("如何找工作", ["找工", "工作"]),
+                                ("블록체인은 어떻게 작동하나요?", ["블록", "록체", "체인"]),
+                                ("كيف تعمل الطاقة الشمسية؟", ["طاقه", "شمسيه"]),
                                 ("remote work statistics", ["remote", "work", "statistic"]),
                                 ("jak population in Tibet", ["jak", "population", "tibet"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
