@@ -92,10 +92,15 @@ FontTable = Dict[int, str]  # character code -> text, for codes that Latin-1 wou
 
 
 def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional[Dict[bytes, FontTable]] = None,
-                  font: Optional[List[Optional[FontTable]]] = None) -> str:
+                  font: Optional[List[Optional[FontTable]]] = None,
+                  runs: Optional[List[Tuple[float, str]]] = None) -> str:
     """Text drawn by a content stream. *fonts* maps the page's font resource names to their tables;
-    *font* holds the current font's table, carried from one content stream of a page to the next."""
+    *font* holds the current font's table, carried from one content stream of a page to the next.
+    *runs*, when given, receives each piece of output with its font size (0 for line breaks and spaces,
+    and for rotated text such as arXiv's margin stamp)."""
     out: List[str] = []
+    size = 0.0  # Tf size
+    scale = 1.0  # text matrix scale; 0 when rotated
     operands: List[object] = []
     in_array: Optional[List[object]] = None
     in_text = False
@@ -105,6 +110,11 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
 
     def show(s: str) -> str:
         return s.translate(table) if table else s
+
+    def emit(piece: str, text: bool = False) -> None:
+        out.append(piece)
+        if runs is not None:
+            runs.append((abs(size * scale) if text else 0.0, piece))
 
     for count, m in enumerate(_TOKEN_RE.finditer(stream)):
         if count & 0x3FF == 0 and time.monotonic() > deadline:
@@ -133,33 +143,42 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
             op = tok
             if op == b"BT":
                 in_text = True
+                scale = 1.0
             elif op == b"ET":
                 in_text = False
-                out.append("\n")
-            elif op == b"Tf" and fonts and len(operands) >= 2 and isinstance(operands[-2], bytes):
-                table = fonts.get(operands[-2][1:])  # type: ignore[index]
+                emit("\n")
+            elif op == b"Tf" and len(operands) >= 2 and isinstance(operands[-2], bytes):
+                if fonts:
+                    table = fonts.get(operands[-2][1:])  # type: ignore[index]
+                if isinstance(operands[-1], float):
+                    size = operands[-1]  # type: ignore[assignment]
             elif op == b"q" and len(saved) < 64:
                 saved.append(table)
             elif op == b"Q" and saved:
                 table = saved.pop()
             elif in_text and op == b"Tj" and operands and isinstance(operands[-1], str):
-                out.append(show(operands[-1]))  # type: ignore[arg-type]
+                emit(show(operands[-1]), True)  # type: ignore[arg-type]
             elif in_text and op in (b"'", b'"') and operands and isinstance(operands[-1], str):
-                out.append("\n" + show(operands[-1]))  # type: ignore[arg-type]
+                emit("\n")
+                emit(show(operands[-1]), True)  # type: ignore[arg-type]
             elif in_text and op == b"TJ" and operands and isinstance(operands[-1], list):
                 for part in operands[-1]:  # type: ignore[union-attr]
                     if isinstance(part, str):
-                        out.append(show(part))
+                        emit(show(part), True)
                     elif isinstance(part, float) and part < -180:
-                        out.append(" ")
+                        emit(" ")
             elif in_text and op in (b"Td", b"TD") and len(operands) >= 2:
                 ty = operands[-1]
                 if isinstance(ty, float) and abs(ty) > 0.1:
-                    out.append("\n")
+                    emit("\n")
                 elif out and not out[-1].endswith(" "):
-                    out.append(" ")
+                    emit(" ")
             elif in_text and op in (b"T*", b"Tm"):
-                out.append("\n")
+                emit("\n")
+                if op == b"Tm" and len(operands) >= 6 and all(isinstance(v, float) for v in operands[-6:]):
+                    a, b, c, d = operands[-6:-2]  # type: ignore[misc]
+                    # the font size is scaled by the matrix; rotated or skewed text is not a title
+                    scale = abs(d) if abs(b) < 1e-6 and abs(c) < 1e-6 else 0.0  # type: ignore[arg-type]
             operands = []
             continue
         if in_array is not None:
@@ -642,6 +661,42 @@ def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]
     return re.sub(r"\n{3,}", "\n\n", joined).strip(), decoded
 
 
+def _first_page_title(data: bytes, ordered: List[Tuple[_Stream, Dict[bytes, FontTable]]], deadline: float) -> str:
+    """The first page's largest-font text when it stands out from the body text and is short enough to be a
+    title (an arXiv PDF has no /Info /Title; "Attention Is All You Need" rather than "1706.03762")."""
+    runs: List[Tuple[float, str]] = []
+    font: List[Optional[FontTable]] = [None]
+    first_fonts = ordered[0][1] if ordered else None
+    for s, fonts in ordered[:16]:
+        if fonts is not first_fonts:
+            break  # the second page
+        raw = _decode(data[s.start:s.end], s.header)
+        if raw is not None and b"BT" in raw:
+            _content_text(raw, deadline, fonts, font, runs)
+    chars: Dict[float, int] = {}
+    for size, piece in runs:
+        if size > 0:
+            chars[round(size, 1)] = chars.get(round(size, 1), 0) + len(piece.strip())
+    if not chars:
+        return ""
+    body = max(chars.items(), key=lambda item: item[1])[0]  # the size most text is set in
+    largest = max(chars)
+    if largest < 1.2 * body:
+        return ""
+    picked: List[str] = []
+    for size, piece in runs:
+        if size >= largest - 0.5:
+            picked.append(piece)
+        elif size > 0 and piece.strip() and picked:
+            break  # smaller text after the title: the authors
+        elif size == 0 and picked:
+            picked.append(piece)
+    title = " ".join("".join(picked).split())
+    if not 3 <= len(title) <= 200 or sum(c.isalpha() for c in title) < 3:
+        return ""
+    return title
+
+
 def extract_pdf(data: bytes) -> Optional[PdfText]:
     """Return extracted text and metadata, or None when the PDF cannot be decoded reliably."""
     if not data.lstrip()[:8].startswith(b"%PDF"):
@@ -687,6 +742,8 @@ def extract_pdf(data: bytes) -> Optional[PdfText]:
         result.title = _info_string(objs, info, b"Title")
         result.created = _pdf_date(_info_string(objs, info, b"CreationDate"))
         result.modified = _pdf_date(_info_string(objs, info, b"ModDate"))
+    if not result.title and page_order and ordered:
+        result.title = _first_page_title(data, ordered, deadline + 0.5)
     return result
 
 

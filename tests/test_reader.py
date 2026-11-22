@@ -402,6 +402,29 @@ class PdfTests(unittest.TestCase):
         self.assertIn("significantly fewer floating", result.text)
         self.assertIn("Łukasz", result.text)
 
+    def test_title_from_the_first_page_when_info_has_none(self):
+        body = b"The dominant sequence transduction models are based on complex recurrent networks. " * 3
+        page1 = (b"BT /F1 8 Tf 72 760 Td (Provided proper attribution is provided, permission is granted.) Tj ET "
+                 b"BT /F1 17.2 Tf 1 0 0 1 150 700 Tm (Attention Is All) Tj 0 -20 Td (You Need) Tj ET "
+                 b"BT /F1 10 Tf 72 640 Td (Ashish Vaswani, Google Brain) Tj 0 -12 Td (" + body + b") Tj ET "
+                 b"BT /F1 20 Tf 0 1 -1 0 30 200 Tm (arXiv:1706.03762v7 [cs.CL] 2 Aug 2023) Tj ET")
+        page2 = b"BT /F1 24 Tf 72 700 Td (A huge heading on page two) Tj /F1 10 Tf 0 -20 Td (" + body + b") Tj ET"
+        objects = [(1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R 5 0 R] >>", None),
+                   (3, b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>", None), (4, b"", page1),
+                   (5, b"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>", None), (6, b"", page2)]
+        pdf = build_pdf(objects)
+        self.assertEqual(extract_pdf(pdf).title, "Attention Is All You Need")
+        r = Reader(test_config(), FakeFetcher({"https://arxiv.test/pdf/1706.03762": (200, {"Content-Type": "application/pdf"}, pdf)}),
+                   DiskCache(None, enabled=False))
+        self.assertEqual(r.read("https://arxiv.test/pdf/1706.03762").title, "Attention Is All You Need")
+        # One font size throughout: nothing stands out, so the file name stays the title.
+        plain = build_pdf(objects[:3] + [(4, b"", b"BT /F1 10 Tf 72 700 Td (" + body + b") Tj ET")])
+        self.assertEqual(extract_pdf(plain).title, "")
+        # A title-sized line longer than 200 characters is not a title either.
+        long_title = build_pdf(objects[:3] + [(4, b"", b"BT /F1 18 Tf 72 700 Td (" + body + b") Tj /F1 10 Tf 0 -20 Td ("
+                                                    + body * 2 + b") Tj ET")])
+        self.assertEqual(extract_pdf(long_title).title, "")
+
     def test_pdf_dates(self):
         from fresh_web.pdf import _pdf_date
 
