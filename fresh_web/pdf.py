@@ -104,17 +104,23 @@ _LITERAL_PART = re.compile(rb"\\.|[()]", re.DOTALL)
 _INLINE_IMAGE_END = re.compile(rb"(?<=[\s>])EI(?![^\s\x00])")  # ASCIIHex/ASCII85 data ends in ">" right before EI
 
 
-def _tokens(stream: bytes):
+def _tokens(stream: bytes, deadline: float = float("inf")):
     """Content-stream tokens as bytes. A literal string is matched by counting parentheses (escapes skipped)
     instead of a backtracking regex, which needed ~225 bytes of stack per character (a 4 MB string: ~0.9 GB).
 
     Inline-image data (``ID`` … ``EI``) is skipped, comments are dropped, and a "(" that never closes is taken
-    as a stray byte so the rest of the stream is still read. Failed scans share a budget of one stream
-    length, so many unclosed "(" cannot make tokenizing quadratic: once it is spent, the stream ends there.
+    as a stray byte so the rest of the stream is still read. A failed scan leaves on its stack exactly the "("
+    that have no matching ")"; they are remembered in a bitmap and skipped in O(1) later, so the whole stream
+    stays linear with nothing cut off. (Should escapes ever pair up differently from another start, further
+    failed scans share a budget; past it a "(" is read as a stray byte without scanning.) The scan loop checks
+    *deadline* itself, so one string can never hold the time budget; returning at the deadline lets the
+    caller flag the text as truncated.
     """
     pos = 0
-    failed_budget = len(stream) + 65536
+    failed_budget = 4 * len(stream) + 65536
+    never_closes = bytearray(len(stream) // 8 + 1)  # bit per byte offset: a "(" known to have no ")"
     no_image_end = False
+    steps = 0
     while True:
         for m in _TOKEN_RE.finditer(stream, pos):  # the regex engine walks the tokens; Python only sees each once
             tok = m.group(0)
@@ -133,23 +139,33 @@ def _tokens(stream: bytes):
             if tok != b"(":
                 yield tok
                 continue
-            depth = 1
+            start = m.start()
+            if never_closes[start >> 3] & (1 << (start & 7)) or failed_budget < 0:
+                steps += 1
+                if steps & 0x3FFF == 0 and time.monotonic() > deadline:
+                    return
+                continue  # a stray "(" (known to have no ")", or past the failed-scan budget)
+            stack = array("q", [start])
             for part in _LITERAL_PART.finditer(stream, m.end()):
+                steps += 1
+                if steps & 0x3FFF == 0 and time.monotonic() > deadline:
+                    return  # the caller sees the deadline passed and flags the text as truncated
                 c = part.group(0)
                 if c == b"(":
-                    depth += 1
+                    stack.append(part.start())
                 elif c == b")":
-                    depth -= 1
-                    if depth == 0:
+                    stack.pop()
+                    if not stack:
                         pos = part.end()
                         break
             else:
                 failed_budget -= len(stream) - m.end()
-                if failed_budget < 0:
-                    return
-                pos = m.end()  # a stray "(": skip it and go on
-                break
-            yield stream[m.start():pos]
+                for i, p in enumerate(stack):  # each "(" still open at the end has no matching ")"
+                    never_closes[p >> 3] |= 1 << (p & 7)
+                    if i & 0x3FFF == 0x3FFF and time.monotonic() > deadline:
+                        return
+                continue  # this "(" is a stray byte: go on with the next token
+            yield stream[start:pos]
             break  # go on scanning after the string
         else:
             return
@@ -414,7 +430,7 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
         a, b, c, d, e, f = lm
         lm = tm = (a, b, c, d, e + tx * a + ty * c, f + tx * b + ty * d)
 
-    for count, tok in enumerate(_tokens(stream)):
+    for count, tok in enumerate(_tokens(stream, deadline)):
         if count & 0x3FF == 0 and time.monotonic() > deadline:
             break
         first = tok[:1]

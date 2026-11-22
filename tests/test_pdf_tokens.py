@@ -41,6 +41,19 @@ class LiteralStringTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - started, 2.0)  # was ~20 s (quadratic)
         self.assertIn(b"(start)", toks)
 
+    def test_unbalanced_strings_never_cut_a_long_page(self):
+        # review #19: two "(smile :-( ok)" near the top of a big stream used to exhaust a byte budget and drop the rest
+        stream = (b"BT (Intro) Tj ET BT (smile :-( ok) Tj (again :-( ok) Tj ET "
+                  + b"BT (Body words of the page go here) Tj ET\n" * 20000 + b"BT (Hello end) Tj ET")
+        toks = list(_tokens(stream))
+        self.assertEqual(toks[-3:], [b"(Hello end)", b"Tj", b"ET"])
+
+    def test_a_scan_stops_at_the_deadline(self):
+        stream = b"(" * 4_000_000
+        started = time.perf_counter()
+        list(_tokens(stream, time.monotonic() + 0.3))
+        self.assertLess(time.perf_counter() - started, 1.5)
+
     def test_many_stray_parens_stay_linear(self):
         stream = b"BT (" * 20000 + b"(end) Tj ET"
         started = time.perf_counter()
