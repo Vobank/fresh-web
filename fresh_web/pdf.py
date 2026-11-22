@@ -19,7 +19,7 @@ import unicodedata
 import zlib
 from array import array
 from bisect import bisect_right
-from itertools import islice, repeat
+from itertools import chain, islice, repeat
 from dataclasses import dataclass
 from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
@@ -167,7 +167,7 @@ def _tokens(stream: bytes, deadline: float = float("inf")):
                     esc.append(part.start() + 1)
                     esc.append(len(stack))
             else:
-                marks = list(stack) + list(esc[0::2])  # every "(" still open at the end has no matching ")"
+                marks = chain(stack, islice(esc, 0, None, 2))  # every "(" still open at the end has no matching ")"
                 for i, p in enumerate(marks):
                     never_closes[p >> 3] |= 1 << (p & 7)
                     if i & 0x3FFF == 0x3FFF and time.monotonic() > deadline:
