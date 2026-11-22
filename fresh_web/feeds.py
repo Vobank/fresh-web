@@ -109,8 +109,8 @@ def parse_feed(text: str) -> List[FeedItem]:
                 link=link,
                 date=parse_date(_text(date_el)),
                 summary=strip_tags(_text(summary_el)),
-                source=collapse_ws(_text(source_el)) if source_el is not None else "",
-                source_url=(source_el.get("url") or "") if source_el is not None else "",
+                source=collapse_ws(clean(_text(source_el))) if source_el is not None else "",
+                source_url=_clean_link(source_el.get("url") or "") if source_el is not None else "",
             )
         )
         if len(items) >= 200:

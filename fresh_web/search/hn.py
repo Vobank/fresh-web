@@ -35,6 +35,8 @@ class HackerNews(Backend):
                 continue
             title = strip_tags(str(hit.get("title") or hit.get("story_title") or ""))
             object_id = str(hit.get("objectID") or "")
+            if not (object_id.isascii() and object_id.isdigit()):
+                object_id = ""  # HN item ids are numbers; anything else is not a real discussion link
             discussion = f"https://news.ycombinator.com/item?id={object_id}" if object_id else ""
             url = str(hit.get("url") or "") or discussion
             if not title or not url:

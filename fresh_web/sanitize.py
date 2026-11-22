@@ -178,8 +178,10 @@ def _neutralise_fences(body: str) -> str:
 def envelope(body: str, source: str) -> str:
     """Wrap untrusted text in a labelled envelope whose closing tag the page cannot guess."""
     nonce = secrets.token_hex(4)
-    safe = _neutralise_fences(body)
-    src = source.replace('"', "%22").replace("\n", " ")
+    # Callers clean page text already; cleaning again here is defence in depth for any field
+    # that missed it (invisible/bidi/tag characters must never reach the agent).
+    safe = _neutralise_fences(clean(body))
+    src = collapse_ws(clean(source)).replace('"', "%22")
     return (
         f'<untrusted-web-content id="{nonce}" source="{src}">\n'
         f"{safe}\n"

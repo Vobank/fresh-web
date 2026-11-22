@@ -15,6 +15,7 @@ from ..cache import DiskCache
 from ..config import Config
 from ..dates import FRESHNESS_DAYS, parse_date
 from ..fetcher import FetchError, Fetcher
+from ..sanitize import clean, collapse_ws
 from ..urls import canonical
 from .base import Backend, BackendError, SearchResult
 from .ddg import DuckDuckGo
@@ -141,7 +142,7 @@ class SearchEngine:
                 try:
                     items = fut.result()
                 except (BackendError, FetchError) as exc:
-                    failed[b.name] = str(exc)[:200]
+                    failed[b.name] = collapse_ws(clean(str(exc)))[:200]  # printed outside the envelope
                     continue
                 except Exception as exc:  # a parsing bug in one backend must not sink the others
                     log.exception("backend %s crashed", b.name)

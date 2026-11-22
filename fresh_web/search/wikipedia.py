@@ -8,7 +8,7 @@ from urllib.parse import quote, urlencode
 
 from ..dates import parse_date
 from ..feeds import strip_tags
-from ..sanitize import truncate
+from ..sanitize import clean, collapse_ws, truncate
 from .base import Backend, BackendError, SearchResult
 
 
@@ -32,7 +32,7 @@ class Wikipedia(Backend):
             raise BackendError("unexpected response shape") from None
         results: List[SearchResult] = []
         for hit in hits:
-            title = str(hit.get("title") or "")
+            title = collapse_ws(clean(str(hit.get("title") or "")))
             if not title:
                 continue
             url = f"https://{self.lang}.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="()_,'-.:")

@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote
 
 from ..fetcher import FetchError, Fetcher, Response
+from ..sanitize import clean, collapse_ws
+
+_SPACE = re.compile(r"\s")
 
 
 @dataclass
@@ -20,6 +25,28 @@ class SearchResult:
     backend: str = ""
     rank: int = 0  # 1-based position within its backend
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Every field comes from a third party (search API, feed, cache file) and ends up in the
+        # agent's context: strip invisible/bidi/tag characters here, for every backend at once,
+        # and keep each value on one line so it cannot fake extra result lines.
+        self.title = _one_line(self.title)
+        self.snippet = _one_line(self.snippet)
+        self.source = _one_line(self.source)
+        self.url = _no_space(self.url)
+        for key, value in list(self.extra.items()):
+            if isinstance(value, str):
+                self.extra[key] = _no_space(value) if key.endswith(("url", "discussion")) else _one_line(value)
+
+
+def _one_line(value: Any) -> str:
+    return collapse_ws(clean(value if isinstance(value, str) else str(value or "")))
+
+
+def _no_space(value: Any) -> str:
+    """URLs: clean, then percent-encode inner whitespace so the value stays one token."""
+    text = clean(value if isinstance(value, str) else str(value or "")).strip()
+    return _SPACE.sub(lambda m: quote(m.group(0)), text)
 
 
 class BackendError(Exception):
