@@ -13,11 +13,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   acronyms and names made of common words) and prints off-topic filter precision/recall, golden recall@3, hit@1,
   per-language and per-hard-case tables and the time taken. Current numbers: precision 92.3 %, recall 87.3 %,
   on-topic pages kept 95.5 %, recall@3 94.3 %, hit@1 100 % (first measured: 78.4 / 72.7 / 87.5 / 87.5 / 97.7 %).
-  A held-out set (`bench/holdout`, now 61 questions and 124 pages), written by a reviewer after the first round of
+  A held-out set (`bench/holdout`, now 65 questions and 132 pages), written by a reviewer after the first round of
   tuning, is evaluated alongside it (`--set` picks one set). It is not untouched: four rules were narrowed after its
-  first measurement, and four reviewer probes were added to it and handled later, so its first measurement is the
-  unbiased one: precision 90.6 %, recall 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1 94.7 % (57 questions).
-  Now: 95.6 / 70.5 / 96.8 / 96.7 / 96.7 %. A unit test fails when any number of either set drops below its floor.
+  first measurement, and two rounds of four reviewer probes were added to it and handled later, so its first
+  measurement is the unbiased one: precision 90.6 %, recall 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1
+  94.7 % (57 questions). Now: 95.9 / 72.3 / 97.0 / 96.9 / 96.9 %. A unit test fails when any number of either set
+  drops below its floor.
+- Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
+  hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
+  internationalised names are compared in punycode as IDNA2008 writes them; exclusion wins). Engines that support
+  it get `site:` / `-site:` in the query (DuckDuckGo one query per site, up to 3; Bing News, Google News and Brave
+  `(site:a OR site:b)`; Tavily its `include_domains` / `exclude_domains` parameters); Wikipedia is skipped when it
+  cannot match. Results are always post-filtered, `web_research` filters candidates before reading, and an
+  empty scoped result says why (how many results were filtered out, or that every included domain is excluded).
+  The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
 
 ### Changed
 - `web_research` relevance, measured with the new benchmark (off-topic filter precision 78.4 → 92.3 %, recall
@@ -50,14 +59,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     held-out set (two of them, dark matter and the mean in Excel, are still misses: the off-topic page shares two of
     three terms). Benchmark unchanged; held-out (61 questions) precision 95.3 → 95.6 %, recall 67.2 → 70.5 %,
     on-topic kept 96.8 %, recall@3 96.7 %, hit@1 93.4 → 96.7 %.
-- Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
-  hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
-  internationalised names are compared in punycode; exclusion wins). Engines that support it get `site:` /
-  `-site:` in the query (DuckDuckGo one query per site, up to 3; Bing News, Google News and Brave
-  `(site:a OR site:b)`; Tavily its `include_domains` / `exclude_domains` parameters); Wikipedia is skipped when it
-  cannot match. Results are always post-filtered, `web_research` filters candidates before reading, and an
-  empty scoped result says why (how many results were filtered out, or that every included domain is excluded).
-  The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
 - Domain scoping, review #24: internationalised names follow IDNA2008 instead of Python's IDNA2003 codec
   (`straße.de` is no longer `strasse.de`, Greek final ς no longer σ); a name with invisible joiners (ZWJ, ZWNJ), a
   soft hyphen or other characters a hostname cannot have is rejected instead of having them silently deleted, and an
@@ -65,6 +66,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   listed as unread ("redirected outside the domain scope"). DuckDuckGo's per-site queries (up to 3, still one after
   another) return the results of the finished ones after 12.5 s instead of all being lost to the 15-second backend
   deadline, and the search cache key no longer depends on the order of the domains.
+- Domain scoping, review #25: the fetcher connects to exactly the host the scope checked. Python's `idna` codec
+  (IDNA2003), which `http.client` and `getaddrinfo` use, maps full-width letters to ASCII, deletes soft hyphens and
+  turns ß into ss, so `https://ｅxample.com/` and a host with a soft hyphen passed `exclude_domains: ["example.com"]`
+  and still fetched example.com. Every URL's host (also for `web_read`) is now converted once, with the mapping
+  browsers apply, to the IDNA2008 ASCII form the scope compares, and that name goes to the connection, the address
+  check, SNI and the Host header; a host with a soft hyphen, an invisible joiner or a symbol is refused with a clear
+  error. A non-ASCII result host is also judged in Python's IDNA2003 reading: excluded if either reading is
+  excluded, included only if both are. Each redirect hop of a `web_research` read is checked against the scope
+  before it is contacted, so an excluded host and its robots.txt are never asked for. When some of a backend's
+  per-site queries fail or time out, its entry under "Failed" says so ("2 of 3 site queries failed or timed out:
+  …; results are incomplete") and the outcome is not cached; a backend whose answer is no longer awaited tries no
+  further endpoint.
+- `web_research` relevance, review #25: a katakana word of 3+ characters counts as a name, which a page must have
+  (most of its bigrams, or its first one, which an abbreviation such as スマホ for スマートフォン keeps):
+  東京スカイツリーの高さは? no longer keeps the 東京タワー page, nor ディズニーランドの入場料は? the USJ one.
+  Names in a question that reads as Polish match inflected forms under a stricter rule than other words
+  (populacja Krakowa ~ w Krakowie; Indiana is still not Indian, Colombia not Colombo). The four probes were added to
+  the held-out set. Benchmark unchanged; held-out (65 questions) precision 93.6 → 95.9 %, recall 67.7 → 72.3 %,
+  on-topic kept 95.5 → 97.0 %, recall@3 95.4 → 96.9 %, hit@1 95.4 → 96.9 %.
 
 ### Security
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
