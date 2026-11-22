@@ -373,6 +373,8 @@ class EngineScopeTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2)
         self.assertEqual([r.url for r in out], ["https://a.org/0", "https://a.org/1"])
         self.assertEqual([r.rank for r in out], [1, 2])
+        # The answer says it is incomplete (b.org timed out, c.org was never asked).
+        self.assertEqual(out.note, "2 of 3 site queries timed out: timed out; results are incomplete")
 
         class Hung(Slow):
             def search(self, query, freshness, limit):
@@ -385,6 +387,63 @@ class EngineScopeTests(unittest.TestCase):
                 Hung(FakeFetcher({})).search_scoped("q", "any", 10, DomainScope.of(["a.org", "b.org"]))
         finally:
             release.set()
+
+    def test_partial_site_queries_are_reported_and_not_cached(self):
+        import tempfile
+        import threading
+        from pathlib import Path
+
+        from fresh_web.search.base import Backend, BackendError
+
+        release = threading.Event()
+        asked = []
+
+        class Flaky(Backend):
+            name = "duckduckgo"
+            site_operators = "single"
+            scoped_deadline = 0.5
+
+            def search(self, query, freshness, limit):
+                site = query.split("site:")[1].split()[0]
+                asked.append(site)
+                if site == "a.org":
+                    raise BackendError("bot challenge")
+                if site == "c.org" and not release.is_set():
+                    release.wait(5)
+                return [SearchResult(f"{site} page", f"https://{site}/x")]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            e = SearchEngine(test_config(cache_enabled=True, cache_dir=tmp), FakeFetcher({}), DiskCache(Path(tmp), True))
+            e.backends_for = lambda kind, freshness, query, scope=None: ([Flaky(e.fetcher)], [])
+            try:
+                out = e.search("q", include_domains=["a.org", "b.org", "c.org"])
+            finally:
+                release.set()
+            self.assertEqual([r.url for r in out.results], ["https://b.org/x"])
+            self.assertEqual(out.succeeded, {"duckduckgo": 1})
+            self.assertEqual(out.failed, {"duckduckgo": "2 of 3 site queries failed or timed out: bot challenge; "
+                                                        "timed out; results are incomplete"})
+            text = format_search(out)
+            self.assertIn("Failed: duckduckgo (2 of 3 site queries failed or timed out", text)
+            # Not cached: the next call asks every site again and, with all of them answering, is complete.
+            asked.clear()
+            again = e.search("q", include_domains=["a.org", "b.org", "c.org"])
+            self.assertFalse(again.cached)
+            self.assertEqual(asked, ["a.org", "b.org", "c.org"])
+            self.assertEqual(again.failed, {"duckduckgo": "1 of 3 site queries failed: bot challenge; "
+                                                          "results are incomplete"})
+            self.assertFalse(e.search("q", include_domains=["a.org", "b.org", "c.org"]).cached)
+
+    def test_duckduckgo_stops_trying_endpoints_once_cancelled(self):
+        fetcher = FakeFetcher({"https://html.duckduckgo.com/html/": (202, HTML, b"<html>challenge</html>"),
+                               "https://lite.duckduckgo.com/lite/": (200, HTML, fixture_bytes("ddg_lite.html"))})
+        ddg = DuckDuckGo(fetcher)
+        ddg.cancel.set()  # the deadline passed while the first endpoint was being asked
+        with self.assertRaisesRegex(Exception, "bot challenge"):
+            ddg.search("q", "any", 10)
+        self.assertEqual([url for url, _ in fetcher.calls], ["https://html.duckduckgo.com/html/"])
+        self.assertTrue(DuckDuckGo(fetcher).search("q", "any", 10))  # not cancelled: lite is tried
+        self.assertEqual(fetcher.calls[-1][0], "https://lite.duckduckgo.com/lite/")
 
 
 class ToolScopeTests(unittest.TestCase):

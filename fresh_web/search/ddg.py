@@ -114,6 +114,8 @@ class DuckDuckGo(Backend):
             ("https://html.duckduckgo.com/html/", parse_html_results),
             ("https://lite.duckduckgo.com/lite/", parse_lite_results),
         ):
+            if errors and self.cancel.is_set():
+                break  # the answer is no longer awaited (deadline passed): no further endpoint is tried
             try:
                 resp = self.fetcher.request(endpoint, method="POST", data=body, headers=headers, timeout=12.0)
             except FetchError as exc:

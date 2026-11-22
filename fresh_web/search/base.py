@@ -55,6 +55,15 @@ class BackendError(Exception):
     """A backend failed in a way worth reporting (blocked, bad response, ...)."""
 
 
+class PartialResults(list):
+    """Results of a backend that answered only part of what it was asked (some of several site-scoped
+    queries failed or ran out of time). ``note`` says which; the engine reports it and does not cache."""
+
+    def __init__(self, items=(), note: str = "") -> None:
+        super().__init__(items)
+        self.note = note
+
+
 class Backend:
     """Base class. Subclasses set ``name`` and implement :meth:`search`.
 
@@ -75,6 +84,9 @@ class Backend:
     def __init__(self, fetcher: Fetcher, region: str = "en-US") -> None:
         self.fetcher = fetcher
         self.region = region
+        # Set when nobody waits for this backend's answer any more (its deadline passed): a backend that
+        # tries several endpoints in turn stops before the next one.
+        self.cancel = threading.Event()
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:  # pragma: no cover
         raise NotImplementedError
@@ -87,7 +99,7 @@ class Backend:
             return self.search(queries[0], freshness, limit)
         per_query: List[List[SearchResult]] = []
         errors: List[str] = []
-        stop = threading.Event()
+        stop = self.cancel
 
         def run() -> None:
             # One after another, as a person would type them (an engine without an API may take parallel
@@ -106,7 +118,8 @@ class Backend:
         worker.start()
         worker.join(self.scoped_deadline)
         finished, failures = list(per_query), list(errors)  # a late query must not change them any more
-        if worker.is_alive():  # out of time: keep what the finished queries returned
+        unanswered = len(queries) - len(finished) - len(failures)
+        if unanswered:  # out of time: keep what the finished queries returned
             stop.set()
             failures.append("timed out")
         if not finished:
@@ -116,7 +129,12 @@ class Backend:
             merged.extend(x[i] for x in finished if i < len(x))
         for i, r in enumerate(merged, 1):
             r.rank = i
-        return merged[:limit]
+        if len(finished) == len(queries):
+            return merged[:limit]
+        failed = len(failures) - (1 if unanswered else 0)
+        what = "failed or timed out" if failed and unanswered else ("failed" if failed else "timed out")
+        return PartialResults(merged[:limit], f"{len(queries) - len(finished)} of {len(queries)} site queries {what}: "
+                                              f"{'; '.join(dict.fromkeys(failures))}; results are incomplete")
 
     # helpers -----------------------------------------------------------------
     def _get(self, url: str, **kwargs: Any) -> Response:
@@ -137,4 +155,4 @@ class Backend:
             raise BackendError("response is not JSON (the API may have changed)") from None
 
 
-__all__ = ["Backend", "BackendError", "FetchError", "SearchResult"]
+__all__ = ["Backend", "BackendError", "FetchError", "PartialResults", "SearchResult"]

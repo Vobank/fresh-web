@@ -132,22 +132,25 @@ class SearchEngine:
                 raise ValueError("no backend for this kind can return results inside the domain scope")
             raise ValueError("all backends for this kind are disabled by FRESH_WEB_BACKENDS/FRESH_WEB_DISABLE_BACKENDS")
         per_backend = 25 if scope.active else max(max_results, 10)  # room for the post-filter
-        raw, ok, failed = self._run(primary, query, freshness, per_backend, scope)
+        partial: Dict[str, str] = {}
+        raw, ok, failed = self._run(primary, query, freshness, per_backend, scope, partial)
         if fallback and sum(1 for r in raw if scope.allows(r)) < 3:
-            more, ok2, failed2 = self._run(fallback, query, freshness, per_backend, scope)
+            more, ok2, failed2 = self._run(fallback, query, freshness, per_backend, scope, partial)
             raw += more
             ok.update(ok2)
             failed.update(failed2)
+        failed.update(partial)  # a backend that answered only some of its site queries is listed under both
         results, dropped = rank(raw, freshness, kind, {b.name: b for b in primary + fallback})
         # Always post-filtered: engines may ignore or loosely apply site: operators.
         results, dropped_domain = scope.filter(results)
         outcome = SearchOutcome(query, kind, freshness, results[:max_results], ok, failed, dropped,
                                 include_domains=scope.include, exclude_domains=scope.exclude, dropped_domain=dropped_domain)
-        if ok:
+        if ok and not partial:  # an incomplete answer is not kept: the next call asks again
             self.cache.set("search", key, _outcome_to_dict(outcome))
         return outcome
 
-    def _run(self, backends: Sequence[Backend], query: str, freshness: str, limit: int, scope: DomainScope = NO_SCOPE):
+    def _run(self, backends: Sequence[Backend], query: str, freshness: str, limit: int, scope: DomainScope = NO_SCOPE,
+             partial: Optional[Dict[str, str]] = None):
         raw: List[SearchResult] = []
         ok: Dict[str, int] = {}
         failed: Dict[str, str] = {}
@@ -169,11 +172,15 @@ class SearchEngine:
                     log.exception("backend %s crashed", b.name)
                     failed[b.name] = f"internal error: {type(exc).__name__}"
                     continue
+                note = getattr(items, "note", "")
+                if note and partial is not None:
+                    partial[b.name] = collapse_ws(clean(note))[:300]
                 for item in items:
                     item.backend = b.name
                 raw.extend(items)
                 ok[b.name] = len(items)
             for fut in pending:
+                futures[fut].cancel.set()  # nobody waits for it any more: no further endpoint or site query
                 failed[futures[fut].name] = "timed out"
         finally:
             pool.shutdown(wait=False)
