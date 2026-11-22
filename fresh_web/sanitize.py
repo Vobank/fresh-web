@@ -159,8 +159,8 @@ def flag_injections(text: str, lead: str = "", tail: str = "", in_code: bool = F
 
 # Envelope look-alikes: "<" and ">" variants, then any tag whose name folds to "untrustedwebcontent"
 # (dash and space variants, fullwidth forms, combining marks, Cyrillic/Greek/Armenian look-alike letters).
-_LT = "<\u2039\u2329\u27e8\u276e\u3008\u02c2\ufe64\uff1c"
-_GT = ">\u203a\u232a\u27e9\u276f\u3009\u02c3\ufe65\uff1e"
+_LT = "<\u2039\u2329\u27e8\u276e\u3008\u02c2\ufe64\uff1c\u1438\u276c\u29fc\u300a\u227a"
+_GT = ">\u203a\u232a\u27e9\u276f\u3009\u02c3\ufe65\uff1e\u1433\u276d\u29fd\u300b\u227b"
 _TAGLIKE_RE = re.compile(f"[{_LT}][^{_LT}{_GT}\n]{{0,160}}[{_GT}]?")
 _CONFUSABLES = str.maketrans({
     "\u0430": "a", "\u0435": "e", "\u0451": "e", "\u043e": "o", "\u0441": "c", "\u0440": "p",
