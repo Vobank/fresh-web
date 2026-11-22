@@ -110,5 +110,41 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(any(r.get("id") == 8 for r in responses(out)))
 
 
+class DoctorTests(unittest.TestCase):
+    def run_doctor(self, succeeded_by_kind):
+        from unittest import mock
+
+        import fresh_web.__main__ as cli
+        from fresh_web.runtime import Runtime
+
+        def make_runtime(config):
+            rt = Runtime(config)
+            rt.search.search = lambda q, kind="web", freshness="any", max_results=8: SearchOutcome(
+                q, kind, freshness, [], dict(succeeded_by_kind[kind]),
+                {} if succeeded_by_kind[kind] else {"duckduckgo": "bot challenge"})
+            return rt
+
+        lines = []
+        with mock.patch("fresh_web.runtime.Runtime", make_runtime), mock.patch.object(cli, "_print", lines.append):
+            code = cli._doctor(test_config())
+        return code, "\n".join(lines)
+
+    def test_exit_code_reflects_primary_backends(self):
+        healthy = {"web": {"duckduckgo": 3}, "news": {"bing-news": 3, "google-news": 3}, "tech": {"duckduckgo": 3, "hackernews": 3}}
+        code, out = self.run_doctor(healthy)
+        self.assertEqual(code, 0, out)
+        self.assertIn("working primary backend", out)
+        # DuckDuckGo blocked: web still "succeeds" through the Wikipedia fallback, but that is a failure.
+        code, out = self.run_doctor(dict(healthy, web={"wikipedia": 3}))
+        self.assertEqual(code, 1, out)
+        self.assertIn("web: no primary backend answered (duckduckgo)", out)
+        self.assertIn("only the fallback wikipedia", out)
+        # Tech still has Hacker News when DuckDuckGo is down; news with nothing at all fails.
+        code, out = self.run_doctor(dict(healthy, tech={"hackernews": 3}, news={}))
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("tech:", out)
+        self.assertIn("news: no backend answered", out)
+
+
 if __name__ == "__main__":
     unittest.main()

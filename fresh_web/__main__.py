@@ -44,20 +44,36 @@ def _doctor(config: Config) -> int:
            f"{'ALLOWED' if config.allow_private else 'blocked'}")
     keyed = [n for n, v in (("brave", config.brave_api_key), ("tavily", config.tavily_api_key), ("searxng", config.searxng_url)) if v]
     _print(f"optional backends configured: {', '.join(keyed) or 'none'}")
-    failures = 0
+    query = "python programming language"
+    problems: List[str] = []
     for kind in ("web", "news", "tech"):
+        freshness = "any" if kind != "news" else "week"
         started = time.monotonic()
         try:
-            outcome = rt.search.search("python programming language", kind=kind, freshness="any" if kind != "news" else "week", max_results=3)
+            outcome = rt.search.search(query, kind=kind, freshness=freshness, max_results=3)
         except Exception as exc:  # pragma: no cover - diagnostic output
             _print(f"  {kind:5} ERROR {exc}")
-            failures += 1
+            problems.append(f"{kind}: {exc}")
             continue
         ok = ", ".join(f"{k}={v}" for k, v in outcome.succeeded.items()) or "-"
         bad = "; ".join(f"{k}: {v}" for k, v in outcome.failed.items())
         _print(f"  {kind:5} {time.monotonic() - started:5.1f}s ok[{ok}]" + (f" failed[{bad}]" if bad else ""))
-        failures += 0 if outcome.succeeded else 1
-    return 1 if failures else 0
+        # A kind whose primary backends all failed is broken even when a fallback answered: with DuckDuckGo
+        # down, "web" searches return only Wikipedia articles.
+        primary = [b.name for b in rt.search.backends_for(kind, freshness, query)[0]]
+        if not any(name in outcome.succeeded for name in primary):
+            if outcome.succeeded:
+                problems.append(f"{kind}: no primary backend answered ({', '.join(primary) or 'none enabled'}); "
+                                f"only the fallback {', '.join(outcome.succeeded)} did, so results are limited")
+            else:
+                problems.append(f"{kind}: no backend answered")
+    if problems:
+        _print("PROBLEMS (exit code 1):")
+        for p in problems:
+            _print(f"  {p}")
+        return 1
+    _print("all search kinds have a working primary backend")
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
