@@ -224,7 +224,7 @@ More results (not read):
 python -m unittest discover -s tests -t .
 ```
 
-266 тестов; они используют локальные серверы на `127.0.0.1` и заглушки, без интернета. CI гоняет их на Linux, macOS и Windows
+271 тест; они используют локальные серверы на `127.0.0.1` и заглушки, без интернета. CI гоняет их на Linux, macOS и Windows
 с Python 3.9 и 3.13 и запускает каждый лаунчер с MCP-запросом `initialize`. Модель угроз: [SECURITY.md](SECURITY.md), история изменений: [CHANGELOG.md](CHANGELOG.md).
 
 ## Лицензия

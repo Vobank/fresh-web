@@ -42,6 +42,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #14: PDF words and lines follow where the text is drawn, not the operators that move it. A move along the
+  line is a word space only when it leaves a gap of more than 0.18 em after the glyphs already drawn, measured with
+  the font's real widths (`/Widths` and `/FirstChar`, Type3 `/FontMatrix`, CIDFont `/W` and `/DW`; the Tf size, text
+  matrix and CTM, `Tc`, `Tw`, `Tz` and `Ts`); a line break needs the baseline to move by more than half an em, so `ET`
+  and `Tm` on the same line no longer break it. Chrome-printed pages (one `Td` per glyph) read "Python" and "Guido van
+  Rossum" instead of "P y t h o n" (single-letter words on the Wikipedia "Python" PDF: 39% → 2%); Word exports read
+  "information from" and "case-patients" instead of "informatio" / "n from"; Japanese keeps "2024年１月" whole (a gap
+  next to a Chinese or Japanese character must exceed an em). A raised or lowered run (footnote mark) stays a word of
+  its own. A text object split across a page's `/Contents` streams is no longer dropped (whole tables and paragraphs
+  come back in the Japanese population report and the Russian UDHR). `/W` entries are capped per font (65,536) and per
+  document (262,144), a width array shared by many fonts is parsed once, and a 400-digit number in `/W` no longer
+  raises.
+- Review #14: Type0 strings are read as separate two-byte codes (a glyph number in D800–DBFF no longer merges with the
+  next one into one character); a `/ToUnicode` destination that is a tab, CR or LF reads as a space; an oversized
+  `bfrange` is skipped without dropping the CMap entries after it.
 - Review #13: PDF pages are no longer dropped silently after 3,000 streams. Only streams that can draw page text
   count against that cap (RFC 9110's 3,500 empty link appearances, fonts, images and object streams do not), a page's
   content past the scan is found from its object offset, and a "PDF truncated" note says when a size or time limit
