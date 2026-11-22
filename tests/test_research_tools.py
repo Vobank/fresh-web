@@ -119,6 +119,48 @@ class TextTests(unittest.TestCase):
                                 ("Was oxygen discovered before hydrogen?", ["oxygen", "discovered", "before", "hydrogen"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
 
+    def test_frame_words_belong_to_their_language(self):
+        for question, terms in (
+                # Spanish "usa" and Italian "serve" frame only Spanish and Italian questions...
+                ("¿Para qué se usa Docker en producción?", ["docker", "produccion"]),
+                ("A cosa serve Docker Compose?", ["docker", "compose"]),
+                ("Para que serve o Kubernetes em produção", ["kubernete", "producao"]),
+                ("Istanbul hangi yil fethedildi", ["istanbul", "fethedildi"]),
+                # ...not English ones, where they are the topic
+                ("What was the population of the USA in 2023?", ["population", "usa", "2023"]),
+                ("how to serve in beach volleyball", ["serve", "beach", "volleyball"]),
+                # a name is never a frame word, in Spanish either
+                ("¿Cuál fue la población de USA en 2023?", ["poblacion", "usa", "2023"]),
+                # English "matter", "mean", "used" frame a question only as verbs after an auxiliary
+                ("Who discovered dark matter?", ["discovered", "dark", "matter"]),
+                ("How to calculate the mean in Excel", ["calculate", "mean", "excel"]),
+                ("what does the green light on my router mean", ["green", "light", "router"]),
+                ("What does GDP mean for investors?", ["gdp", "investor"]),
+                ("Why does the mean differ from the median?", ["mean", "differ", "median"]),
+                ("Which language is used in Android apps?", ["language", "android", "app"]),
+                ("Is a used car worth buying?", ["used", "car", "worth", "buying"]),
+                ("What is ammonia used to make?", ["ammonia", "make"]),
+                ("Why sleep quality matters", ["sleep", "quality", "matter"]),
+                ("Why it matters: sleep quality", ["sleep", "quality"])):
+            self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
+
+    def test_reviewer_probes(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        india = "India's population in 2023 was estimated at 1.43 billion people, the most populous country. " * 3
+        self.assertFalse(on_topic(coverage("What was the population of the USA in 2023?", "Demographics of India", india)))
+        usa = "The population of the United States in 2023 was about 335 million people, the census bureau says. " * 3
+        self.assertTrue(on_topic(coverage("What was the population of the USA in 2023?", "US population", usa)))
+        energy = "Dark energy was discovered in 1998 by two teams studying distant supernovae. " * 3
+        # "matter" and "mean" are topic terms here, so these pages match two of three terms, no longer all
+        self.assertAlmostEqual(coverage("Who discovered dark matter?", "Dark energy", energy), 2 / 3)
+        median = "To calculate the median in Excel, use the MEDIAN function on a range of cells. " * 3
+        self.assertAlmostEqual(coverage("How to calculate the mean in Excel", "MEDIAN function", median), 2 / 3)
+        tennis = "To serve in tennis, toss the ball and hit it over the net into the service box. " * 3
+        self.assertFalse(on_topic(coverage("How to serve in volleyball?", "Tennis serve basics", tennis)))
+
     def test_a_one_line_passage_does_not_outrank_the_explanation(self):
         from fresh_web.research import score_passages
         short = "Am effizientesten arbeitet eine Wärmepumpe mit niedrigen Vorlauftemperaturen."

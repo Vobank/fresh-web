@@ -362,12 +362,14 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     # Words that frame the question rather than name its topic ("in which year", "in the 2024-25 season",
     # "what is X used for", "why does it matter") also occur on pages about anything else: "İstanbul'da
     # kiralar bu yıl" matched "Istanbul hangi yıl fethedildi" on them. Dropped while two terms are left.
-    # English "used", "matter" and "mean" frame the question only as verbs, at its end or before a
-    # preposition; before another word they are its topic ("used cars", "dark matter", "mean temperature").
-    topical = {m.group(1).lower() for m in _EN_NOT_FRAME.finditer(question)}
-    specific = [t for t in content if t not in _GENERIC or t in topical]
-    if len(specific) >= 2:
-        content = specific
+    frame = _frame_words(question)
+    if frame:
+        # The question's names are picked first and are never frame words: "USA" in "population of the
+        # USA" is not Spanish "usa" (uses), "Matter" in "What is Matter used for" is the smart-home standard.
+        names = _name_terms(question, content, acronyms_only=question_language(question) == "de")
+        specific = [t for t in content if t not in frame or t in names]
+        if len(specific) >= 2:
+            content = specific
     # German writes every noun with a capital: a lower-case word right after the question word is a verb or
     # an adjective that frames the question ("Wie hoch ist …", "Was verdient ein …", "Wie alt ist …"). Only in a
     # question that reads as German: "Was oxygen discovered …" is English, "oxygen" its topic.
@@ -407,12 +409,50 @@ _HOW_WORDS = frozenset("how wie como comment come jak nasil как як".split()
 _DE_FRAME = re.compile(r"^\W*(?:(?i:(wie|wer|wo|wann|warum|wieso|weshalb|woher|wohin|wozu))|(?i:(was)))"
                        r"\s+([a-zäöüß][a-zäöüß-]*)(?!\S*')\b")
 # Folded and stemmed forms (see tokenize) of time units a question is framed in and of "used for",
-# "matter", "mean" type verbs, in the supported languages.
-_GENERIC = frozenset("""year yil yili yilinda год году года рік року році rok roku ano anos anno annee jahr jahre
-    jahres season saison temporada sezon сезон stagione
-    used matter mean verwendet bedeutet usa usan sirve significa sert signifie serve servono используется
-    означает використовується означає sluzy oznacza yarar""".split())
-_EN_NOT_FRAME = re.compile(r"(?i)\b(used|matter|mean)\s+(?!(?:for|in|to|as|by|with|on|at|of|when|if|and|or)\b)[a-z]")
+# "what does it mean" type verbs. Each Latin-script language's words frame only a question in that
+# language: Spanish "usa" is the USA in English, Italian "serve" is English "serve". Cyrillic ones always.
+_FRAME_WORDS: Dict[Optional[str], frozenset] = {lang: frozenset(words.split()) for lang, words in {
+    None: "год году года рік року році сезон используется означает використовується означає",
+    "en": "year season",
+    "es": "ano anos temporada usa usan sirve significa",
+    "pt": "ano anos temporada usa serve significa",
+    "fr": "annee saison sert signifie",
+    "de": "jahr jahre jahres saison verwendet bedeutet",
+    "it": "anno stagione serve servono significa",
+    "tr": "yil yili yilinda sezon yarar",
+    "pl": "rok roku sezon sluzy oznacza",
+}.items()}
+# English "used", "matter" and "mean" frame the question only as verbs after an auxiliary ("is X used for",
+# "why does it matter", "what does X mean"), or "used for/to/as": elsewhere they are its topic ("used cars",
+# "Who discovered dark matter?", "How to calculate the mean in Excel").
+_EN_FRAME = re.compile(
+    r"(?i)\b(?:(?:do|does|did|doesn't|don't|didn't|will|would|can|could|should|might|may|must)\s+"
+    r"(?:[\w'’-]+\s+){0,6}?(matter|mean)|(?:is|are|was|were|be|been|being|isn't|aren't|wasn't)\s+"
+    r"(?:[\w'’-]+\s+){0,6}?(used))(?=\s*(?:$|[?.!,;:]|(?:for|to|in|as|by|with|on|at|of|when|if|and|or|that)\b))"
+    r"|\b(used)\s+(?:for|to|as)\b|\b(?:it|this|that)\s+(matters)\b")
+
+
+def _frame_words(question: str) -> Set[str]:
+    """The frame words that apply to *question*: those of the language it reads as - recognised by
+    question_language, or, for a question too short for that, by one of the language's own function words
+    ("hangi", "cosa") or two shared ones ("para que") - English ones and the Cyrillic ones."""
+    words = set(_FRAME_WORDS[None]) | _FRAME_WORDS["en"]
+    words.update(_stem(m.group(m.lastindex).lower()) for m in _EN_FRAME.finditer(question))
+    lang = question_language(question)
+    if lang:
+        langs = {lang}
+    else:
+        plain: Dict[str, int] = {}
+        ambiguous: Dict[str, int] = {}
+        for m in _TOKEN.finditer(_prepare(question)):
+            if m.lastgroup == "word":
+                for lg, amb in _LANG_OF.get(_normalize_word(m.group()), ()):
+                    counts = ambiguous if amb else plain
+                    counts[lg] = counts.get(lg, 0) + 1
+        langs = {lg for lg in set(plain) | set(ambiguous) if plain.get(lg, 0) >= 1 or ambiguous.get(lg, 0) >= 2}
+    for lg in langs:
+        words |= _FRAME_WORDS[lg]
+    return words
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
@@ -577,8 +617,8 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         title = set(tokenize(title_text))
         passages = [set(tokenize(p)) for p in raw[s.index]] or [set()]
         if names:  # names compare without their hyphens: Wi-Fi = WiFi = Wi–Fi
-            title_joined = _joined_words(title_text)
-            joined = [_joined_words(p) for p in raw[s.index]] or [set()]
+            title_joined = _joined_words(title_text) | _aliased_names(names, title_text)
+            joined = [_joined_words(p) | _aliased_names(names, p) for p in raw[s.index]] or [set()]
         best = 0.0
         found: Set[str] = set()
         for i in range(len(passages)):
@@ -597,6 +637,17 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     return out
 
 
+# Names a page often writes differently from the question: "USA" as "US" or "United States" ("us" alone is a
+# stopword, so the abbreviation is looked for as written).
+_NAME_ALIASES = {"usa": re.compile(r"\bU\.?S\.?(?:A\.?)?(?![\w.])|\bUnited States\b"),
+                 "uk": re.compile(r"\bU\.?K\.?(?![\w.])|\bUnited Kingdom\b|\b(?:Great )?Britain\b")}
+
+
+def _aliased_names(names: Set[str], text: str) -> Set[str]:
+    """The question's *names* that *text* writes as one of their aliases (see _NAME_ALIASES)."""
+    return {n for n in names if n in _NAME_ALIASES and _NAME_ALIASES[n].search(text)}
+
+
 _CAPITALISED = re.compile(r"(?P<start>^|[.!?¿¡:;]\s*)?(?P<word>[^\W\d_][\w'’‐‑-]*)")
 _HYPHENATED = re.compile(r"[^\W_]+(?:[-‐-–][^\W_]+)+")
 _DASHES = re.compile(r"[-‐-–]")
@@ -610,15 +661,17 @@ def _joined_words(text: str) -> Set[str]:
     return {_stem(_fold(_DASHES.sub("", m.group()))) for m in _HYPHENATED.finditer(_prepare(text))}
 
 
-def _name_terms(question: str, terms: List[str]) -> Set[str]:
+def _name_terms(question: str, terms: List[str], acronyms_only: bool = False) -> Set[str]:
     """Coverage terms of the question's capitalised words not at the start of a sentence: names and
     acronyms ("Токио", "DSGVO", "La Liga"). The most specific words of a question, so a page with none
     of them ("Население Японии…" for "численность населения Токио") is not on-topic, however many
-    generic words it shares."""
+    generic words it shares. *acronyms_only*: only words written in capitals ("USA", not German "Jahr")."""
     keep = set(terms)
     out: Set[str] = set()
     for m in _CAPITALISED.finditer(question):
         word = m.group("word")
+        if acronyms_only and not (len(word) > 1 and word.isupper()):
+            continue
         if m.group("start") is None and word[0].isupper():
             out.update(t for t in tokenize(word) if t in keep)
     return out
