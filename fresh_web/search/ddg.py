@@ -101,6 +101,7 @@ def parse_lite_results(html: str) -> List[SearchResult]:
 class DuckDuckGo(Backend):
     name = "duckduckgo"
     native_freshness = True
+    site_operators = "single"  # site: and -site: are documented; OR between sites is not
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:
         form = {"q": query, "kl": ddg_region(self.region)}

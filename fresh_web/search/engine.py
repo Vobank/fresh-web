@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from ..cache import DiskCache
 from ..config import Config
 from ..dates import FRESHNESS_DAYS, parse_date
+from ..domains import NO_SCOPE, DomainScope
 from ..fetcher import FetchError, Fetcher
 from ..sanitize import clean, collapse_ws
 from ..urls import canonical
@@ -22,7 +23,7 @@ from .ddg import DuckDuckGo
 from .hn import HackerNews
 from .keyed import Brave, SearXNG, Tavily
 from .news import BingNews, GoogleNews
-from .wikipedia import Wikipedia
+from .wikipedia import Wikipedia, lang_for_query
 
 log = logging.getLogger("fresh_web.search")
 
@@ -46,6 +47,9 @@ class SearchOutcome:
     failed: Dict[str, str] = field(default_factory=dict)  # backend -> reason
     dropped_stale: int = 0
     cached: bool = False
+    include_domains: Tuple[str, ...] = ()
+    exclude_domains: Tuple[str, ...] = ()
+    dropped_domain: int = 0  # results removed for being outside the domain scope
 
 
 def _norm_title(title: str) -> str:
@@ -60,7 +64,8 @@ class SearchEngine:
         self.private_fetcher = private_fetcher or fetcher
 
     # -- backend selection -------------------------------------------------------
-    def backends_for(self, kind: str, freshness: str, query: str) -> Tuple[List[Backend], List[Backend]]:
+    def backends_for(self, kind: str, freshness: str, query: str,
+                     scope: DomainScope = NO_SCOPE) -> Tuple[List[Backend], List[Backend]]:
         """Return (primary, fallback) backends for a query."""
         c = self.config
         f, region = self.fetcher, c.region
@@ -85,13 +90,17 @@ class SearchEngine:
             primary.append(SearXNG(self.private_fetcher, region, c.searxng_url, news=news))
         if kind == "web" and freshness in ("any", "year"):
             wiki = Wikipedia(f, region, c.wiki_lang)
-            (primary if _ENCYCLOPEDIC.search(query) else fallback).append(wiki)
+            wiki_allowed = scope.allows_host(f"{lang_for_query(query, wiki.lang)}.wikipedia.org")
+            if wiki_allowed:  # skipped when the domain scope would drop all of its results
+                encyclopedic = _ENCYCLOPEDIC.search(query) or bool(scope.effective)  # include_domains names it
+                (primary if encyclopedic else fallback).append(wiki)
         primary = [b for b in primary if c.backend_enabled(b.name)]
         fallback = [b for b in fallback if c.backend_enabled(b.name)]
         return primary, fallback
 
     # -- public API ----------------------------------------------------------------
-    def search(self, query: str, kind: str = "web", freshness: str = "any", max_results: int = 8) -> SearchOutcome:
+    def search(self, query: str, kind: str = "web", freshness: str = "any", max_results: int = 8,
+               include_domains: Sequence[str] = (), exclude_domains: Sequence[str] = ()) -> SearchOutcome:
         query = " ".join(query.split())[:400]
         if not query:
             raise ValueError("query must not be empty")
@@ -100,7 +109,12 @@ class SearchEngine:
         if freshness not in FRESHNESS:
             raise ValueError(f"freshness must be one of {', '.join(FRESHNESS)}")
         max_results = max(1, min(int(max_results), 25))
+        scope = DomainScope.of(include_domains, exclude_domains)
         key = f"{kind}|{freshness}|{max_results}|{self.config.region}|{query.lower()}"
+        if scope.active:
+            key += f"|+{','.join(scope.include)}|-{','.join(scope.exclude)}"
+        if scope.impossible:  # every included domain is excluded as well: no request can return anything
+            return SearchOutcome(query, kind, freshness, [], include_domains=scope.include, exclude_domains=scope.exclude)
         ttl = self.config.search_ttl if freshness != "day" else min(self.config.search_ttl, 300)
         hit = self.cache.get("search", key, ttl)
         if isinstance(hit, dict):
@@ -111,23 +125,28 @@ class SearchEngine:
             except (KeyError, TypeError, ValueError):
                 pass
 
-        primary, fallback = self.backends_for(kind, freshness, query)
+        primary, fallback = self.backends_for(kind, freshness, query, scope)
         if not primary and not fallback:
+            if scope.active and self.backends_for(kind, freshness, query)[0]:
+                raise ValueError("no backend for this kind can return results inside the domain scope")
             raise ValueError("all backends for this kind are disabled by FRESH_WEB_BACKENDS/FRESH_WEB_DISABLE_BACKENDS")
-        per_backend = max(max_results, 10)
-        raw, ok, failed = self._run(primary, query, freshness, per_backend)
-        if fallback and sum(ok.values()) < 3:
-            more, ok2, failed2 = self._run(fallback, query, freshness, per_backend)
+        per_backend = 25 if scope.active else max(max_results, 10)  # room for the post-filter
+        raw, ok, failed = self._run(primary, query, freshness, per_backend, scope)
+        if fallback and sum(1 for r in raw if scope.allows(r)) < 3:
+            more, ok2, failed2 = self._run(fallback, query, freshness, per_backend, scope)
             raw += more
             ok.update(ok2)
             failed.update(failed2)
         results, dropped = rank(raw, freshness, kind, {b.name: b for b in primary + fallback})
-        outcome = SearchOutcome(query, kind, freshness, results[:max_results], ok, failed, dropped)
+        # Always post-filtered: engines may ignore or loosely apply site: operators.
+        results, dropped_domain = scope.filter(results)
+        outcome = SearchOutcome(query, kind, freshness, results[:max_results], ok, failed, dropped,
+                                include_domains=scope.include, exclude_domains=scope.exclude, dropped_domain=dropped_domain)
         if ok:
             self.cache.set("search", key, _outcome_to_dict(outcome))
         return outcome
 
-    def _run(self, backends: Sequence[Backend], query: str, freshness: str, limit: int):
+    def _run(self, backends: Sequence[Backend], query: str, freshness: str, limit: int, scope: DomainScope = NO_SCOPE):
         raw: List[SearchResult] = []
         ok: Dict[str, int] = {}
         failed: Dict[str, str] = {}
@@ -135,7 +154,8 @@ class SearchEngine:
             return raw, ok, failed
         pool = ThreadPoolExecutor(max_workers=len(backends), thread_name_prefix="fw-search")
         try:
-            futures = {pool.submit(b.search, query, freshness, limit): b for b in backends}
+            futures = {(pool.submit(b.search_scoped, query, freshness, limit, scope) if scope.active
+                        else pool.submit(b.search, query, freshness, limit)): b for b in backends}
             done, pending = wait(futures, timeout=_BACKEND_DEADLINE)
             for fut in done:
                 b = futures[fut]
@@ -233,6 +253,7 @@ def _outcome_to_dict(o: SearchOutcome) -> dict:
     return {
         "query": o.query, "kind": o.kind, "freshness": o.freshness, "succeeded": o.succeeded,
         "failed": o.failed, "dropped": o.dropped_stale, "t": time.time(),
+        "include": list(o.include_domains), "exclude": list(o.exclude_domains), "dropped_domain": o.dropped_domain,
         "results": [
             {"title": r.title, "url": r.url, "snippet": r.snippet, "date": r.date.isoformat() if r.date else None,
              "source": r.source, "backend": r.backend, "rank": r.rank, "extra": r.extra}
@@ -247,4 +268,6 @@ def _outcome_from_dict(d: dict) -> SearchOutcome:
                      x.get("backend", ""), int(x.get("rank", 0)), dict(x.get("extra") or {}))
         for x in d["results"]
     ]
-    return SearchOutcome(d["query"], d["kind"], d["freshness"], results, dict(d["succeeded"]), dict(d["failed"]), int(d.get("dropped", 0)))
+    return SearchOutcome(d["query"], d["kind"], d["freshness"], results, dict(d["succeeded"]), dict(d["failed"]),
+                         int(d.get("dropped", 0)), include_domains=tuple(d.get("include") or ()),
+                         exclude_domains=tuple(d.get("exclude") or ()), dropped_domain=int(d.get("dropped_domain", 0)))

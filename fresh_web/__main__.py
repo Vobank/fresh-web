@@ -80,6 +80,22 @@ def _doctor(config: Config) -> int:
     return 0
 
 
+def _domain_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--include-domain", action="append", default=[], metavar="HOST",
+                   help="only results from this site and its subdomains (repeatable)")
+    p.add_argument("--exclude-domain", action="append", default=[], metavar="HOST",
+                   help="drop results from this site and its subdomains (repeatable)")
+
+
+def _domain_values(args: argparse.Namespace) -> dict:
+    out = {}
+    if args.include_domain:
+        out["include_domains"] = args.include_domain
+    if args.exclude_domain:
+        out["exclude_domains"] = args.exclude_domain
+    return out
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="fresh-web", description="Keyless web search/read/research MCP server.")
     parser.add_argument("--version", action="version", version=f"fresh-web {__version__}")
@@ -90,6 +106,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--kind", default="web", choices=["web", "news", "tech"])
     p.add_argument("--freshness", default="any", choices=["any", "day", "week", "month", "year"])
     p.add_argument("--max-results", type=int, default=8)
+    _domain_args(p)
     p = sub.add_parser("read", help="run web_read and print the tool output")
     p.add_argument("url")
     p.add_argument("--max-chars", type=int, default=12000)
@@ -101,6 +118,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--max-sources", type=int, default=5)
     p.add_argument("--kind", default="auto", choices=["auto", "web", "news", "tech"])
     p.add_argument("--max-chars", type=int, default=9000)
+    _domain_args(p)
     sub.add_parser("doctor", help="check configuration and backend reachability")
     sub.add_parser("clear-cache", help="delete the on-disk cache")
     args = parser.parse_args(argv)
@@ -130,6 +148,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     rt = Runtime(config)
     if command == "search":
         tool_args = {"query": args.query, "kind": args.kind, "freshness": args.freshness, "max_results": args.max_results}
+        tool_args.update(_domain_values(args))
         text, err = call_tool(rt, "web_search", tool_args)
     elif command == "read":
         tool_args = {"url": args.url, "max_chars": args.max_chars, "start": args.start, "links": args.links}
@@ -137,6 +156,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         tool_args = {"question": args.question, "freshness": args.freshness, "max_sources": args.max_sources,
                      "kind": args.kind, "max_chars": args.max_chars}
+        tool_args.update(_domain_values(args))
         text, err = call_tool(rt, "web_research", tool_args)
     _print(text)
     return 1 if err else 0

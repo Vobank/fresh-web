@@ -107,12 +107,28 @@ Its searches bypass the cache, so it shows the backends' current state.
 ## Tool parameters
 
 - `web_search`: `query` (required), `kind` (`web`|`news`|`tech`, default `web`), `freshness`
-  (`any`|`day`|`week`|`month`|`year`, default `any`), `max_results` (1-25, default 8).
+  (`any`|`day`|`week`|`month`|`year`, default `any`), `max_results` (1-25, default 8), `include_domains`,
+  `exclude_domains` (see below).
 - `web_read`: `url` (required), `max_chars` (500-100000, default 12000), `start` (offset, default 0),
   `links` (`dedupe`|`inline`|`none`, default `dedupe`). Offsets count characters of the page text itself; injection
   markers are added only to the part returned by each call (and do not shift later offsets).
 - `web_research`: `question` (required), `freshness`, `max_sources` (1-8, default 5), `kind`
-  (`auto`|`web`|`news`|`tech`, default `auto`), `max_chars` (2000-30000, default 9000).
+  (`auto`|`web`|`news`|`tech`, default `auto`), `max_chars` (2000-30000, default 9000), `include_domains`,
+  `exclude_domains`.
+
+Domain scoping (`web_search` and `web_research`):
+
+| Parameter | Value | Effect |
+|---|---|---|
+| `include_domains` | up to 10 hostnames, e.g. `["python.org"]` | Only results from these sites. A domain matches itself and its subdomains (`python.org` covers `docs.python.org`, never `evilpython.org`). |
+| `exclude_domains` | up to 10 hostnames | Drop results from these sites and their subdomains. Exclusion wins over inclusion. |
+
+Entries are plain hostnames: no scheme, path, port or wildcard; case and a leading `www.` are ignored, and
+internationalised names match in either spelling (`bücher.de` = `xn--bcher-kva.de`). Engines that understand
+`site:` get it in the query (DuckDuckGo one site per query, at most 3 queries; Bing News, Google News and Brave
+`(site:a OR site:b)`; Tavily its own domain parameters); Hacker News and SearXNG do not, and Wikipedia is skipped
+when it cannot match. Every result is filtered again afterwards, and `web_research` filters its candidates before
+reading them. If the scope leaves nothing, the output says so and how many results were filtered out.
 
 Search backends: DuckDuckGo (web, tech), Bing News RSS and Google News RSS (news; `web` with `day`/`week` freshness
 also mixes in Bing News), Hacker News via Algolia (tech), Wikipedia (encyclopedic queries and as a fallback).
@@ -170,7 +186,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-285 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+304 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
-from typing import Any, List
+from typing import Any, Dict, List
 from urllib.parse import urlencode
 
 from ..dates import parse_date
+from ..domains import NO_SCOPE, DomainScope
 from ..feeds import strip_tags
 from ..sanitize import truncate
 from ..urls import host_of, is_http_url
@@ -19,6 +20,7 @@ _SEARX_RANGE = {"day": "day", "week": "week", "month": "month", "year": "year"}
 class Brave(Backend):
     name = "brave"
     native_freshness = True
+    site_operators = "or"
     weight = 1.2
 
     def __init__(self, fetcher, region: str, api_key: str, news: bool = False) -> None:
@@ -66,11 +68,20 @@ class Tavily(Backend):
         super().__init__(fetcher, region)
         self.api_key = api_key
         self.news = news
+        self.scope = NO_SCOPE
+
+    def search_scoped(self, query: str, freshness: str, limit: int, scope: DomainScope) -> List[SearchResult]:
+        self.scope = scope  # Tavily takes the domains as API parameters, not query operators
+        return self.search(query, freshness, limit)
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:
-        payload = {"query": query, "max_results": min(limit, 20), "topic": "news" if self.news else "general"}
+        payload: Dict[str, Any] = {"query": query, "max_results": min(limit, 20), "topic": "news" if self.news else "general"}
         if freshness in _SEARX_RANGE:
             payload["time_range"] = freshness
+        if self.scope.effective:
+            payload["include_domains"] = list(self.scope.effective)
+        if self.scope.exclude:
+            payload["exclude_domains"] = list(self.scope.exclude)
         data = self._json(
             "https://api.tavily.com/search",
             method="POST",

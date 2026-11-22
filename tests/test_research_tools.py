@@ -252,8 +252,9 @@ class FakeSearch:
         self.results = results
         self.calls = []
 
-    def search(self, query, kind="web", freshness="any", max_results=8):
+    def search(self, query, kind="web", freshness="any", max_results=8, include_domains=(), exclude_domains=()):
         self.calls.append((kind, freshness))
+        self.domains = (tuple(include_domains), tuple(exclude_domains))
         return SearchOutcome(query, kind, freshness, list(self.results), {"fake": len(self.results)}, {"other": "timed out"})
 
 

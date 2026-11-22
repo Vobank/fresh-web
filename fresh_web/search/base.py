@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
+from ..domains import DomainScope
 from ..fetcher import FetchError, Fetcher, Response
 from ..sanitize import clean, collapse_ws
 
@@ -63,6 +64,9 @@ class Backend:
     name = "base"
     native_freshness = False
     weight = 1.0
+    # How the engine understands site: operators (see DomainScope.queries): "" not at all (results are
+    # only post-filtered), "single" site:/-site: with one site per query, "or" also (site:a OR site:b).
+    site_operators = ""
 
     def __init__(self, fetcher: Fetcher, region: str = "en-US") -> None:
         self.fetcher = fetcher
@@ -70,6 +74,28 @@ class Backend:
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:  # pragma: no cover
         raise NotImplementedError
+
+    def search_scoped(self, query: str, freshness: str, limit: int, scope: DomainScope) -> List[SearchResult]:
+        """search() with the domain scope written into the query where the engine supports it. Several
+        queries (one per included site) are merged by rank; the engine post-filters every result anyway."""
+        queries = scope.queries(query, self.site_operators)
+        if len(queries) == 1:
+            return self.search(queries[0], freshness, limit)
+        per_query: List[List[SearchResult]] = []
+        errors: List[str] = []
+        for q in queries:
+            try:
+                per_query.append(self.search(q, freshness, limit))
+            except (BackendError, FetchError) as exc:
+                errors.append(str(exc))
+        if not per_query:
+            raise BackendError("; ".join(dict.fromkeys(errors)))
+        merged: List[SearchResult] = []
+        for i in range(max(len(x) for x in per_query)):
+            merged.extend(x[i] for x in per_query if i < len(x))
+        for i, r in enumerate(merged, 1):
+            r.rank = i
+        return merged[:limit]
 
     # helpers -----------------------------------------------------------------
     def _get(self, url: str, **kwargs: Any) -> Response:

@@ -1,0 +1,290 @@
+import json
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+from fresh_web.cache import DiskCache
+from fresh_web.domains import MAX_DOMAINS, DomainScope, host_matches, normalize_domain, parse_domains, to_ascii
+from fresh_web.reader import Page
+from fresh_web.research import run_research
+from fresh_web.search import SearchOutcome, SearchResult
+from fresh_web.search.ddg import DuckDuckGo
+from fresh_web.search.engine import SearchEngine
+from fresh_web.search.hn import HackerNews
+from fresh_web.search.keyed import Brave, SearXNG, Tavily
+from fresh_web.search.news import BingNews, GoogleNews
+from fresh_web.tools import call_tool, format_research, format_search
+
+from .helpers import FakeFetcher, fixture_bytes, test_config
+from .test_research_tools import FakeRuntime
+
+HTML = {"Content-Type": "text/html; charset=utf-8"}
+XML = {"Content-Type": "application/rss+xml"}
+JSON = {"Content-Type": "application/json"}
+
+
+def _ddg_query(call) -> str:
+    return parse_qs(call[1]["data"].decode())["q"][0]
+
+
+class ValidationTests(unittest.TestCase):
+    def test_valid_domains_are_normalised(self):
+        self.assertEqual(parse_domains(["Python.org", "docs.python.org.", "python.org"], "include_domains"),
+                         ("python.org", "docs.python.org"))
+        self.assertEqual(parse_domains(["www.python.org"], "x"), ("python.org",))
+        self.assertEqual(parse_domains(["www.org"], "x"), ("www.org",))  # "www" is the domain itself here
+        self.assertEqual(parse_domains("python.org, rust-lang.org", "x"), ("python.org", "rust-lang.org"))
+        self.assertEqual(parse_domains(None, "x"), ())
+        self.assertEqual(parse_domains([], "x"), ())
+
+    def test_invalid_domains_are_rejected_with_a_reason(self):
+        for bad, needle in [
+            ("https://python.org", "without a scheme"),
+            ("//python.org", "without a scheme"),
+            ("python.org/downloads", "no path"),
+            ("python.org:8080", "no path, port"),
+            ("user@python.org", "no path"),
+            ("*.python.org", "no wildcards"),
+            ("python org", "spaces"),
+            ("python", "not a valid hostname"),
+            ("-python.org", "not a valid hostname"),
+            ("python-.org", "not a valid hostname"),
+            ("py_thon.org", "not a valid hostname"),
+            ("a..org", "not a valid hostname"),
+            ("x" * 64 + ".org", "not a valid hostname"),
+            ("", "must not be empty"),
+            (5, "must be strings"),
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError) as cm:
+                normalize_domain(bad, "include_domains")
+            self.assertIn(needle, str(cm.exception))
+            self.assertIn("include_domains", str(cm.exception))
+        with self.assertRaisesRegex(ValueError, f"at most {MAX_DOMAINS}"):
+            parse_domains([f"d{i}.org" for i in range(MAX_DOMAINS + 1)], "exclude_domains")
+        with self.assertRaisesRegex(ValueError, "must be an array"):
+            parse_domains({"python.org": 1}, "exclude_domains")
+
+    def test_idn_and_punycode_are_the_same_domain(self):
+        self.assertEqual(normalize_domain("Bücher.de"), "xn--bcher-kva.de")
+        self.assertEqual(normalize_domain("xn--bcher-kva.de"), "xn--bcher-kva.de")
+        self.assertEqual(normalize_domain("BÜCHER。de"), "xn--bcher-kva.de")  # ideographic full stop
+        self.assertEqual(to_ascii("bücher.de."), "xn--bcher-kva.de")
+        self.assertEqual(to_ascii("XN--BCHER-KVA.DE"), "xn--bcher-kva.de")
+
+
+class MatchingTests(unittest.TestCase):
+    def test_subdomains_match_and_look_alikes_do_not(self):
+        self.assertTrue(host_matches("python.org", "python.org"))
+        self.assertTrue(host_matches("docs.python.org", "python.org"))
+        self.assertTrue(host_matches("a.b.python.org", "python.org"))
+        self.assertTrue(host_matches("Docs.Python.ORG.", "python.org"))
+        for host in ("evilpython.org", "python.org.evil.com", "python.org-evil.com", "notpython.org", "org", ""):
+            with self.subTest(host=host):
+                self.assertFalse(host_matches(host, "python.org"))
+        self.assertFalse(host_matches("python.org", "docs.python.org"))
+
+    def test_idn_hosts_match_in_either_spelling(self):
+        domain = normalize_domain("bücher.de")
+        self.assertTrue(host_matches("bücher.de", domain))
+        self.assertTrue(host_matches("shop.xn--bcher-kva.de", domain))
+        self.assertTrue(host_matches("xn--bcher-kva.de", normalize_domain("xn--bcher-kva.de")))
+        self.assertFalse(host_matches("bucher.de", domain))
+        scope = DomainScope.of(["xn--bcher-kva.de"])
+        self.assertTrue(scope.allows("https://shop.bücher.de/x"))
+        self.assertTrue(scope.allows("https://xn--bcher-kva.de/"))
+
+    def test_scope_urls_exclude_wins_and_redirects(self):
+        scope = DomainScope.of(["python.org"], ["docs.python.org"])
+        self.assertTrue(scope.allows("https://www.python.org/downloads/"))
+        self.assertTrue(scope.allows("https://peps.python.org:8443/pep-0008/"))
+        self.assertFalse(scope.allows("https://docs.python.org/3/"))
+        self.assertFalse(scope.allows("https://evilpython.org/"))
+        self.assertFalse(scope.allows("https://python.org@evil.test/"))  # userinfo is not the host
+        self.assertFalse(scope.allows("not a url"))
+        # A Google News redirect is judged by its publisher.
+        gn = SearchResult("t", "https://news.google.com/rss/articles/X",
+                          extra={"redirect": True, "publisher_url": "https://www.python.org"})
+        self.assertTrue(scope.allows(gn))
+        self.assertFalse(DomainScope.of(["news.google.com"]).allows(gn))
+        only_exclude = DomainScope.of(exclude=["wikipedia.org"])
+        self.assertTrue(only_exclude.allows("https://python.org/"))
+        self.assertFalse(only_exclude.allows("https://en.wikipedia.org/wiki/Python"))
+
+    def test_impossible_scope_and_collapsed_entries(self):
+        self.assertTrue(DomainScope.of(["docs.python.org"], ["python.org"]).impossible)
+        self.assertFalse(DomainScope.of(["python.org"], ["docs.python.org"]).impossible)
+        scope = DomainScope.of(["docs.python.org", "python.org", "rust-lang.org"])
+        self.assertEqual(scope.include, ("python.org", "rust-lang.org"))
+        self.assertFalse(DomainScope().active)
+
+    def test_filter_counts_drops(self):
+        results = [SearchResult("a", "https://python.org/a"), SearchResult("b", "https://evilpython.org/b"),
+                   SearchResult("c", "https://docs.python.org/c")]
+        kept, dropped = DomainScope.of(["python.org"]).filter(results)
+        self.assertEqual([r.title for r in kept], ["a", "c"])
+        self.assertEqual(dropped, 1)
+        self.assertEqual(DomainScope().filter(results), (results, 0))
+
+
+class QueryBuildingTests(unittest.TestCase):
+    def test_queries_per_style(self):
+        one = DomainScope.of(["python.org"], ["wikipedia.org"])
+        two = DomainScope.of(["python.org", "rust-lang.org"], ["wikipedia.org"])
+        self.assertEqual(one.queries("q", ""), ["q"])
+        self.assertEqual(one.queries("q", "single"), ["q site:python.org -site:wikipedia.org"])
+        self.assertEqual(one.queries("q", "or"), ["q site:python.org -site:wikipedia.org"])
+        self.assertEqual(two.queries("q", "or"), ["q (site:python.org OR site:rust-lang.org) -site:wikipedia.org"])
+        self.assertEqual(two.queries("q", "single"),
+                         ["q site:python.org -site:wikipedia.org", "q site:rust-lang.org -site:wikipedia.org"])
+        many = DomainScope.of([f"d{i}.org" for i in range(4)])
+        self.assertEqual(many.queries("q", "single"), ["q"])  # over the per-backend budget: post-filter only
+        self.assertEqual(DomainScope.of(exclude=["a.org", "b.org"]).queries("q", "single"), ["q -site:a.org -site:b.org"])
+        # An included domain wholly covered by an exclusion is not queried.
+        partly = DomainScope.of(["docs.python.org", "rust-lang.org"], ["python.org"])
+        self.assertEqual(partly.queries("q", "or"), ["q site:rust-lang.org -site:python.org"])
+
+    def test_duckduckgo_one_query_per_site(self):
+        fetcher = FakeFetcher({"https://html.duckduckgo.com/html/": (200, HTML, fixture_bytes("ddg_results.html"))})
+        ddg = DuckDuckGo(fetcher)
+        ddg.search_scoped("asyncio", "any", 10, DomainScope.of(["python.org"], ["geeksforgeeks.org"]))
+        self.assertEqual(_ddg_query(fetcher.calls[0]), "asyncio site:python.org -site:geeksforgeeks.org")
+        fetcher.calls.clear()
+        out = ddg.search_scoped("asyncio", "any", 10, DomainScope.of(["python.org", "superfastpython.com"]))
+        self.assertEqual([_ddg_query(c) for c in fetcher.calls],
+                         ["asyncio site:python.org", "asyncio site:superfastpython.com"])
+        self.assertEqual([r.rank for r in out], list(range(1, len(out) + 1)))
+
+    def test_news_and_keyed_backends(self):
+        scope = DomainScope.of(["python.org", "lwn.net"], ["reddit.com"])
+        bing = FakeFetcher({"https://www.bing.com/news/search": (200, XML, fixture_bytes("bing_news.rss"))})
+        BingNews(bing).search_scoped("python", "any", 10, scope)
+        self.assertEqual(parse_qs(urlsplit(bing.calls[0][0]).query)["q"][0],
+                         "python (site:python.org OR site:lwn.net) -site:reddit.com")
+        google = FakeFetcher({"https://news.google.com/rss/search": (200, XML, fixture_bytes("google_news.rss"))})
+        GoogleNews(google).search_scoped("python", "day", 10, scope)
+        self.assertEqual(parse_qs(urlsplit(google.calls[0][0]).query)["q"][0],
+                         "python (site:python.org OR site:lwn.net) -site:reddit.com when:1d")
+        brave = FakeFetcher({"https://api.search.brave.com/": (200, JSON, b'{"web":{"results":[]}}')})
+        Brave(brave, "en-US", "K").search_scoped("python", "any", 10, scope)
+        self.assertIn("(site:python.org OR site:lwn.net)", parse_qs(urlsplit(brave.calls[0][0]).query)["q"][0])
+        tav = FakeFetcher({"https://api.tavily.com/": (200, JSON, b'{"results":[]}')})
+        Tavily(tav, "en-US", "T").search_scoped("python", "any", 10, scope)
+        payload = json.loads(tav.calls[0][1]["data"])
+        self.assertEqual(payload["query"], "python")
+        self.assertEqual(payload["include_domains"], ["python.org", "lwn.net"])
+        self.assertEqual(payload["exclude_domains"], ["reddit.com"])
+        # No site: support: the query goes out unchanged (results are post-filtered by the engine).
+        hn = FakeFetcher({"https://hn.algolia.com/": (200, JSON, fixture_bytes("hn_search.json"))})
+        HackerNews(hn).search_scoped("python", "any", 10, scope)
+        self.assertEqual(parse_qs(urlsplit(hn.calls[0][0]).query)["query"][0], "python")
+        sx = FakeFetcher({"http://127.0.0.1:8888/search": (200, JSON, b'{"results":[]}')})
+        SearXNG(sx, "en-US", "http://127.0.0.1:8888").search_scoped("python", "any", 10, scope)
+        self.assertEqual(parse_qs(urlsplit(sx.calls[0][0]).query)["q"][0], "python")
+
+
+class EngineScopeTests(unittest.TestCase):
+    def routes(self):
+        return {
+            "https://html.duckduckgo.com/html/": (200, HTML, fixture_bytes("ddg_results.html")),
+            "https://en.wikipedia.org/w/api.php": (200, JSON, fixture_bytes("wikipedia_search.json")),
+        }
+
+    def engine(self, fetcher, **cfg):
+        return SearchEngine(test_config(**cfg), fetcher, DiskCache(None, enabled=False))
+
+    def test_results_are_post_filtered_even_when_the_engine_ignores_site(self):
+        fetcher = FakeFetcher(self.routes())  # the fixture ignores the site: operator
+        outcome = self.engine(fetcher).search("asyncio taskgroup", include_domains=["python.org"])
+        self.assertEqual([r.url for r in outcome.results], ["https://docs.python.org/3/library/asyncio-task.html"])
+        self.assertEqual(outcome.dropped_domain, 2)
+        self.assertEqual(outcome.include_domains, ("python.org",))
+        self.assertIn("site:python.org", _ddg_query(fetcher.calls[0]))
+        # Wikipedia cannot return python.org pages: not even tried as a fallback.
+        self.assertFalse(any("wikipedia" in url for url, _ in fetcher.calls))
+        outcome = self.engine(FakeFetcher(self.routes())).search("asyncio taskgroup", exclude_domains=["python.org"])
+        self.assertNotIn("docs.python.org", " ".join(r.url for r in outcome.results))
+
+    def test_wikipedia_is_primary_when_included(self):
+        e = self.engine(FakeFetcher(self.routes()))
+        primary, fallback = e.backends_for("web", "any", "transformer", DomainScope.of(["wikipedia.org"]))
+        self.assertIn("wikipedia", [b.name for b in primary])
+        primary, fallback = e.backends_for("web", "any", "what is a transformer", DomainScope.of(exclude=["wikipedia.org"]))
+        self.assertNotIn("wikipedia", [b.name for b in primary + fallback])
+
+    def test_impossible_scope_makes_no_request(self):
+        fetcher = FakeFetcher(self.routes())
+        outcome = self.engine(fetcher).search("x", include_domains=["docs.python.org"], exclude_domains=["python.org"])
+        self.assertEqual(outcome.results, [])
+        self.assertEqual(fetcher.calls, [])
+        text = format_search(outcome)
+        self.assertIn("also covered by exclude_domains", text)
+
+    def test_scope_is_part_of_the_cache_key(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            e = SearchEngine(test_config(cache_enabled=True, cache_dir=tmp), FakeFetcher(self.routes()), DiskCache(Path(tmp), True))
+            plain = e.search("asyncio taskgroup")
+            scoped = e.search("asyncio taskgroup", include_domains=["python.org"])
+            self.assertEqual(len(plain.results), 3)
+            self.assertEqual(len(scoped.results), 1)
+            again = e.search("asyncio taskgroup", include_domains=["python.org"])
+            self.assertTrue(again.cached)
+            self.assertEqual((again.include_domains, again.dropped_domain), (("python.org",), 2))
+
+
+class ToolScopeTests(unittest.TestCase):
+    def test_invalid_domain_arguments_are_tool_errors(self):
+        rt = FakeRuntime([], {})
+        for name, args, needle in [
+            ("web_search", {"query": "x", "include_domains": ["https://python.org/"]}, "without a scheme"),
+            ("web_search", {"query": "x", "exclude_domains": 5}, "must be an array"),
+            ("web_research", {"question": "x", "include_domains": ["*.python.org"]}, "no wildcards"),
+            ("web_research", {"question": "x", "exclude_domains": [f"d{i}.org" for i in range(11)]}, "at most 10"),
+        ]:
+            with self.subTest(args=args):
+                text, err = call_tool(rt, name, args)
+                self.assertTrue(err)
+                self.assertIn(needle, text)
+
+    def test_empty_scoped_search_says_why(self):
+        outcome = SearchOutcome("q", "web", "any", [], {"duckduckgo": 3}, include_domains=("python.org",), dropped_domain=3)
+        text = format_search(outcome)
+        self.assertIn("Domains: include python.org (with subdomains) · filtered out 3 result(s)", text)
+        self.assertIn("No results from include_domains (python.org): 3 result(s) from other sites were filtered out.", text)
+        outcome = SearchOutcome("q", "web", "any", [], {"duckduckgo": 2}, exclude_domains=("a.org",), dropped_domain=2)
+        self.assertIn("No results left after exclude_domains (a.org) removed 2 result(s).", format_search(outcome))
+        # Every backend failed: that is the reason, not the scope.
+        outcome = SearchOutcome("q", "web", "any", [], {}, {"duckduckgo": "blocked"}, include_domains=("python.org",))
+        self.assertIn("every backend failed", format_search(outcome))
+
+    def test_research_filters_candidates_before_reading(self):
+        text = "Python 3.15 was released on October 1, 2026 with a new JIT compiler and faster startup. " * 5
+        results = [SearchResult("Wiki", "https://en.wikipedia.org/wiki/Python"),
+                   SearchResult("Look-alike", "https://evilpython.org/news"),
+                   SearchResult("Notes", "https://docs.python.org/3/whatsnew/3.15.html")]
+        # Only the in-scope page exists: reading any other URL would show up as a failure.
+        pages = {results[2].url: Page(url=results[2].url, final_url=results[2].url, status=200, content_type="text/html",
+                                      kind="html", text=text, title="What's New In Python 3.15")}
+        rt = FakeRuntime(results, pages)
+        res = run_research(rt, "When was Python 3.15 released?", kind="web", include_domains=["python.org"],
+                           exclude_domains=["wikipedia.org"])
+        self.assertEqual(rt.search.domains, (("python.org",), ("wikipedia.org",)))
+        self.assertEqual([s.result.url for s in res.sources], [results[2].url])
+        self.assertEqual(res.failures, [])
+        self.assertEqual(res.dropped_domain, 2)
+        out = format_research(res)
+        self.assertIn("Domains: include python.org · exclude wikipedia.org (with subdomains) · filtered out 2", out)
+        self.assertNotIn("evilpython.org", out)
+
+    def test_research_with_nothing_in_scope_says_so(self):
+        results = [SearchResult("Wiki", "https://en.wikipedia.org/wiki/Python")]
+        res = run_research(FakeRuntime(results, {}), "python release", kind="web", include_domains=["python.org"])
+        self.assertEqual((res.sources, res.failures, res.unread), ([], [], []))
+        out = format_research(res)
+        self.assertIn("No sources from include_domains (python.org): 1 result(s) from other sites were filtered out.", out)
+        self.assertNotIn("No sources could be read.", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

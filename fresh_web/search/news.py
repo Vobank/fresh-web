@@ -36,6 +36,7 @@ def _region_parts(region: str):
 class BingNews(Backend):
     name = "bing-news"
     native_freshness = True
+    site_operators = "or"
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:
         lang, country = _region_parts(self.region)
@@ -65,6 +66,7 @@ class BingNews(Backend):
 class GoogleNews(Backend):
     name = "google-news"
     native_freshness = True
+    site_operators = "or"
     weight = 0.9
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:

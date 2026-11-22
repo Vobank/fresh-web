@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
+from .domains import DomainScope
 from .fetcher import FetchError
 from .reader import GOOGLE_NEWS_ARTICLE, Page
 from .runtime import Runtime
@@ -607,6 +608,9 @@ class ResearchResult:
     unread: List[SearchResult]
     elapsed: float
     off_topic: List[SearchResult] = field(default_factory=list)
+    include_domains: Tuple[str, ...] = ()
+    exclude_domains: Tuple[str, ...] = ()
+    dropped_domain: int = 0  # search results outside the domain scope (not read)
 
 
 def run_research(
@@ -616,19 +620,26 @@ def run_research(
     max_sources: int = 5,
     kind: str = "auto",
     max_chars: int = 9000,
+    include_domains: Sequence[str] = (),
+    exclude_domains: Sequence[str] = (),
 ) -> ResearchResult:
     started = time.monotonic()
     question = " ".join(question.split())[:500]
     if not question:
         raise ValueError("question must not be empty")
     max_sources = max(1, min(int(max_sources), 8))
+    scope = DomainScope.of(include_domains, exclude_domains)
     kinds = [kind] if kind in ("web", "news", "tech") else ["web"]
     if kind == "auto" and freshness in ("day", "week", "month"):
         kinds.append("news")
     with ThreadPoolExecutor(max_workers=len(kinds)) as pool:
-        futures = [pool.submit(rt.search.search, question, k, freshness, max(10, max_sources * 2)) for k in kinds]
+        scoped = {"include_domains": scope.include, "exclude_domains": scope.exclude} if scope.active else {}
+        futures = [pool.submit(rt.search.search, question, k, freshness, max(10, max_sources * 2), **scoped)
+                   for k in kinds]
         outcomes = [f.result() for f in futures]
-    results = interleave(outcomes)
+    # Candidates are filtered again before anything is read, whatever the search layer did.
+    results, dropped_domain = scope.filter(interleave(outcomes))
+    dropped_domain += sum(getattr(o, "dropped_domain", 0) for o in outcomes)
     candidates = pick_candidates(results, max_sources + 3, question)
 
     pages: Dict[int, Page] = {}
@@ -696,4 +707,4 @@ def run_research(
                  | {canonical(r.url) for r in off_topic})
     unread = [r for r in results if canonical(r.url) not in read_urls and _readable(r)][:4]
     return ResearchResult(question, freshness, outcomes, sources, failures, unread, time.monotonic() - started,
-                          off_topic)
+                          off_topic, scope.include, scope.exclude, dropped_domain)

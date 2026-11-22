@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
+  hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
+  internationalised names are compared in punycode; exclusion wins). Engines that support it get `site:` /
+  `-site:` in the query (DuckDuckGo one query per site, up to 3; Bing News, Google News and Brave
+  `(site:a OR site:b)`; Tavily its `include_domains` / `exclude_domains` parameters); Wikipedia is skipped when it
+  cannot match. Results are always post-filtered, `web_research` filters candidates before reading, and an
+  empty scoped result says why (how many results were filtered out, or that every included domain is excluded).
+  The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
+
 ### Security
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
   Plain strings (no escapes, no nested parentheses) are still matched by the regex engine in one step, so the hand
