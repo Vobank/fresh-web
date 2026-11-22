@@ -152,11 +152,11 @@ and names made of common words (La Liga, Die Hard). The real pipeline runs on th
 
 | Measure (143 pages) | Result |
 |---|---|
-| Off-topic filter precision (dropped pages that were off-topic) | 78.4 % |
-| Off-topic filter recall (off-topic pages dropped) | 72.7 % |
-| On-topic pages kept | 87.5 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 87.5 % |
-| Hit@1 (best passage contains an answer) | 97.7 % |
+| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % |
+| Off-topic filter recall (off-topic pages dropped) | 87.3 % |
+| On-topic pages kept | 95.5 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % |
+| Hit@1 (best passage contains an answer) | 100 % |
 
 Run it with `python -m fresh_web.bench` (per-language and per-hard-case tables; `-v` lists every miss, `--json` for
 scripts). It takes well under a second and needs no network; a unit test fails if any number drops below its floor.

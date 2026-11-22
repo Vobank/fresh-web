@@ -16,13 +16,14 @@ from fresh_web import bench
 
 LANGUAGES = {"en", "ru", "de", "es", "fr", "pt", "it", "ja", "zh", "ko", "ar", "uk", "tr", "pl"}
 # Measured at the commit that added the benchmark: precision 78.4 %, recall 72.7 %, on-topic kept 87.5 %,
-# golden recall@3 87.5 %, hit@1 97.7 %.
+# golden recall@3 87.5 %, hit@1 97.7 %. After the relevance work that followed: precision 92.3 %, recall
+# 87.3 %, on-topic kept 95.5 %, recall@3 94.3 %, hit@1 100 %; each floor allows one more miss.
 MINIMUM = {
-    "filter_precision": 0.76,
-    "filter_recall": 0.70,
-    "on_topic_kept": 0.85,
-    "recall_at_3": 0.85,
-    "hit_at_1": 0.95,
+    "filter_precision": 0.90,
+    "filter_recall": 0.85,
+    "on_topic_kept": 0.94,
+    "recall_at_3": 0.93,
+    "hit_at_1": 0.97,
 }
 
 
