@@ -145,6 +145,36 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn("tech:", out)
         self.assertIn("news: no backend answered", out)
 
+    def test_doctor_bypasses_the_cache(self):
+        import tempfile
+        from contextlib import ExitStack
+        from pathlib import Path
+        from unittest import mock
+
+        import fresh_web.__main__ as cli
+        from fresh_web.search import ddg, hn, news, wikipedia
+        from fresh_web.search.base import BackendError, SearchResult
+
+        def ok(self, query, freshness, limit):
+            return [SearchResult("t", "https://example.test/" + self.name, "s", None, "", self.name, 1, {})]
+
+        def down(self, query, freshness, limit):
+            raise BackendError("offline")
+
+        classes = (ddg.DuckDuckGo, hn.HackerNews, wikipedia.Wikipedia, news.BingNews, news.GoogleNews)
+        with tempfile.TemporaryDirectory() as cache_dir:
+            config = test_config(cache_enabled=True, cache_dir=Path(cache_dir))
+            for search, expected in ((ok, 0), (down, 1), (ok, 0)):
+                lines = []
+                with ExitStack() as stack:
+                    stack.enter_context(mock.patch.object(cli, "_print", lines.append))
+                    for cls in classes:
+                        stack.enter_context(mock.patch.object(cls, "search", search))
+                    code = cli._doctor(config)
+                # A search cached by the previous run would hide that the backends are down (or back).
+                self.assertEqual(code, expected, "\n".join(lines))
+            self.assertIn("cache: on", lines[1])
+
 
 if __name__ == "__main__":
     unittest.main()

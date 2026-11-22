@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import logging
 import sys
 import time
@@ -37,9 +38,12 @@ def _print(text: str) -> None:
 def _doctor(config: Config) -> int:
     from .runtime import Runtime
 
-    rt = Runtime(config)
+    # The checks bypass the cache: a search cached while a backend worked would hide that it is down now
+    # (and an old failure that it is back).
+    rt = Runtime(dataclasses.replace(config, cache_enabled=False))
     _print(f"fresh-web {__version__} on Python {sys.version.split()[0]} ({sys.platform})")
-    _print(f"cache: {'on' if rt.cache.enabled else 'off'} {config.cache_dir}")
+    _print(f"cache: {'on' if config.cache_enabled and config.cache_dir else 'off'} {config.cache_dir} "
+           "(bypassed by these checks)")
     _print(f"robots.txt: {'respected' if config.respect_robots else 'ignored'} · private addresses: "
            f"{'ALLOWED' if config.allow_private else 'blocked'}")
     keyed = [n for n, v in (("brave", config.brave_api_key), ("tavily", config.tavily_api_key), ("searxng", config.searxng_url)) if v]
