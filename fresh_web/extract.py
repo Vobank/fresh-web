@@ -213,9 +213,17 @@ def _prune(doc: Document) -> int:
         # Each parent's child list is rebuilt once: removing children one by one (list.remove)
         # made pages with many junk siblings quadratic.
         kept: List[Union[Node, str]] = []
+        dropped = False
         for child in node.children:
             if not isinstance(child, Node):
+                if dropped and kept and isinstance(kept[-1], str):
+                    # Brackets that only held the removed element ("[<span class=subscription>$</span>]")
+                    # would be left behind empty: drop them as well.
+                    before, after = kept[-1].rstrip(), child.lstrip()
+                    if before[-1:] + after[:1] in ("[]", "()"):
+                        kept[-1], child = before[:-1], after[1:]
                 kept.append(child)
+                dropped = False
                 continue
             tag = child.tag
             drop = False
@@ -234,8 +242,10 @@ def _prune(doc: Document) -> int:
                 drop = True
             if drop:
                 child.parent = None
+                dropped = True
                 continue
             kept.append(child)
+            dropped = False
             stack.append(child)
         if len(kept) != len(node.children):
             node.children = kept
@@ -315,6 +325,20 @@ def _pick_main(doc: Document, tlen: _TextLen) -> Node:
     if tlen(best_node) < 0.2 * total and total < 20000:
         return body
     return best_node
+
+
+def _only_list(item: Node) -> bool:
+    """True when a list item contains a single nested list and nothing else."""
+    found = False
+    for child in item.children:
+        if isinstance(child, str):
+            if child.strip():
+                return False
+        elif child.tag in ("ul", "ol") and not found:
+            found = True
+        elif child.tag not in SKIP_RENDER:
+            return False
+    return found
 
 
 def _code_lang(node: Node) -> str:
@@ -462,19 +486,27 @@ class _Renderer:
         if self.exhausted:
             return ""
         parts: List[str] = []
+        after_link = False  # the previous child was a link: an adjacent one gets a space between
         for child in node.children:
             if not self._visit():
                 break
             if isinstance(child, str):
                 parts.append(child)
+                after_link = False
                 continue
             tag = child.tag
+            if tag == "a":
+                text = self.link(child)
+                if text and after_link:
+                    parts.append(" ")
+                parts.append(text)
+                after_link = after_link or bool(text)
+                continue
+            after_link = False
             if tag == "br":
                 parts.append(_BR)
             elif tag == "img":
                 continue
-            elif tag == "a":
-                parts.append(self.link(child))
             elif tag in INLINE_CODE_TAGS and node.tag != "pre":
                 code = " ".join(child.text().split())
                 parts.append(f"`{code}`" if code and "`" not in code else code)
@@ -520,20 +552,27 @@ class _Renderer:
 
         if self.exhausted:
             return ""
+        after_link = False
         for child in children:
             if not self._visit():
                 break
             if isinstance(child, str):
                 pending.append(child)
+                after_link = False
                 continue
             tag = child.tag
+            if tag == "a" and not self.has_block(child):
+                text = self.link(child)
+                if text and after_link:
+                    pending.append(" ")
+                pending.append(text)
+                after_link = after_link or bool(text)
+                continue
+            after_link = False
             if tag == "br":
                 pending.append(_BR)
                 continue
             if tag in SKIP_RENDER:
-                continue
-            if tag == "a" and not self.has_block(child):
-                pending.append(self.link(child))
                 continue
             if tag not in BLOCK and not self.has_block(child):
                 if tag in INLINE_CODE_TAGS:
@@ -606,6 +645,17 @@ class _Renderer:
             content = self.container(child) if child.tag == "li" else self.block(child)
             if not content:
                 continue
+            if child.tag == "li" and _only_list(child):
+                # An item holding nothing but a nested list: no empty marker in front of its first item
+                # ("- - item"); the list is indented under the previous item, if there is one.
+                index += 1
+                pad = "  " if indent and lines else ""
+                if "```" not in content and "~~~" not in content:
+                    body = _drop_blank_lines(content)
+                    lines.append(pad + body.replace("\n", "\n" + pad) if pad else body)
+                else:
+                    lines.extend(pad + ln if ln else "" for ln in _compact_lines(content))
+                continue
             marker = f"{index}. " if ordered else "- "
             index += 1
             pad = " " * len(marker) if indent else ""
@@ -648,7 +698,9 @@ class _Renderer:
             for child in children:
                 if isinstance(child, Node) and child.tag == "dt":
                     flush_stray()
-                    lines.append(" ".join(self.inline(child).replace(_BR, " ").split()) + ":")
+                    term = " ".join(self.inline(child).replace(_BR, " ").split())
+                    if term:  # an empty <dt> is no term; one already ending in a colon gets no second one
+                        lines.append(term if term.endswith((":", "：")) else term + ":")
                 elif isinstance(child, Node) and child.tag == "dd":
                     flush_stray()
                     text = self.container(child).replace("\n\n", "\n")

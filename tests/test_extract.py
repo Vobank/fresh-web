@@ -178,5 +178,38 @@ class RobustnessTests(unittest.TestCase):
                 self.assertEqual(is_hidden(node), expected)
 
 
+class RenderingDetailTests(unittest.TestCase):
+    @staticmethod
+    def render(fragment, links="none"):
+        html = "<html><body>" + fragment + "<p>" + "filler words " * 30 + "</p></body></html>"
+        return extract_html(html, "https://e.com/", links=links).markdown.split("\n\nfiller")[0]
+
+    def test_brackets_emptied_by_junk_removal_are_dropped(self):
+        # LWN marks subscriber-only articles "[$]" with a span whose class looks like junk.
+        self.assertEqual(self.render('<h2>[<span class="Subscription">$</span>] Bringing Agama to Tumbleweed</h2>'),
+                         "## Bringing Agama to Tumbleweed")
+        self.assertEqual(self.render('<p>Read on (<a class="share" href="/s">Share</a>) and [keep] this.</p>'),
+                         "Read on and [keep] this.")
+
+    def test_item_holding_only_a_nested_list_has_no_empty_marker(self):
+        self.assertEqual(self.render("<ul><li><ul><li>item</li><li>two</li></ul></li><li>three</li></ul>"),
+                         "- item\n- two\n- three")
+        self.assertEqual(self.render("<ul><li>one</li><li><ul><li>sub</li></ul></li><li>three</li></ul>"),
+                         "- one\n  - sub\n- three")
+        self.assertEqual(self.render("<ol><li><ol><li>a</li></ol></li><li>b</li></ol>"), "1. a\n2. b")
+
+    def test_adjacent_links_are_separated(self):
+        self.assertEqual(self.render('<p><a href="/a">One</a><a href="/b">Two</a> <a href="/c">Three</a></p>'),
+                         "One Two Three")
+        self.assertEqual(self.render('<div><a href="/a">One</a><a href="/b">Two</a></div>', links="inline"),
+                         "[One](https://e.com/a) [Two](https://e.com/b)")
+        self.assertEqual(self.render('<p>x<a href="/a">One</a>, y</p>'), "xOne, y")
+
+    def test_definition_terms_get_one_colon_and_empty_terms_are_dropped(self):
+        self.assertEqual(self.render("<dl><dt>Editor::</dt><dd>vim</dd><dt> </dt><dd>more</dd><dt>名前：</dt><dd>値</dd>"
+                                     "<dt>Plain</dt><dd>text</dd></dl>"),
+                         "Editor::\n  vim\n  more\n名前：\n  値\nPlain:\n  text")
+
+
 if __name__ == "__main__":
     unittest.main()
