@@ -488,8 +488,24 @@ def _has_term(term: str, vocab: set) -> bool:
         extra = 1 if len(term) == 4 else 3
         return any((v.startswith(stem) and len(v) - len(stem) <= extra)
                    or (v.startswith(term) and len(v) - len(term) <= 3) for v in vocab)
-    if len(term) >= 4:  # cheap stemming: "release" ~ "released", "releasing"
-        return any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab)
+    if len(term) < 4:
+        return False
+    if term[-1] == "ه" and "؀" <= term[0] <= "ۿ":
+        # Arabic ta marbuta (folded to "ه") turns into "ت" before a pronoun suffix or in the plural:
+        # "رواية" (novel) ~ "روايته" (his novel), "روايات" (novels).
+        stem = term[:-1]
+        if any(v.startswith((stem + "ت", stem + "ات")) and len(v) - len(stem) <= 4 for v in vocab):
+            return True
+    if any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab):  # "release" ~ "released", "releasing"
+        return True
+    if len(term) >= 6 and term.isalpha() and term[0] < "Ѐ":
+        # Latin-script languages also inflect and derive by changing the ending: Turkish "paneli" ~
+        # "panelleri", Polish "fotowoltaika" ~ "fotowoltaiczna", Portuguese "descobriu" ~ "descobrimento".
+        # A shared beginning of at least 5 letters and three quarters of the term counts, so
+        # "international" does not match "internet" nor "election" "electric".
+        need = max(5, math.ceil(0.75 * len(term)))
+        stem = term[:need]
+        return any(v.startswith(stem) and len(v) - need <= 6 for v in vocab)
     return False
 
 

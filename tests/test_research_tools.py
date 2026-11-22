@@ -96,6 +96,14 @@ class TextTests(unittest.TestCase):
         src = SourcePassages(0, SearchResult("Курсы английского", "https://x.test/"), page("https://x.test/", nav))
         self.assertFalse(on_topic(topic_coverage("Курс рубля к доллару", [src], {0: split_passages(nav)})[0]))
 
+    def test_latin_and_arabic_endings(self):
+        for term, word in (("paneli", "panelleri"), ("nufusu", "nufus"), ("fotowoltaika", "fotowoltaiczna"),
+                           ("descobriu", "descobrimento"), ("روايه", "روايته"), ("روايه", "روايات")):
+            self.assertTrue(_has_term(term, {word}), (term, word))
+        for term, word in (("international", "internet"), ("election", "electric"), ("science", "scientific"),
+                           ("release", "relevant"), ("روايه", "رواتب")):
+            self.assertFalse(_has_term(term, {word}), (term, word))
+
     def test_foreign_stopwords_that_are_english_words(self):
         # Kept in English questions...
         for question, term in (("YAML comment syntax", "comment"), ("best OS for programming", "os"),
