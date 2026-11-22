@@ -112,7 +112,8 @@ class SearchEngine:
         scope = DomainScope.of(include_domains, exclude_domains)
         key = f"{kind}|{freshness}|{max_results}|{self.config.region}|{query.lower()}"
         if scope.active:
-            key += f"|+{','.join(scope.include)}|-{','.join(scope.exclude)}"
+            # Sorted: the same scope in another order is the same search.
+            key += f"|+{','.join(sorted(scope.include))}|-{','.join(sorted(scope.exclude))}"
         if scope.impossible:  # every included domain is excluded as well: no request can return anything
             return SearchOutcome(query, kind, freshness, [], include_domains=scope.include, exclude_domains=scope.exclude)
         ttl = self.config.search_ttl if freshness != "day" else min(self.config.search_ttl, 300)

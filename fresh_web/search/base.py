@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -67,6 +68,9 @@ class Backend:
     # How the engine understands site: operators (see DomainScope.queries): "" not at all (results are
     # only post-filtered), "single" site:/-site: with one site per query, "or" also (site:a OR site:b).
     site_operators = ""
+    # Several site-scoped queries (see search_scoped) return what they have after this many seconds, inside
+    # the engine's 15-second deadline per backend, which would otherwise drop them all as "timed out".
+    scoped_deadline = 12.5
 
     def __init__(self, fetcher: Fetcher, region: str = "en-US") -> None:
         self.fetcher = fetcher
@@ -83,16 +87,33 @@ class Backend:
             return self.search(queries[0], freshness, limit)
         per_query: List[List[SearchResult]] = []
         errors: List[str] = []
-        for q in queries:
-            try:
-                per_query.append(self.search(q, freshness, limit))
-            except (BackendError, FetchError) as exc:
-                errors.append(str(exc))
-        if not per_query:
-            raise BackendError("; ".join(dict.fromkeys(errors)))
+        stop = threading.Event()
+
+        def run() -> None:
+            # One after another, as a person would type them (an engine without an API may take parallel
+            # queries for a bot); a worker thread so that the results so far can be returned in time.
+            for q in queries:
+                if stop.is_set():
+                    return
+                try:
+                    per_query.append(self.search(q, freshness, limit))
+                except (BackendError, FetchError) as exc:
+                    errors.append(str(exc))
+                except Exception as exc:  # a parsing bug must not hide the other queries' results
+                    errors.append(f"internal error: {type(exc).__name__}")
+
+        worker = threading.Thread(target=run, name=f"fw-{self.name}-sites", daemon=True)
+        worker.start()
+        worker.join(self.scoped_deadline)
+        finished, failures = list(per_query), list(errors)  # a late query must not change them any more
+        if worker.is_alive():  # out of time: keep what the finished queries returned
+            stop.set()
+            failures.append("timed out")
+        if not finished:
+            raise BackendError("; ".join(dict.fromkeys(failures)))
         merged: List[SearchResult] = []
-        for i in range(max(len(x) for x in per_query)):
-            merged.extend(x[i] for x in per_query if i < len(x))
+        for i in range(max(len(x) for x in finished)):
+            merged.extend(x[i] for x in finished if i < len(x))
         for i, r in enumerate(merged, 1):
             r.rank = i
         return merged[:limit]

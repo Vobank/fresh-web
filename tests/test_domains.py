@@ -259,6 +259,50 @@ class EngineScopeTests(unittest.TestCase):
             again = e.search("asyncio taskgroup", include_domains=["python.org"])
             self.assertTrue(again.cached)
             self.assertEqual((again.include_domains, again.dropped_domain), (("python.org",), 2))
+            # the same domains in another order are the same search
+            e.search("asyncio taskgroup", include_domains=["python.org", "rust-lang.org"], exclude_domains=["a.org", "b.org"])
+            swapped = e.search("asyncio taskgroup", include_domains=["rust-lang.org", "python.org"],
+                               exclude_domains=["b.org", "a.org"])
+            self.assertTrue(swapped.cached)
+
+    def test_slow_site_queries_return_the_results_so_far(self):
+        import threading
+        import time
+
+        from fresh_web.search.base import Backend
+
+        release = threading.Event()
+
+        class Slow(Backend):
+            name = "slow"
+            site_operators = "single"
+            scoped_deadline = 0.3
+
+            def search(self, query, freshness, limit):
+                if "site:b.org" in query:
+                    release.wait(5)  # the second site hangs past the deadline
+                return [SearchResult(f"{query} {i}", f"https://{query.split('site:')[1]}/{i}") for i in range(2)]
+
+        started = time.monotonic()
+        try:
+            out = Slow(FakeFetcher({})).search_scoped("q", "any", 10, DomainScope.of(["a.org", "b.org", "c.org"]))
+        finally:
+            release.set()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual([r.url for r in out], ["https://a.org/0", "https://a.org/1"])
+        self.assertEqual([r.rank for r in out], [1, 2])
+
+        class Hung(Slow):
+            def search(self, query, freshness, limit):
+                release.wait(5)
+                return []
+
+        release.clear()
+        try:
+            with self.assertRaisesRegex(Exception, "timed out"):
+                Hung(FakeFetcher({})).search_scoped("q", "any", 10, DomainScope.of(["a.org", "b.org"]))
+        finally:
+            release.set()
 
 
 class ToolScopeTests(unittest.TestCase):
