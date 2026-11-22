@@ -27,6 +27,12 @@ class LiteralStringTests(unittest.TestCase):
         self.assertIn(b"(Second)", toks)
         self.assertNotIn(b"[", toks)  # the "[" inside the image data is not an array
 
+    def test_ascii_filtered_inline_images_and_missing_ei(self):
+        # review #17: "~>EI" / ">EI" (ASCII85 / ASCIIHex data) and "EI\0" end the image; no EI at all reads on
+        for stream in (b"BI /F /A85 ID 4142~>EI BT (after) Tj ET", b"BI ID 41>EI BT (after) Tj ET",
+                       b"BI ID ab EI\x00BT (after) Tj ET", b"BI ID no end here BT (after) Tj ET"):
+            self.assertIn(b"(after)", list(_tokens(stream)), stream)
+
     def test_many_stray_parens_stay_linear(self):
         stream = b"BT (" * 20000 + b"(end) Tj ET"
         started = time.perf_counter()

@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #17: an inline image ends at "EI" after whitespace or ">" (ASCIIHex/ASCII85 data) or before a NUL; when no end is found, reading goes on instead of stopping; the failed-scan budget is one stream length.
 - Review #16: inline-image data (BI … ID … EI) is skipped and content-stream comments are dropped, so a stray parenthesis or bracket in them no longer swallows the page text that follows (lost in up to half of simulated Ghostscript pages before, none now); a "(" that never closes is a stray byte and reading goes on, with failed scans sharing a linear budget.
 - PDF `/ActualText` is honoured: the text a producer attaches to a marked-content span (`/Span <</ActualText (fi)>>
   BDC … EMC`) replaces the glyphs inside it, so ligatures, symbols and glyphs without a `/ToUnicode` entry read

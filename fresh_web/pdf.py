@@ -101,7 +101,7 @@ _TOKEN_RE = re.compile(
     re.DOTALL,
 )
 _LITERAL_PART = re.compile(rb"\\.|[()]", re.DOTALL)
-_INLINE_IMAGE_END = re.compile(rb"\sEI(?![^\s])")
+_INLINE_IMAGE_END = re.compile(rb"(?<=[\s>])EI(?![^\s\x00])")  # ASCIIHex/ASCII85 data ends in ">" right before EI
 
 
 def _tokens(stream: bytes):
@@ -109,11 +109,11 @@ def _tokens(stream: bytes):
     instead of a backtracking regex, which needed ~225 bytes of stack per character (a 4 MB string: ~0.9 GB).
 
     Inline-image data (``ID`` … ``EI``) is skipped, comments are dropped, and a "(" that never closes is taken
-    as a stray byte so the rest of the stream is still read. Failed scans share a budget of twice the stream
+    as a stray byte so the rest of the stream is still read. Failed scans share a budget of one stream
     length, so many unclosed "(" cannot make tokenizing quadratic: once it is spent, the stream ends there.
     """
     pos = 0
-    failed_budget = 2 * len(stream) + 65536
+    failed_budget = len(stream) + 65536
     while True:
         for m in _TOKEN_RE.finditer(stream, pos):  # the regex engine walks the tokens; Python only sees each once
             tok = m.group(0)
@@ -123,7 +123,7 @@ def _tokens(stream: bytes):
                 yield tok
                 end = _INLINE_IMAGE_END.search(stream, m.end())
                 if end is None:
-                    return  # image data runs to the end of the stream
+                    continue  # no recognisable end: read on token by token, as before this rule existed
                 yield b"EI"
                 pos = end.end()
                 break
