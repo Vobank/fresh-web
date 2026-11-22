@@ -503,6 +503,44 @@ class PdfTests(unittest.TestCase):
         lines = [line for line in extract_pdf(build_pdf(objects)).text.splitlines() if line]
         self.assertEqual(lines[1], "abca de a")
 
+    def test_words_come_from_glyph_widths_not_from_moves(self):
+        # Chrome (Skia) draws every glyph after its own Td, under a flipped CTM: a space was emitted at each move
+        # ("P y t h o n"). A move is a word space only when it leaves a gap after the glyphs already drawn, measured
+        # with the font's /Widths (simple font) or /W and /DW (CIDFont), Tc and Tz included.
+        def glyphs(text, adv, space):
+            out = b""
+            for i, ch in enumerate(text):
+                if ch == " ":
+                    continue
+                gap = adv + (space if i and text[i - 1] == " " else 0) if i else 0
+                out += (b"%g 0 Td " % gap if i else b"") + b"(" + ch.encode() + b") Tj "
+            return out
+        widths = b" ".join([b"250"] + [b"500"] * 94)  # codes 32-126: a space a quarter em wide, the rest half an em
+        cmap = (b"begincmap\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+                b"1 beginbfrange\n<0001> <001A> <0061>\nendbfrange\nendcmap")
+        content = (b"q .75 0 0 -.75 0 792 cm BT /F1 10 Tf 1 0 0 -1 72 100 Tm " + glyphs("Python", 5, 2.5) + b"ET "
+                   b"BT /F1 10 Tf 1 0 0 -1 72 130 Tm " + glyphs("Designed by Guido van Rossum", 5, 2.5) + b"ET "
+                   b"BT /F2 10 Tf 1 0 0 -1 72 160 Tm <0003> Tj 6 0 Td <000F> Tj 6 0 Td <0004> Tj 9 0 Td <0014> Tj ET "
+                   b"BT /F1 10 Tf 3 Tc 1 0 0 -1 72 190 Tm (A) Tj 8 0 Td (B) Tj 8 0 Td (C) Tj 0 Tc 50 Tz 11 0 Td (D) Tj "
+                   b"5.5 0 Td (E) Tj ET Q "
+                   b"BT /F3 10 Tf 72 400 Td (Without widths a move along the line) Tj 30 0 Td (is still a space.) Tj ET")
+        objects = [
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 10 0 R /F2 11 0 R /F3 14 0 R >> >>"
+                b" /Contents 4 0 R >>", None),
+            (4, b"", content),
+            (10, b"<< /Type /Font /Subtype /TrueType /BaseFont /Arial /FirstChar 32 /LastChar 126 /Widths 15 0 R >>", None),
+            (15, b"[" + widths + b"]", None),
+            (11, b"<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [12 0 R]"
+                 b" /ToUnicode 13 0 R >>", None),
+            (12, b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /DW 1000 /W [3 [600] 4 4 400 15 20 600] >>", None),
+            (13, b"", cmap),
+            (14, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", None),
+        ]
+        lines = [line for line in extract_pdf(build_pdf(objects)).text.splitlines() if line]
+        self.assertEqual(lines[:4], ["Python", "Designed by Guido van Rossum", "cod t", "ABC D E"])
+        self.assertEqual(lines[4], "Without widths a move along the line is still a space.")
+
     def test_many_non_text_streams_do_not_hide_later_pages(self):
         # RFC 9110's PDF has 3,500 form XObjects (empty link appearances) before most page content: counting
         # them against the stream cap dropped the Abstract and the first sections without a word.

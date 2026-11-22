@@ -19,9 +19,9 @@ import unicodedata
 import zlib
 from array import array
 from bisect import bisect_right
-from itertools import islice
+from itertools import islice, repeat
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 _STREAM_KW = re.compile(rb"(?<![A-Za-z])stream\r?\n")
 _DICT_LOOKBACK = 4096  # a stream dictionary longer than this is not a text content stream
@@ -39,6 +39,8 @@ _LITTLE = sys.byteorder == "little"
 def _unescape_literal(raw: bytes, text: bool = False) -> str:
     """A literal string's bytes as one character per byte (Latin-1), so a font can decode the codes; a
     *text* string (/Info) that starts with a UTF-16 byte order mark is decoded as UTF-16."""
+    if b"\\" not in raw:
+        return _decode_bytes(raw, text)
     out = bytearray()
     i = 0
     n = len(raw)
@@ -138,22 +140,110 @@ _BASE_ENCODINGS: Dict[bytes, FontTable] = {b"WinAnsiEncoding": _WIN_ANSI,
                                            b"MacRomanEncoding": _codepage("mac_roman", 0x80, 0xFF)}
 
 
-def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional[Dict[bytes, FontTable]] = None,
-                  font: Optional[List[Optional[FontTable]]] = None,
-                  runs: Optional[List[Tuple[float, str]]] = None) -> str:
-    """Text drawn by a content stream. *fonts* maps the page's font resource names to their tables;
-    *font* holds the current font's table, carried from one content stream of a page to the next.
+Matrix = Tuple[float, float, float, float, float, float]
+_IDENT: Matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+_GAP = 0.18  # a move along the line wider than this many ems past the end of the text drawn so far is a word space
+_LINE = 0.5  # a move of the baseline by more than this many ems starts a new line
+_RISE = 0.2  # a smaller one is a superscript or subscript: a separate word on the same line
+_TEXT_OPS = frozenset([b"BT", b"ET", b"Tf", b"q", b"Q", b"cm", b"Tc", b"Tw", b"Tz", b"TL", b"Tj", b"TJ", b"'", b'"',
+                       b"Td", b"TD", b"T*", b"Tm", b"Ts"])
+
+
+def _mul(m: Matrix, n: Matrix) -> Matrix:
+    """The matrix product m × n (PDF's row-vector convention: m is applied first)."""
+    a, b, c, d, e, f = m
+    a2, b2, c2, d2, e2, f2 = n
+    return (a * a2 + b * c2, a * b2 + b * d2, c * a2 + d * c2, c * b2 + d * d2, e * a2 + f * c2 + e2, e * b2 + f * d2 + f2)
+
+
+class _Metrics:
+    """Glyph advances of one font, in ems (text space units per unit of font size): /Widths from /FirstChar for a
+    simple font (scaled by /FontMatrix for Type3), /W and /DW of the descendant CIDFont for a Type0 font."""
+
+    __slots__ = ("simple", "cids", "ranges", "starts", "default")
+
+    def __init__(self, simple: Optional[Dict[str, float]] = None, cids: Optional[Dict[int, float]] = None,
+                 ranges: Optional[List[Tuple[int, int, float]]] = None, default: float = 1.0) -> None:
+        self.simple = simple  # the 256 one-byte codes (as Latin-1 characters) → width, or None for a two-byte font
+        self.cids = cids or {}
+        self.ranges = sorted(ranges or [])  # (first, last, width): /W runs too long to list code by code
+        self.starts = [r[0] for r in self.ranges]
+        self.default = default
+
+    def advance(self, s: str) -> Tuple[float, int, int]:
+        """The width of the codes in the string *s* (one character per byte; ems), how many codes there are, and
+        how many single-byte spaces."""
+        if self.simple is not None:
+            return sum(map(self.simple.__getitem__, s)), len(s), s.count(" ")
+        units = _units(s.encode("latin-1", "replace"))
+        if not self.ranges:
+            return sum(map(self.cids.get, units, repeat(self.default))), len(units), 0
+        total = 0.0
+        for unit in units:
+            width = self.cids.get(unit)
+            if width is None:
+                i = bisect_right(self.starts, unit) - 1
+                width = self.ranges[i][2] if i >= 0 and unit <= self.ranges[i][1] else self.default
+            total += width
+        return total, len(units), 0
+
+
+class _Font(NamedTuple):
+    table: FontTable
+    metrics: Optional[_Metrics]  # None: the widths are unknown
+
+
+PageFonts = Dict[bytes, _Font]
+
+
+class _Carry:
+    """The state that runs on from one content stream of a page to the next: the current font, the text state
+    parameters, the transformation matrix, the q/Q stack, and an open text object (a page's BT ... ET may be
+    split across its /Contents streams) with the pen where the last run ended."""
+
+    __slots__ = ("table", "metrics", "size", "tc", "tw", "tz", "tl", "rise", "ctm", "saved", "in_text", "tm", "lm",
+                 "pen", "pen_known")
+
+    def __init__(self, table: Optional[FontTable] = None) -> None:
+        self.table = table
+        self.metrics: Optional[_Metrics] = None
+        self.size = 0.0  # Tf size
+        self.tc = self.tw = self.tl = self.rise = 0.0  # character and word spacing, leading, text rise
+        self.tz = 100.0  # horizontal scaling, percent
+        self.ctm = _IDENT
+        self.saved: List[tuple] = []  # type: ignore[type-arg]
+        self.in_text = False
+        self.tm = self.lm = _IDENT
+        self.pen: Optional[Tuple[Matrix, Matrix, float]] = None
+        self.pen_known = False
+
+
+def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional[PageFonts] = None,
+                  carry: Optional[_Carry] = None, runs: Optional[List[Tuple[float, str]]] = None) -> str:
+    """Text drawn by a content stream. *fonts* maps the page's font resource names to their tables and widths;
+    *carry* holds the graphics state carried from one content stream of a page to the next.
     *runs*, when given, receives each piece of output with its font size (0 for line breaks and spaces,
-    and for rotated text such as arXiv's margin stamp)."""
+    and for rotated text such as arXiv's margin stamp).
+
+    Words and lines come from where the text is drawn, not from the operators that move it: Chrome draws every
+    glyph after its own ``Td`` and Word starts a new text object for each run of a line. Before each run of text the
+    start point is compared with where the previous run ended (both in device space, through the text matrix and
+    the CTM): a baseline move of more than half an em is a line break, a gap along the line wider than about a fifth
+    of an em (or a move back by more than an em) is a space, anything else joins the runs. When the font's widths
+    are unknown the end of a run is not known either, and any move along the line is taken as a space."""
     out: List[str] = []
-    size = 0.0  # Tf size
+    st = carry if carry is not None else _Carry()
+    table, metrics, size = st.table, st.metrics, st.size
+    tc, tw, tz, tl, rise, ctm = st.tc, st.tw, st.tz, st.tl, st.rise, st.ctm
+    saved = st.saved
     scale = 1.0  # text matrix scale; 0 when rotated
+    in_text, tm, lm = st.in_text, st.tm, st.lm  # text matrix and text line matrix
     operands: List[object] = []
     in_array: Optional[List[object]] = None
-    in_text = False
-    state = font if font is not None else [None]
-    table = state[0]
-    saved: List[Optional[FontTable]] = []  # q/Q graphics-state stack (the font is part of it)
+    pen = st.pen  # (text matrix, CTM, rise) where the previous run ended
+    pen_known = st.pen_known  # the previous run's widths were known: the pen is at its end, not at its start
+    moved = False  # a positioning operator came after the previous run
+    newline = pen is not None and not in_text  # T*, ' or ", or a new content stream: a new line whatever the geometry
 
     def show(s: str) -> str:
         if isinstance(table, _Wide):  # pairs of bytes: each pair becomes one character whose ordinal is the code
@@ -164,6 +254,73 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
         out.append(piece)
         if runs is not None:
             runs.append((abs(size * scale) if text else 0.0, piece))
+
+    def place() -> None:
+        """The separator, if any, between the previous run and the one about to be drawn."""
+        nonlocal moved, newline
+        if pen is not None and (moved or newline):
+            sep = "\n" if newline else ""
+            if not newline:
+                a, b, c, d, e, f = _mul(tm, ctm)
+                end = _mul(pen[0], pen[1])
+                dx = rise * c + e - (pen[2] * end[2] + end[4])
+                dy = rise * d + f - (pen[2] * end[3] + end[5])
+                width = (a * a + b * b) ** 0.5
+                if width == 0:
+                    sep = " "
+                else:
+                    along = (dx * a + dy * b) / width
+                    across = abs(dy * a - dx * b) / width
+                    em = abs(size) * (c * c + d * d) ** 0.5
+                    if across > _LINE * em:
+                        sep = "\n"
+                    elif across > _RISE * em or not pen_known or along > _GAP * abs(size) * width \
+                            or along < -abs(size) * width:
+                        sep = " "  # a raised or lowered run (a footnote mark, an index) is a word of its own
+            if sep:
+                emit(sep)
+        moved = newline = False
+
+    def draw(parts: List[object]) -> None:
+        """Draw the strings of a Tj or TJ as one run, then move the pen past their glyphs: a TJ number shifts the
+        next glyph by thousandths of an em (one wider than 0.18 em is a word space, as the gap rule)."""
+        nonlocal tm, pen, pen_known
+        place()
+        wide = isinstance(table, _Wide)
+        texts: List[str] = []  # decoded (two-byte font) or raw strings, and "￿" for word spaces
+        strings: List[str] = []
+        width = kern = tail = 0.0
+        codes = spaces = 0
+        for part in parts:
+            if part.__class__ is str:
+                texts.append(show(part) if wide else part)  # type: ignore[arg-type]
+                if wide and metrics is not None:
+                    w, n, sp = metrics.advance(part)  # type: ignore[arg-type]
+                    width, codes, spaces = width + w, codes + n, spaces + sp
+                else:
+                    strings.append(part)  # type: ignore[arg-type]
+                kern, tail = kern + tail, 0.0
+            elif part.__class__ is float:
+                tail -= part  # type: ignore[operator]
+                if part < -180:  # type: ignore[operator]
+                    texts.append("￿")
+        if strings and metrics is not None:  # one-byte codes: measured all at once
+            width, codes, spaces = metrics.advance("".join(strings))
+        text = "".join(texts)
+        emit((text if wide else show(text)).replace("￿", " "), True)
+        h = tz / 100
+        if metrics is not None:
+            tx = (width * size + tc * codes + tw * spaces + kern / 1000 * size) * h
+            tm = (tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1])
+        pen, pen_known = (tm, ctm, rise), metrics is not None  # without widths: where the run started
+        tx = ((tail if metrics is not None else kern + tail) / 1000 * size) * h
+        if tx:
+            tm = (tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1])
+
+    def next_line(tx: float, ty: float) -> None:
+        nonlocal tm, lm
+        a, b, c, d, e, f = lm
+        lm = tm = (a, b, c, d, e + tx * a + ty * c, f + tx * b + ty * d)
 
     for count, m in enumerate(_TOKEN_RE.finditer(stream)):
         if count & 0x3FF == 0 and time.monotonic() > deadline:
@@ -190,53 +347,84 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
                 continue
         else:
             op = tok
+            if op not in _TEXT_OPS:  # paths, colours, images: nothing to do but drop their operands
+                operands = []
+                continue
+            last = operands[-1] if operands else None
             if op == b"BT":
                 in_text = True
                 scale = 1.0
+                tm = lm = _IDENT
+                moved = True
             elif op == b"ET":
                 in_text = False
                 emit("\n")
+                pen = None
             elif op == b"Tf" and len(operands) >= 2 and isinstance(operands[-2], bytes):
                 if fonts:
-                    table = fonts.get(operands[-2][1:])  # type: ignore[index]
-                if isinstance(operands[-1], float):
-                    size = operands[-1]  # type: ignore[assignment]
-            elif op == b"q" and len(saved) < 64:
-                saved.append(table)
-            elif op == b"Q" and saved:
-                table = saved.pop()
-            elif in_text and op == b"Tj" and operands and isinstance(operands[-1], str):
-                emit(show(operands[-1]), True)  # type: ignore[arg-type]
-            elif in_text and op in (b"'", b'"') and operands and isinstance(operands[-1], str):
-                emit("\n")
-                emit(show(operands[-1]), True)  # type: ignore[arg-type]
-            elif in_text and op == b"TJ" and operands and isinstance(operands[-1], list):
-                for part in operands[-1]:  # type: ignore[union-attr]
-                    if isinstance(part, str):
-                        emit(show(part), True)
-                    elif isinstance(part, float) and part < -180:
-                        emit(" ")
-            elif in_text and op in (b"Td", b"TD") and len(operands) >= 2:
-                ty = operands[-1]
-                if isinstance(ty, float) and abs(ty) > 0.1:
-                    emit("\n")
-                elif out and not out[-1].endswith(" "):
-                    emit(" ")
-            elif in_text and op in (b"T*", b"Tm"):
-                emit("\n")
-                if op == b"Tm" and len(operands) >= 6 and all(isinstance(v, float) for v in operands[-6:]):
-                    a, b, c, d = operands[-6:-2]  # type: ignore[misc]
-                    # the font size is scaled by the matrix; rotated or skewed text is not a title
-                    scale = abs(d) if abs(b) < 1e-6 and abs(c) < 1e-6 else 0.0  # type: ignore[arg-type]
+                    font = fonts.get(operands[-2][1:])  # type: ignore[index]
+                    table, metrics = (font.table, font.metrics) if font else (None, None)
+                if isinstance(last, float):
+                    size = last
+            elif op == b"q":
+                if len(saved) < 64:
+                    saved.append((table, metrics, size, tc, tw, tz, tl, rise, ctm))
+            elif op == b"Q":
+                if saved:
+                    table, metrics, size, tc, tw, tz, tl, rise, ctm = saved.pop()
+            elif op == b"cm" and len(operands) >= 6 and all(isinstance(v, float) for v in operands[-6:]):
+                ctm = _mul(tuple(operands[-6:]), ctm)  # type: ignore[arg-type]
+                moved = True
+            elif op in (b"Tc", b"Tw", b"Tz", b"TL", b"Ts") and isinstance(last, float):
+                if op == b"Tc":
+                    tc = last
+                elif op == b"Tw":
+                    tw = last
+                elif op == b"Tz":
+                    tz = last
+                elif op == b"TL":
+                    tl = last
+                else:
+                    rise = last
+                    moved = True
+            elif not in_text:
+                pass
+            elif op == b"Tj" and isinstance(last, str):
+                draw([last])
+            elif op == b"TJ" and isinstance(last, list):
+                draw(last)
+            elif op in (b"'", b'"') and isinstance(last, str):
+                if op == b'"' and len(operands) >= 3 and isinstance(operands[-3], float) and isinstance(operands[-2], float):
+                    tw, tc = operands[-3], operands[-2]  # type: ignore[assignment]
+                next_line(0.0, -tl)
+                newline = True
+                draw([last])
+            elif op in (b"Td", b"TD") and len(operands) >= 2 and isinstance(operands[-2], float) and isinstance(last, float):
+                next_line(operands[-2], last)  # type: ignore[arg-type]
+                if op == b"TD":
+                    tl = -last
+                moved = True
+            elif op == b"T*":
+                next_line(0.0, -tl)
+                newline = True
+            elif op == b"Tm" and len(operands) >= 6 and all(isinstance(v, float) for v in operands[-6:]):
+                lm = tm = tuple(operands[-6:])  # type: ignore[assignment]
+                a, b, c, d = operands[-6:-2]  # type: ignore[misc]
+                # the font size is scaled by the matrix; rotated or skewed text is not a title
+                scale = abs(d) if abs(b) < 1e-6 and abs(c) < 1e-6 else 0.0  # type: ignore[arg-type]
+                moved = newline = True
             operands = []
             continue
         if in_array is not None:
-            in_array.append(val)
+            if len(in_array) < 65536:
+                in_array.append(val)
         else:
             operands.append(val)
             if len(operands) > 16:
                 operands = operands[-16:]
-    state[0] = table
+    st.table, st.metrics, st.size = table, metrics, size
+    st.tc, st.tw, st.tz, st.tl, st.rise, st.ctm = tc, tw, tz, tl, rise, ctm
+    st.in_text, st.tm, st.lm, st.pen, st.pen_known = in_text, tm, lm, pen, pen_known
     return "".join(out)
 
 
@@ -588,33 +776,65 @@ def _dict_value(objs: "_Objects", body: bytes, key: bytes) -> bytes:
     return _dict_at(body, m.start(1))
 
 
+_BRACKETS = re.compile(rb"[\[\]]")
+_W_TOKENS = re.compile(rb"\[|\]|-?\d*\.?\d+")
+_NUMBER = re.compile(rb"-?\d*\.?\d+")
+_MAX_WIDTHS = 65536  # /W entries looked at in one CIDFont
+_MAX_ALL_WIDTHS = 262_144  # /W entries looked at in all fonts of a document together
+_MAX_W_RANGES = 256  # /W runs too long to list code by code, per font
+
+
+def _array_at(body: bytes, pos: int) -> bytes:
+    """The inside of the ``[ ... ]`` array starting at *pos*, nested arrays included (bounded)."""
+    depth = 0
+    for m in _BRACKETS.finditer(body, pos, pos + _MAX_OBJECT):
+        depth += 1 if m.group() == b"[" else -1
+        if depth == 0:
+            return body[pos + 1:m.start()]
+    return body[pos + 1:pos + _MAX_OBJECT]
+
+
+def _array_value(objs: "_Objects", body: bytes, key: bytes) -> Optional[bytes]:
+    """The array under *key*: written inline (``/Key [ ... ]``) or referenced (``/Key 7 0 R``), or None."""
+    m = re.search(rb"/" + key + rb"(?![A-Za-z0-9])\s*(?:(\[)|(\d{1,10})\s+\d{1,5}\s+R)", body)
+    if not m:
+        return None
+    if m.group(1):
+        return _array_at(body, m.start(1))
+    target = objs.body(int(m.group(2))).lstrip()
+    return _array_at(target, 0) if target.startswith(b"[") else None
+
+
 class _Fonts:
-    """Font tables of one document by object number, with a budget for parsing /ToUnicode CMaps."""
+    """Fonts of one document by object number, with budgets for parsing /ToUnicode CMaps and /W arrays."""
 
     def __init__(self, objs: "_Objects", deadline: float) -> None:
         self.objs = objs
         self.deadline = deadline
-        self.tables: Dict[int, FontTable] = {}
+        self.tables: Dict[int, _Font] = {}
         self.cmaps: Dict[Tuple[int, bool], FontTable] = {}  # by stream object number (fonts often share one)
         self.cmap_budget = 4 * _MAX_CMAP  # decompressed CMap bytes parsed, all fonts together
         self.code_budget = _MAX_ALL_CODES  # CMap codes looked at, all fonts together
+        self.width_budget = _MAX_ALL_WIDTHS  # /W entries looked at, all fonts together
 
-    def table(self, num: int) -> FontTable:
-        table = self.tables.get(num)
-        if table is None:
+    def font(self, num: int) -> _Font:
+        font = self.tables.get(num)
+        if font is None:
             if len(self.tables) >= _MAX_FONTS or time.monotonic() > self.deadline:
-                return {}
-            table = self.tables[num] = self._build(num)
-        return table
+                return _Font({}, None)
+            font = self.tables[num] = self._build(num)
+        return font
 
-    def _build(self, num: int) -> FontTable:
+    def _build(self, num: int) -> _Font:
         """How the font's codes decode where Latin-1 would be wrong: the base encoding (a named /Encoding or
         the /BaseEncoding of an encoding dictionary; WinAnsi for 0x80-0x9F when none is named), /Differences glyph
         names for codes below 0x20 or from 0x7F, then the font's /ToUnicode CMap (the producer's own mapping).
-        A Type0 font (Identity-H) gets a two-byte table from its /ToUnicode CMap alone."""
+        A Type0 font (Identity-H) gets a two-byte table from its /ToUnicode CMap alone. The glyph widths come
+        along, for word and line breaks."""
         objs = self.objs
         body = objs.body(num)
         wide = re.search(rb"/Subtype\s*/Type0\b", body) is not None
+        metrics = self._cid_widths(body) if wide else self._simple_widths(body)
         table: FontTable = _Wide() if wide else dict(_WIN_ANSI)
         if not wide:
             enc = _dict_value(objs, body, b"Encoding")
@@ -634,27 +854,88 @@ class _Fonts:
                 self.code_budget -= work
                 self.cmaps[key] = cmap
             if wide:  # shared, not copied: thousands of fonts may point at one large two-byte CMap
-                return cmap if isinstance(cmap, _Wide) else table
+                return _Font(cmap if isinstance(cmap, _Wide) else table, metrics)
             table.update(cmap or {})
         if wide:
-            return table
-        return {code: text for code, text in table.items() if text != chr(code)}
+            return _Font(table, metrics)
+        return _Font({code: text for code, text in table.items() if text != chr(code)}, metrics)
 
-    def page(self, resources: bytes) -> Dict[bytes, FontTable]:
-        """The page's font resource names (``/F1``) and their tables."""
-        out: Dict[bytes, FontTable] = {}
+    def _simple_widths(self, body: bytes) -> Optional[_Metrics]:
+        """/Widths from /FirstChar (thousandths of an em; a Type3 font's glyph space is scaled by /FontMatrix)."""
+        widths = _array_value(self.objs, body, b"Widths")
+        if widths is None:
+            return None
+        first = re.search(rb"/FirstChar\s+(\d{1,3})\b", body)
+        start = int(first.group(1)) if first else 0
+        scale = 0.001
+        if re.search(rb"/Subtype\s*/Type3\b", body):
+            matrix = _NUMBER.match((_array_value(self.objs, body, b"FontMatrix") or b"").strip())
+            scale = abs(float(matrix.group())) if matrix else scale
+        simple = [0.0] * 256
+        for i, tok in enumerate(islice(_NUMBER.finditer(widths), max(0, 256 - start))):
+            simple[start + i] = float(tok.group()) * scale
+        return _Metrics({chr(code): width for code, width in enumerate(simple)})
+
+    def _cid_widths(self, body: bytes) -> Optional[_Metrics]:
+        """/W and /DW of the Type0 font's descendant CIDFont (codes are CIDs: Identity-H)."""
+        descendants = _refs_value(self.objs, body, b"DescendantFonts")
+        cid = self.objs.body(descendants[0]) if descendants else b""
+        if not cid or self.width_budget <= 0:
+            return None
+        dw = re.search(rb"/DW\s+(-?\d*\.?\d+)", cid)
+        default = float(dw.group(1)) / 1000 if dw else 1.0
+        cids: Dict[int, float] = {}
+        ranges: List[Tuple[int, int, float]] = []
+        budget = min(_MAX_WIDTHS, self.width_budget)
+        work = 0
+        pending: List[float] = []  # numbers outside a list: "first last width" or "first" before a list
+        code: Optional[int] = None  # next CID of the open list, None outside a list (or in a malformed one)
+        listing = False
+        for tok in _W_TOKENS.finditer(_array_value(self.objs, cid, b"W") or b""):
+            work += 1
+            if work > budget:
+                break
+            t = tok.group()
+            if t == b"[":
+                listing = True
+                code = int(pending[0]) if len(pending) == 1 and 0 <= pending[0] < 0x10000 else None
+                pending = []
+            elif t == b"]":
+                listing, code = False, None
+            elif listing:
+                if code is not None and code < 0x10000:
+                    cids[code] = float(t) / 1000
+                    code += 1
+            else:
+                pending.append(float(t))
+                if len(pending) == 3:
+                    lo, hi, width = int(pending[0]), int(pending[1]), pending[2] / 1000
+                    pending = []
+                    if not 0 <= lo <= hi < 0x10000:
+                        continue
+                    if hi - lo < 256 and work + hi - lo < budget:
+                        work += hi - lo
+                        cids.update(dict.fromkeys(range(lo, hi + 1), width))
+                    elif len(ranges) < _MAX_W_RANGES:
+                        ranges.append((lo, hi, width))
+        self.width_budget -= work + 1
+        return _Metrics(None, cids, ranges, default)
+
+    def page(self, resources: bytes) -> PageFonts:
+        """The page's font resource names (``/F1``) with their tables and widths."""
+        out: PageFonts = {}
         if not resources:
             return out
         for name, ref in _NAME_REF.findall(_dict_value(self.objs, resources, b"Font"))[:256]:
-            table = self.table(int(ref))
-            if table:
-                out[name] = table
+            font = self.font(int(ref))
+            if font.table or font.metrics:
+                out[name] = font
         return out
 
 
 def _shared_table(objs: "_Objects", fonts: _Fonts) -> FontTable:
     """For text read without page resources (file order): the code mappings that all simple fonts agree on."""
-    tables = [table for table in fonts.tables.values() if not isinstance(table, _Wide)]
+    tables = [font.table for font in fonts.tables.values() if not isinstance(font.table, _Wide)]
     if not tables:  # no page tree: /Differences arrays anywhere in the file or its object streams
         buffers = [objs.data] + list({id(raw): raw for raw, _, _ in objs.packed.values()}.values())
         for buf in buffers:
@@ -677,7 +958,7 @@ def _shared_table(objs: "_Objects", fonts: _Fonts) -> FontTable:
 
 
 def _page_streams(objs: _Objects, deadline: float,
-                  fonts: Optional[_Fonts] = None) -> Tuple[List[Tuple[_Stream, Dict[bytes, FontTable]]], bool]:
+                  fonts: Optional[_Fonts] = None) -> Tuple[List[Tuple[_Stream, PageFonts]], bool]:
     """Content streams in page order, following /Root → /Pages → /Kids → /Contents, each with its page's
     fonts (resources inherited from /Pages nodes); *fonts* collects the font tables. The flag is False when a
     limit stopped the walk before the last page."""
@@ -688,7 +969,7 @@ def _page_streams(objs: _Objects, deadline: float,
         return [], True
     pages = _refs_value(objs, objs.body(int(roots[-1])), b"Pages")
     fonts = fonts or _Fonts(objs, deadline)
-    out: List[Tuple[_Stream, Dict[bytes, FontTable]]] = []
+    out: List[Tuple[_Stream, PageFonts]] = []
     seen: Set[int] = set()
     stack: List[Tuple[int, bytes]] = [(num, b"") for num in reversed(pages[:1])]  # (node, inherited /Resources)
     visited = 0
@@ -746,7 +1027,7 @@ def _pdf_date(value: str) -> str:
     return out
 
 
-def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]]], deadline: float,
+def _collect(data: bytes, candidates: List[Tuple[_Stream, PageFonts]], deadline: float,
              shared: Optional[FontTable] = None) -> Tuple[str, int, bool]:
     """Text of the content streams among *candidates* (each with its page's fonts), in that order, how
     many streams gave text, and False when a size or time limit stopped the reading early. *shared* decodes
@@ -755,11 +1036,13 @@ def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]
     total = 0
     decoded = 0
     complete = True
-    font: List[Optional[FontTable]] = [None]
-    page_fonts: Optional[Dict[bytes, FontTable]] = None
+    carry = _Carry()
+    page_fonts: Optional[PageFonts] = None
     for s, fonts in candidates:
         if fonts is not page_fonts:  # a new page: no current font yet
-            page_fonts, font = fonts, [None if fonts else shared]
+            page_fonts, carry = fonts, _Carry(None if fonts else shared)
+            if pieces and not pieces[-1].endswith("\n"):
+                pieces.append("\n")  # a page ends a line
         if total > _MAX_OUT or time.monotonic() > deadline:
             complete = False
             break
@@ -769,7 +1052,7 @@ def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]
         raw = _decode(data[s.start:s.end], header)
         if raw is None or b"BT" not in raw:
             continue
-        text = _content_text(raw, deadline, fonts, font)
+        text = _content_text(raw, deadline, fonts, carry)
         if text.strip():
             pieces.append(text)
             total += len(text)
@@ -782,18 +1065,18 @@ def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]
     return re.sub(r"\n{3,}", "\n\n", joined).strip(), decoded, complete
 
 
-def _first_page_title(data: bytes, ordered: List[Tuple[_Stream, Dict[bytes, FontTable]]], deadline: float) -> str:
+def _first_page_title(data: bytes, ordered: List[Tuple[_Stream, PageFonts]], deadline: float) -> str:
     """The first page's largest-font text when it stands out from the body text and is short enough to be a
     title (an arXiv PDF has no /Info /Title; "Attention Is All You Need" rather than "1706.03762")."""
     runs: List[Tuple[float, str]] = []
-    font: List[Optional[FontTable]] = [None]
+    carry = _Carry()
     first_fonts = ordered[0][1] if ordered else None
     for s, fonts in ordered[:16]:
         if fonts is not first_fonts:
             break  # the second page
         raw = _decode(data[s.start:s.end], s.header)
         if raw is not None and b"BT" in raw:
-            _content_text(raw, deadline, fonts, font, runs)
+            _content_text(raw, deadline, fonts, carry, runs)
     chars: Dict[float, int] = {}
     for size, piece in runs:
         if size > 0:
@@ -859,7 +1142,7 @@ def extract_pdf(data: bytes) -> Optional[PdfText]:
     joined, decoded, complete = _collect(data, ordered, deadline) if ordered else ("", 0, True)
     page_order = _readable(joined)
     if not page_order:  # no usable page tree (or its streams are unreadable): every stream in file order
-        no_fonts: Dict[bytes, FontTable] = {}
+        no_fonts: PageFonts = {}
         joined, decoded, complete = _collect(data, [(s, no_fonts) for s in streams], deadline, _shared_table(objs, fonts))
         complete = complete and scanned
     else:
