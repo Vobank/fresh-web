@@ -854,6 +854,10 @@ def run_research(
                 idx, cand = futures.pop(fut)
                 try:
                     page = fut.result()
+                    if scope.active and not scope.allows(page.final_url or cand.url):
+                        # The search result was in scope, the page it redirected to is not: not cited.
+                        host = host_of(page.final_url) or "?"
+                        raise FetchError("scope", f"redirected outside the domain scope (to {host})")
                     if len(page.text.strip()) < 200:
                         raise FetchError("empty", "no readable text (JavaScript-only page, paywall or binary)")
                     passages = split_passages(page.text[:80000])

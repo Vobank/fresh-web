@@ -277,6 +277,31 @@ class ToolScopeTests(unittest.TestCase):
         self.assertIn("Domains: include python.org · exclude wikipedia.org (with subdomains) · filtered out 2", out)
         self.assertNotIn("evilpython.org", out)
 
+    def test_research_does_not_cite_a_redirect_out_of_scope(self):
+        text = "Python 3.15 was released on October 1, 2026 with a new JIT compiler and faster startup. " * 5
+        results = [SearchResult("Moved", "https://python.org/old-news"),
+                   SearchResult("Notes", "https://docs.python.org/3/whatsnew/3.15.html")]
+
+        def at(url, final):
+            return Page(url=url, final_url=final, status=200, content_type="text/html", kind="html", text=text,
+                        title="What's New In Python 3.15")
+
+        pages = {results[0].url: at(results[0].url, "https://www.evil.example/landing"),
+                 results[1].url: at(results[1].url, "https://docs.python.org/3/whatsnew/3.15.html")}
+        res = run_research(FakeRuntime(results, pages), "When was Python 3.15 released?", kind="web",
+                           include_domains=["python.org"])
+        self.assertEqual([s.result.url for s in res.sources], [results[1].url])
+        self.assertEqual([(c.url, why) for c, why in res.failures],
+                         [(results[0].url, "redirected outside the domain scope (to evil.example)")])
+        self.assertNotIn("evil.example/landing", format_research(res))
+        # Excluded domains too; without a scope a redirect is followed and cited as before.
+        res = run_research(FakeRuntime(results, pages), "When was Python 3.15 released?", kind="web",
+                           exclude_domains=["evil.example"])
+        self.assertEqual([c.url for c, _ in res.failures], [results[0].url])
+        res = run_research(FakeRuntime(results, pages), "When was Python 3.15 released?", kind="web")
+        self.assertEqual(len(res.sources), 2)
+        self.assertEqual(res.failures, [])
+
     def test_research_with_nothing_in_scope_says_so(self):
         results = [SearchResult("Wiki", "https://en.wikipedia.org/wiki/Python")]
         res = run_research(FakeRuntime(results, {}), "python release", kind="web", include_domains=["python.org"])
