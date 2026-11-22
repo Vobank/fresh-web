@@ -83,6 +83,24 @@ class TextTests(unittest.TestCase):
         kyoto = "Киото — город в Японии, древняя столица. Население Киото составляет около 1,46 миллиона человек."
         self.assertFalse(on_topic(coverage("Какова численность населения Токио", "Киото", kyoto)))
 
+    def test_foreign_stopwords_that_are_english_words(self):
+        # Kept in English questions...
+        for question, term in (("YAML comment syntax", "comment"), ("best OS for programming", "os"),
+                               ("LA weather forecast", "la"), ("em vs rem CSS", "em"), ("DES encryption key length", "des"),
+                               ("pour over coffee ratio", "pour"), ("actual size of the moon", "actual"),
+                               ("COM port Windows 11", "com"), ("AUX input not working", "aux"),
+                               ("von Neumann architecture", "von"), ("Smith et al. 2020", "et")):
+            self.assertIn(term, tokenize(question), question)
+        # ...dropped where the question reads as that language.
+        self.assertEqual(tokenize("¿Cuál es la población de Madrid?"), ["población", "madrid"])
+        self.assertEqual(tokenize("cual es la poblacion de madrid"), ["poblacion", "madrid"])
+        self.assertEqual(tokenize("Quelle est la population de Tokyo ?"), ["population", "tokyo"])
+        self.assertEqual(tokenize("Comment installer Python sur Windows avec pip ?"), ["installer", "python", "window", "pip"])
+        self.assertEqual(tokenize("Qual é a população dos Estados Unidos?"), ["população", "estado", "unido"])
+        self.assertEqual(tokenize("Wann war die Wiedervereinigung?"), ["wiedervereinigung"])
+        # One unambiguous word is not enough: German "hat" stays in "Welche Einwohnerzahl hat Tokio?".
+        self.assertEqual(tokenize("Welche Einwohnerzahl hat Tokio?"), ["einwohnerzahl", "hat", "tokio"])
+
     def test_possessives_and_elision(self):
         def coverage(question, title, text):
             src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))

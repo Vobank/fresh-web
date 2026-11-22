@@ -29,8 +29,8 @@ STOPWORDS = set(
 )
 # Question and function words of other languages the tool is asked in ("Какова численность населения
 # Токио", "¿Cuál es la población de Tokio?"): left in, they count as topic terms a relevant page may
-# not contain, and good sources are dropped as off-topic. Words that are also English topic words
-# (German "hat", "war", "mit", "die"; Spanish "son") are deliberately not listed.
+# not contain, and good sources are dropped as off-topic. Cyrillic and Arabic words cannot be English
+# topic words, so they are always dropped.
 STOPWORDS |= set(
     """какова каков каково каковы какой какая какое какие каких каким какую сколько когда где кто что чем
     почему зачем как ли это этот эта эти есть был была было были для или но не на по от до из за при про
@@ -38,17 +38,35 @@ STOPWORDS |= set(
     сейчас сегодня текущий текущая расскажи скажи объясни покажи найди пожалуйста
     яка який яке які якою скільки коли хто чому чи це цей ця ці був була було були та від або але
     найновіша найновіший остання останній розкажи скажіть ласка
-    welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das des
-    ein eine einen einem einer und oder von zu im für auf aus bei nach es aktuelle aktuellen neueste
-    neuesten heute bitte gibt
-    cuál cuáles cual cuales qué quién quiénes cómo como cuándo cuando dónde donde cuánto cuánta cuántos
-    cuántas por para el la los las una unos unas de del en es se su sus más actual último última hoy dime con
-    quel quelle quels quelles qui que quoi comment quand où pourquoi combien est sont le les une du et ou
-    au aux pour sur avec dans ce cette ces actuel actuelle dernier dernière aujourd'hui
-    qual quais quem quando onde quanto quanta quantos quantas porque são os uma em na nos nas dos das
-    com atual hoje
+    de
     ما ماذا كم متى أين اين كيف هل لماذا من في على هو هي عن إلى الى أي التي الذي هذا هذه""".split()
 )
+# Latin-script languages: words of the first set cannot be English topic words and are always dropped.
+# Words of the second set are also English words or abbreviations ("YAML comment syntax", "best OS for
+# programming", "LA weather", "em vs rem", "DES encryption", "von Neumann"), so they are dropped only
+# from a text that reads as that language (see _foreign_languages).
+_LANG_WORDS: Dict[str, Tuple[str, str]] = {
+    "es": ("""cuál cuáles cual cuales qué quién quiénes cómo como cuándo cuando dónde donde cuánto cuánta cuántos
+           cuántas por una unos unas sus más último última hoy""",
+           "la los las el del su son con para dime actual es en se"),
+    "fr": ("""quel quelle quels quelles qui que quoi quand où pourquoi combien sont une ou avec dans cette ces
+           actuel actuelle dernier dernière aujourd'hui""",
+           "comment pour des est aux le les du au ce sur la en se et"),
+    "pt": ("qual quais quem quando onde quantos quantas porque são uma nos das atual hoje",
+           "os em na nas dos com para quanto quanta"),
+    "de": ("""welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das ein
+           eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt""",
+           "im aus die war hat mit des von es"),
+}
+# Letters that mark a text as the language ("población", "l'été", "população", "Größe").
+_LANG_LETTERS = {"es": "ñáéíóú¿¡", "fr": "àâçèéêëîïôûùœ", "pt": "ãõçáâêéíóôú", "de": "äöüß"}
+_LANG_OF: Dict[str, List[Tuple[str, bool]]] = {}  # word -> [(language, ambiguous)]
+for _lang, (_plain, _ambiguous) in _LANG_WORDS.items():
+    STOPWORDS.update(_plain.split())
+    for _w in _plain.split():
+        _LANG_OF.setdefault(_w, []).append((_lang, False))
+    for _w in _ambiguous.split():
+        _LANG_OF.setdefault(_w, []).append((_lang, True))
 # French and Italian elision ("l'Australie", "qu'est-ce", "dell'Italia"): the article is not part of the word.
 _ELISION = {"l", "d", "qu", "j", "n", "s", "c", "m", "t", "jusqu", "lorsqu", "puisqu", "dell", "all", "un", "nell",
             "sull", "dall", "quest"}
@@ -121,7 +139,11 @@ def tokenize(text: str) -> List[str]:
         text = _JA_REQUEST.sub(" ", text)
     if "’" in text or "ʼ" in text:  # typographic apostrophes: "Tokyo’s", "l’Australie"
         text = text.replace("’", "'").replace("ʼ", "'")
-    for m in _TOKEN.finditer(text.lower()):
+    text = text.lower()
+    plain: Dict[str, int] = {}  # language -> how many of its always-dropped words the text has
+    ambiguous: Dict[str, int] = {}
+    held: List[Tuple[int, str]] = []  # (position in out, word) of words that are stopwords only in some languages
+    for m in _TOKEN.finditer(text):
         kind = m.lastgroup
         raw = m.group()
         if kind == "han":
@@ -138,10 +160,33 @@ def tokenize(text: str) -> List[str]:
             _bigrams(raw, out)
             continue
         w = _normalize_word(raw)
+        langs = _LANG_OF.get(w)
+        if langs:
+            for lang, amb in langs:
+                counts = ambiguous if amb else plain
+                counts[lang] = counts.get(lang, 0) + 1
         if len(w) < 2 or w in STOPWORDS:
             continue
+        if langs:
+            held.append((len(out), w))
         out.append(_stem(w))
+    if held:
+        foreign = _foreign_languages(text, plain, ambiguous)
+        drop = {i for i, w in held if any(amb and lang in foreign for lang, amb in _LANG_OF[w])}
+        if drop:
+            out = [t for i, t in enumerate(out) if i not in drop]
     return out
+
+
+def _foreign_languages(text: str, plain: Dict[str, int], ambiguous: Dict[str, int]) -> Set[str]:
+    """Languages the (lower-cased) text reads as: two of the language's unambiguous function words
+    ("cuántos … tiene", "wie viele"), or one together with the language's letters ("quel" + "é") or with two
+    of its ambiguous words ("quelle est la"); "¿" or "¡" alone marks Spanish."""
+    found = {"es"} if ("¿" in text or "¡" in text) else set()
+    for lang, n in plain.items():
+        if n >= 2 or n + ambiguous.get(lang, 0) >= 3 or any(c in text for c in _LANG_LETTERS[lang]):
+            found.add(lang)
+    return found
 
 
 def _normalize_word(raw: str) -> str:
