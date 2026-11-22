@@ -27,6 +27,30 @@ STOPWORDS = set(
     further once also vs versus get got latest new news recent recently today current currently please tell me
     explain give find show list best way ways use using""".split()
 )
+# Question and function words of other languages the tool is asked in ("Какова численность населения
+# Токио", "¿Cuál es la población de Tokio?"): left in, they count as topic terms a relevant page may
+# not contain, and good sources are dropped as off-topic. Words that are also English topic words
+# (German "hat", "war", "mit", "die"; Spanish "son") are deliberately not listed.
+STOPWORDS |= set(
+    """какова каков каково каковы какой какая какое какие каких каким какую сколько когда где кто что чем
+    почему зачем как ли это этот эта эти есть был была было были для или но не на по от до из за при про
+    самый самая самое самые последний последняя последнее последние последней новый новая новое новые
+    сейчас сегодня текущий текущая расскажи скажи объясни покажи найди пожалуйста
+    яка який яке які якою скільки коли хто чому чи це цей ця ці був була було були та від або але
+    найновіша найновіший остання останній розкажи скажіть ласка
+    welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das des
+    ein eine einen einem einer und oder von zu im für auf aus bei nach es aktuelle aktuellen neueste
+    neuesten heute bitte gibt
+    cuál cuáles cual cuales qué quién quiénes cómo como cuándo cuando dónde donde cuánto cuánta cuántos
+    cuántas por para el la los las una unos unas de del en es se su sus más actual último última hoy dime con
+    quel quelle quels quelles qui que quoi comment quand où pourquoi combien est sont le les une du et ou
+    au aux pour sur avec dans ce cette ces actuel actuelle dernier dernière aujourd'hui
+    qual quais quem quando onde quanto quanta quantos quantas porque são os uma em na nos nas dos das
+    com atual hoje
+    ما ماذا كم متى أين اين كيف هل لماذا من في على هو هي عن إلى الى أي التي الذي هذا هذه""".split()
+)
+# Japanese request phrases ("…を教えてください" = "please tell me …"): 教 would otherwise be a topic term.
+_JA_REQUEST = re.compile("を?教えて(?:ください|下さい|くれ)?|を?知りたい(?:です)?")
 _QUESTION_NUMERIC = re.compile(r"\b(when|latest|recent|new|release[sd]?|version|price|cost|how (many|much)|date|year|number|percent|rate)\b", re.I)
 _UNREADABLE_HOSTS = ("youtube.com", "youtu.be", "x.com", "twitter.com", "instagram.com", "facebook.com", "tiktok.com", "linkedin.com")
 _QUESTION_NUMERIC_CJK = re.compile(r"多少|几|幾|何人|何年|何時|何回|いつ|いくら|얼마|몇|언제")
@@ -60,6 +84,9 @@ _CJK_STOP = set(
 _HANGUL_SUFFIXES = ("입니까", "입니다", "인가요", "에서는", "에서", "으로", "에게", "까지", "부터", "한테", "은", "는",
                     "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만")
 
+_HIRAGANA_ONLY = re.compile(f"[{_HIRAGANA}]+")
+_CYRILLIC = re.compile("[а-яёіїєґ]")
+
 READ_DEADLINE = 40.0
 
 
@@ -87,6 +114,8 @@ def _han_tokens(run: str, out: List[str]) -> None:
 
 def tokenize(text: str) -> List[str]:
     out: List[str] = []
+    if "教" in text or "知" in text:
+        text = _JA_REQUEST.sub(" ", text)
     for m in _TOKEN.finditer(text.lower()):
         kind = m.lastgroup
         raw = m.group()
@@ -119,7 +148,11 @@ def _key_terms(terms: List[str]) -> List[str]:
     bigrams adds nothing (北京 already stands for 北 and 京) and would make unrelated pages look on-topic."""
     distinct = list(dict.fromkeys(terms))
     inside = {c for t in distinct if len(t) > 1 and t[0] > "　" for c in t}
-    return [t for t in distinct if not (len(t) == 1 and t in inside)]
+    out = [t for t in distinct if not (len(t) == 1 and t in inside)]
+    # Hiragana-only bigrams are mostly particles and endings bridged together (東京は|どこ → "はど",
+    # の|く → "のく", いくら → "いく"): they are not topic words. Kept only when nothing else is left.
+    content = [t for t in out if not _HIRAGANA_ONLY.fullmatch(t)]
+    return content or out
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
@@ -229,6 +262,11 @@ def _has_term(term: str, vocab: set) -> bool:
         return True
     if any(c.isdigit() for c in term):  # "3.14" also matches "3.14.0"
         return any(v.startswith(term + ".") for v in vocab)
+    if len(term) >= 5 and _CYRILLIC.match(term):
+        # Russian and Ukrainian inflect the ending ("населения" ~ "население", "численность" ~
+        # "численности"): words sharing the stem without the last two letters match.
+        stem = term[:-2]
+        return any(v.startswith(stem) and len(v) - len(stem) <= 4 for v in vocab)
     if len(term) >= 4:  # cheap stemming: "release" ~ "released", "releasing"
         return any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab)
     return False

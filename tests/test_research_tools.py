@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 
 from fresh_web.fetcher import FetchError
 from fresh_web.reader import Page
-from fresh_web.research import (BM25, SourcePassages, on_topic, pick_candidates, run_research, split_passages, tokenize,
-                                topic_coverage)
+from fresh_web.research import (BM25, SourcePassages, _key_terms, on_topic, pick_candidates, run_research, split_passages,
+                                tokenize, topic_coverage)
 from fresh_web.search import SearchOutcome, SearchResult
 from fresh_web.tools import TOOLS, call_tool, format_page, format_search
 
@@ -48,11 +48,40 @@ class TextTests(unittest.TestCase):
         self.assertFalse(on_topic(coverage("北京的人口是多少", "上海", shanghai)))
         self.assertTrue(on_topic(coverage("서울의 인구는 얼마입니까", "서울", "서울특별시의 인구는 약 940만 명이다. " * 3)))
         self.assertFalse(on_topic(coverage("서울의 인구는 얼마입니까", "부산", "부산광역시의 인구는 약 330만 명이다. " * 3)))
+        # Hiragana-only bigrams (particles bridged together) and "…を教えてください" are not topic words.
+        self.assertEqual(_key_terms(tokenize("パイソンの最新版を教えてください")), ["パイ", "イソ", "ソン", "最新", "新版"])
+        self.assertEqual(_key_terms(tokenize("iPhone 17の価格はいくらですか")), ["iphone", "17", "価格"])
+        self.assertTrue(on_topic(coverage("パイソンの最新版を教えてください", "パイソン 3.14 リリース",
+                                          filler + "\n\nパイソンの最新バージョンは3.14で、10月に公開された。\n\n" + filler)))
+        self.assertTrue(on_topic(coverage("iPhone 17の価格はいくらですか", "iPhone 17 発表",
+                                          "iPhone 17の価格は12万9800円からとなる。新色も追加された。" * 2)))
+        self.assertFalse(on_topic(coverage("iPhone 17の価格はいくらですか", "Pixel 10 発表",
+                                           "Pixel 10は来月発売され、ケースもいくつかある。" * 2)))
         # BM25 ranks the matching passage first.
         docs = [tokenize(t) for t in ("北京市常住人口为2189万人", "上海的天气很好", "北京烤鸭很好吃")]
         scores = [BM25(docs).score(tokenize("北京的人口是多少"), d) for d in docs]
         self.assertEqual(scores.index(max(scores)), 0)
         self.assertEqual(scores[1], 0.0)
+
+    def test_question_words_and_inflection_in_other_languages(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        for question, terms in (("Какова численность населения Токио", ["численность", "населения", "токио"]),
+                                ("¿Cuál es la población de Tokio?", ["población", "tokio"]),
+                                ("Welche Einwohnerzahl hat Tokio?", ["einwohnerzahl", "hat", "tokio"]),
+                                ("Quelle est la population de Tokyo ?", ["population", "tokyo"]),
+                                ("Qual é a população de Tóquio?", ["população", "tóquio"]),
+                                ("Яка чисельність населення Токіо?", ["чисельність", "населення", "токіо"]),
+                                ("ما هو عدد سكان طوكيو", ["عدد", "سكان", "طوكيو"])):
+            self.assertEqual(_key_terms(tokenize(question)), terms, question)
+        # ru.wikipedia "Большой Токио": other case endings than the question's
+        tokyo = ("Большой Токио — крупнейшая городская агломерация мира. Население агломерации составляет около "
+                 "37 миллионов человек; по численности жителей она опережает Джакарту и Дели.")
+        self.assertEqual(coverage("Какова численность населения Токио", "Большой Токио", tokyo), 1.0)
+        kyoto = "Киото — город в Японии, древняя столица. Население Киото составляет около 1,46 миллиона человек."
+        self.assertFalse(on_topic(coverage("Какова численность населения Токио", "Киото", kyoto)))
 
     def test_split_passages(self):
         text = "# Heading\n\nShort para one.\n\n" + ("A sentence that goes on. " * 80) + "\n\nTail paragraph here."
