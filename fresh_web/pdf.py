@@ -337,13 +337,23 @@ def _info_string(objs: _Objects, info: bytes, key: bytes) -> str:
 
 def _pdf_date(value: str) -> str:
     """``D:20170612001231+02'00'`` → ``2017-06-12T00:12:31+02:00`` (or "")."""
-    m = re.match(r"(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?\s*(Z|[+-]\d{2}'?\d{2}'?|[+-]\d{2})?", value)
+    # Some producers write ISO dates ("D:2023-01-01", "2023-01-01T10:00:00+02:00"); without this branch
+    # "-01" after the year was read as a -01:00 offset and month/day were lost.
+    m = re.match(r"(?:D:)?(\d{4})-(\d{2})(?:-(\d{2}))?(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}:?\d{2}|[+-]\d{2})?\s*$",
+                 value)
+    if not m:
+        m = re.match(r"(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?\s*(Z|[+-]\d{2}'?\d{2}'?|[+-]\d{2})?(?![\d-])", value)
     if not m:
         return ""
     y, mo, d, hh, mi, ss, tz = m.groups()
-    out = f"{y}-{mo or '01'}-{d or '01'}T{hh or '00'}:{mi or '00'}:{ss or '00'}"
+    mo, d, hh, mi, ss = mo or "01", d or "01", hh or "00", mi or "00", ss or "00"
+    if not (1 <= int(mo) <= 12 and 1 <= int(d) <= 31 and int(hh) <= 23 and int(mi) <= 59 and int(ss) <= 60):
+        return ""
+    out = f"{y}-{mo}-{d}T{hh}:{mi}:{ss}"
     if tz and tz != "Z":
         digits = re.sub(r"\D", "", tz)
+        if int(digits[:2]) > 14 or int(digits[2:4] or 0) > 59:
+            return ""
         out += f"{tz[0]}{digits[:2]}:{(digits[2:4] or '00')}"
     else:
         out += "+00:00"

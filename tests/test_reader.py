@@ -354,6 +354,16 @@ class PdfTests(unittest.TestCase):
         self.assertEqual(sorted(objs.packed), [1, 2])  # /N 2: the third entry is not indexed
         self.assertEqual(objs.body(1), b"<<a>")
 
+    def test_pdf_dates(self):
+        from fresh_web.pdf import _pdf_date
+
+        self.assertEqual(_pdf_date("D:20170612001231+02'00'"), "2017-06-12T00:12:31+02:00")
+        self.assertEqual(_pdf_date("D:2023-01-01"), "2023-01-01T00:00:00+00:00")  # not a -01:00 offset
+        self.assertEqual(_pdf_date("D:2023-05-17"), "2023-05-17T00:00:00+00:00")
+        self.assertEqual(_pdf_date("2023-05-17T10:20:30+02:00"), "2023-05-17T10:20:30+02:00")
+        self.assertEqual(_pdf_date("D:20231345996161Z"), "")  # month 13: not a date
+        self.assertEqual(_pdf_date("D:2026"), "2026-01-01T00:00:00+00:00")
+
 
 if __name__ == "__main__":
     unittest.main()
