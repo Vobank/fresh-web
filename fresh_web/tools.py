@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -209,6 +210,26 @@ def _slice(text: str, start: int, max_chars: int) -> Tuple[str, int]:
     return text[start:end].strip("\n"), end
 
 
+_FENCE_LINE = re.compile(r"^[^\S\n]*(?:```|~~~)", re.MULTILINE)
+_LINE_CONTEXT = 300  # characters of a cut line, outside the slice, checked together with it
+
+
+def _flag_slice(text: str, start: int, end: int, chunk: str) -> Tuple[str, int]:
+    """flag_injections for ``chunk == text[start:end].strip("\\n")``, judging cut lines whole."""
+    window = text[start:end]
+    s = start + len(window) - len(window.lstrip("\n"))
+    e = s + len(chunk)
+    lead = tail = ""
+    if s > 0 and text[s - 1] != "\n":
+        nl = text.rfind("\n", max(0, s - _LINE_CONTEXT), s)
+        lead = text[(nl + 1) if nl >= 0 else max(0, s - _LINE_CONTEXT):s]
+    if e < len(text) and text[e] != "\n":
+        nl = text.find("\n", e, e + _LINE_CONTEXT)
+        tail = text[e:nl if nl >= 0 else e + _LINE_CONTEXT]
+    in_code = len(_FENCE_LINE.findall(text, 0, s)) % 2 == 1
+    return flag_injections(chunk, lead=lead, tail=tail, in_code=in_code)
+
+
 def _untrusted(text: str, source: str, flag: bool) -> Tuple[str, int]:
     """Flag instruction-like lines, then wrap the text in an envelope. Returns (block, flagged)."""
     flagged = 0
@@ -222,12 +243,15 @@ def format_page(page: Page, start: int, max_chars: int, flag: bool = True, now: 
     site, redirect target, text) is inside it."""
     now = now or _now()
     text = page.text
-    flagged = 0
-    if flag:
-        text, flagged = flag_injections(text)
     total = len(text)
     past_end = start > total
     chunk, end = _slice(text, min(start, total), max_chars)
+    flagged = 0
+    if flag and chunk:
+        # Only the returned slice is checked (offsets refer to the unmarked text, so they stay
+        # the same on every call): scanning the whole page on every call and every pagination
+        # step cost seconds on adversarial pages.
+        chunk, flagged = _flag_slice(text, min(start, total), end, chunk)
     head: List[str] = [f"URL: {display_url(page.url)}"]
     dates = []
     if page.published_dt:

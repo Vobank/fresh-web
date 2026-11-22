@@ -128,19 +128,29 @@ def looks_like_injection(line: str) -> bool:
     return bool(_INJECTION_RE.search(line))
 
 
-def flag_injections(text: str) -> Tuple[str, int]:
-    """Prefix suspicious lines with a visible marker. Returns (text, number_flagged)."""
+def flag_injections(text: str, lead: str = "", tail: str = "", in_code: bool = False) -> Tuple[str, int]:
+    """Prefix suspicious lines with a visible marker. Returns (text, number_flagged).
+
+    For a slice of a longer text: *lead* / *tail* are the parts of the first / last line that
+    lie outside the slice (checked with it, never returned), and *in_code* says whether the
+    slice starts inside a fenced code block.
+    """
     if not text:
         return text, 0
     lines = text.split("\n")
     count = 0
-    in_code = False
+    last = len(lines) - 1
     for i, line in enumerate(lines):
         stripped = line.lstrip()
         if stripped.startswith("```") or stripped.startswith("~~~"):
             in_code = not in_code
             continue
-        if looks_like_injection(line):
+        probe = line
+        if i == 0 and lead:
+            probe = lead + probe
+        if i == last and tail:
+            probe = probe + tail
+        if looks_like_injection(probe):
             count += 1
             # Code blocks are flagged too, but the marker must not break the fence.
             lines[i] = (FLAG + line) if not in_code else (line + "    # " + FLAG.strip())
