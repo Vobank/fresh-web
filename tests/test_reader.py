@@ -572,6 +572,33 @@ class PdfTests(unittest.TestCase):
                                  "a total of 44 case-patients with pneumonia", "2024年1月",
                                  "A new line: the baseline moved, a slight shift did not."])
 
+    def test_literal_string_escapes(self):
+        from fresh_web.pdf import _unescape_literal
+
+        self.assertEqual(_unescape_literal(b"a\\n\\r\\t\\b\\f\\(\\)\\\\b"), "a\n\r\t\b\f()\\b")
+        self.assertEqual(_unescape_literal(b"\\101\\1012\\7\\0539\\777"), "AA2\x07+9\xff")  # 1-3 octal digits
+        self.assertEqual(_unescape_literal(b"con\\\ntinued \\\r\nline, \\x kept, end\\"), "continued \nline, x kept, end\\")
+        started = time.monotonic()
+        self.assertEqual(len(_unescape_literal(b"a" * 4_000_000 + b"\\n")), 4_000_001)  # was a Python loop per byte
+        self.assertLess(time.monotonic() - started, 0.1)
+
+    def test_actual_text_replaces_the_glyphs_it_covers(self):
+        # Cairo (RFC PDFs) and Chrome wrap ligatures and symbols in /Span <</ActualText ...>> BDC ... EMC; a glyph with
+        # no /ToUnicode entry is read from it. Nested and plain (BMC) sequences, a UTF-16 and a PDFDocEncoding text.
+        content = (b"BT /F1 12 Tf 72 700 Td (The ) Tj /Span <</Lang (en) /ActualText <FEFF00660069> /MCID 3>> BDC "
+                   b"/F2 12 Tf <0123> Tj /Sub BMC <0456> Tj EMC EMC /F1 12 Tf (rst and the ) Tj "
+                   b"/Span <</ActualText (\\376\\377\\000f\\000l)>> BDC (\\002) Tj EMC (ow of the text continues.) Tj "
+                   b"/P BMC ( Plain marked content stays.) Tj EMC ET")
+        objects = [
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 10 0 R /F2 11 0 R >> >> /Contents 4 0 R >>", None),
+            (4, b"", content),
+            (10, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", None),
+            (11, b"<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H >>", None),
+        ]
+        self.assertEqual(extract_pdf(build_pdf(objects)).text,
+                         "The first and the flow of the text continues. Plain marked content stays.")
+
     def test_a_text_object_may_span_content_streams(self):
         objects = [(1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
                    (3, b"<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R] >>", None),

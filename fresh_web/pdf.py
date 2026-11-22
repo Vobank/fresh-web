@@ -41,36 +41,26 @@ def _unescape_literal(raw: bytes, text: bool = False) -> str:
     *text* string (/Info) that starts with a UTF-16 byte order mark is decoded as UTF-16."""
     if b"\\" not in raw:
         return _decode_bytes(raw, text)
-    out = bytearray()
-    i = 0
-    n = len(raw)
-    while i < n:
-        c = raw[i]
-        if c == 0x5C and i + 1 < n:  # backslash
-            nxt = raw[i + 1]
-            mapping = {ord("n"): 10, ord("r"): 13, ord("t"): 9, ord("b"): 8, ord("f"): 12,
-                       ord("("): 40, ord(")"): 41, ord("\\"): 92}
-            if nxt in mapping:
-                out.append(mapping[nxt])
-                i += 2
-                continue
-            if 0x30 <= nxt <= 0x37:
-                j = i + 1
-                digits = b""
-                while j < n and len(digits) < 3 and 0x30 <= raw[j] <= 0x37:
-                    digits += bytes([raw[j]])
-                    j += 1
-                out.append(int(digits, 8) & 0xFF)
-                i = j
-                continue
-            if nxt in (10, 13):
-                i += 2
-                continue
-            i += 1
-            continue
-        out.append(c)
-        i += 1
-    return _decode_bytes(bytes(out), text)
+    # Only the escapes are visited (the text between them is copied by the regex engine): a byte-by-byte Python loop
+    # took about half a second per 4 MB string.
+    return _decode_bytes(_ESCAPE.sub(_escaped, raw), text)
+
+
+_ESCAPE = re.compile(rb"\\([0-7]{1,3}|.?)", re.DOTALL)
+# \n \r \t \b \f \( \) \\; a backslash before a line break continues the string on the next line
+_ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f", b"(": b"(", b")": b")", b"\\": b"\\",
+            b"\n": b"", b"\r": b"", b"": b"\\"}  # a lone backslash at the very end stays
+
+
+def _escaped(m: "re.Match[bytes]") -> bytes:
+    """One escape sequence of a literal string: \\ddd is an octal code; a backslash before any other byte is dropped."""
+    code = m.group(1)
+    known = _ESCAPES.get(code)
+    if known is not None:
+        return known
+    if code[0] < 0x38 and code[0] >= 0x30:
+        return bytes([int(code, 8) & 0xFF])
+    return code
 
 
 def _decode_bytes(data: bytes, text: bool = False) -> str:
@@ -94,7 +84,10 @@ def _hex_string(raw: bytes, text: bool = False) -> str:
 
 
 _TOKEN_RE = re.compile(
-    rb"\("  # start of a literal string: scanned by hand in _tokens (any nesting, linear, no regex backtracking)
+    # A literal string without escapes or nested parentheses (most of them): one character class, so the regex
+    # engine scans it without backtracking and stops at the first "\", "(" or ")"; linear even when it never closes.
+    rb"\([^\\()]*\)"
+    rb"|\("  # start of any other literal string: scanned by hand in _tokens (any nesting, linear, no backtracking)
     rb"|<[0-9A-Fa-f\s]*>"  # hex string
     rb"|\[|\]"
     rb"|-?\d*\.?\d+"
@@ -114,26 +107,28 @@ def _tokens(stream: bytes):
     instead of a backtracking regex, which needed ~225 bytes of stack per character (a 4 MB string: ~0.9 GB)."""
     pos = 0
     while True:
-        m = _TOKEN_RE.search(stream, pos)
-        if m is None:
-            return
-        if m.group(0) != b"(":
-            pos = m.end()
-            yield m.group(0)
-            continue
-        depth = 1
-        for part in _LITERAL_PART.finditer(stream, m.end()):
-            c = part.group(0)
-            if c == b"(":
-                depth += 1
-            elif c == b")":
-                depth -= 1
-                if depth == 0:
-                    pos = part.end()
-                    break
+        for m in _TOKEN_RE.finditer(stream, pos):  # the regex engine walks the tokens; Python only sees each once
+            tok = m.group(0)
+            if tok != b"(":
+                yield tok
+                continue
+            depth = 1
+            for part in _LITERAL_PART.finditer(stream, m.end()):
+                c = part.group(0)
+                if c == b"(":
+                    depth += 1
+                elif c == b")":
+                    depth -= 1
+                    if depth == 0:
+                        pos = part.end()
+                        break
+            else:
+                return  # a string that never closes: nothing after it can be read reliably
+            yield stream[m.start():pos]
+            break  # go on scanning after the string
         else:
-            return  # a string that never closes: nothing after it can be read reliably
-        yield stream[m.start():pos]
+            return
+
 
 FontTable = Dict[int, str]  # character code -> text, for codes that Latin-1 would decode wrongly
 
@@ -199,7 +194,8 @@ def _cjk(ch: str) -> bool:
     """A Chinese or Japanese character (ideographs, kana, CJK punctuation, full-width forms): no spaces around it."""
     code = ord(ch) if ch else 0
     return 0x2E80 <= code <= 0x9FFF or 0xF900 <= code <= 0xFAFF or 0xFF00 <= code <= 0xFFEF
-_TEXT_OPS = frozenset([b"BT", b"ET", b"Tf", b"q", b"Q", b"cm", b"Tc", b"Tw", b"Tz", b"TL", b"Tj", b"TJ", b"'", b'"',
+_TEXT_OPS = frozenset([b"BMC", b"BDC", b"EMC",
+                       b"BT", b"ET", b"Tf", b"q", b"Q", b"cm", b"Tc", b"Tw", b"Tz", b"TL", b"Tj", b"TJ", b"'", b'"',
                        b"Td", b"TD", b"T*", b"Tm", b"Ts"])
 
 
@@ -299,6 +295,9 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
     moved = False  # a positioning operator came after the previous run
     newline = pen is not None and not in_text  # T*, ' or ", or a new content stream: a new line whatever the geometry
     previous = ""  # the last character drawn
+    marks: List[bool] = []  # open marked-content sequences (BMC/BDC ... EMC): True for one with /ActualText
+    hidden = 0  # how many open sequences carry /ActualText: glyphs inside them are not read
+    actual: Optional[str] = None  # the outermost /ActualText, until a run inside it has been drawn ("" after)
 
     def emit(piece: str, text: bool = False) -> None:
         out.append(piece)
@@ -337,7 +336,7 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
     def draw(parts: List[object]) -> None:
         """Draw the strings of a Tj or TJ as one run, then move the pen past their glyphs: a TJ number shifts the
         next glyph by thousandths of an em (one wider than 0.18 em is a word space, as the gap rule)."""
-        nonlocal tm, pen, pen_known, previous
+        nonlocal tm, pen, pen_known, previous, actual
         wide = isinstance(table, _Wide)
         chunks: List[object] = []  # the strings' codes: one-byte strings, or the bytes of two-byte codes
         cuts: List[int] = []  # where a TJ number makes a word space, counted in codes
@@ -369,6 +368,10 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
         else:
             text = chars.translate(decode)  # type: ignore[arg-type]
         width, count, spaces = metrics.advance(codes) if metrics is not None else (0.0, 0, 0)
+        if actual is not None:  # inside an /ActualText span: its text replaces the glyphs' (once, at the first run)
+            text, actual = actual, ""
+        elif hidden:
+            text = ""
         place(text[:1])
         emit(text, True)
         previous = text[-1:] or previous
@@ -421,6 +424,23 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
                 moved = True
             elif op == b"ET":  # not a line break: Word ends a text object after every run of a line
                 in_text = False
+            elif op in (b"BMC", b"BDC"):
+                # /Span <</ActualText (fi)>> BDC ... EMC: the producer's own text for the glyphs inside (a ligature,
+                # a hyphenated word, a symbol drawn as a picture of a letter)
+                text_of = next((operands[i + 1] for i in range(len(operands) - 1)
+                                if operands[i] == b"/ActualText" and isinstance(operands[i + 1], str)), None)
+                if len(marks) < 64:
+                    marks.append(text_of is not None)
+                    if text_of is not None:
+                        if not hidden:
+                            raw = text_of.encode("latin-1", "replace")  # type: ignore[union-attr]
+                            actual = _decode_bytes(raw, True).replace("\xa0", " ").replace("\x00", "")
+                        hidden += 1
+            elif op == b"EMC":
+                if marks and marks.pop():
+                    hidden -= 1
+                    if not hidden:
+                        actual = None
             elif op == b"Tf" and len(operands) >= 2 and isinstance(operands[-2], bytes):
                 if fonts:
                     font = fonts.get(operands[-2][1:])  # type: ignore[index]
