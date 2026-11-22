@@ -238,9 +238,13 @@ def _network_error(host: str, exc: Exception) -> FetchError:
         detail = str(getattr(exc, "verify_message", "") or getattr(exc, "reason", "") or exc)
         hint = ""
         if getattr(exc, "verify_code", 0) in (2, 20, 21) or "issuer" in detail.lower():
-            # Browsers fetch a missing intermediate certificate themselves (AIA); Python's ssl does not.
-            hint = ("; the server's certificate chain is probably incomplete (an intermediate certificate is "
-                    "missing), which browsers repair on their own but Python does not")
+            # Two usual causes: the server sends an incomplete chain (browsers fetch the missing intermediate
+            # themselves via AIA; Python's ssl does not), or the local trust store lacks the root (Windows
+            # installs roots on demand, when a browser or other CryptoAPI client first needs one).
+            hint = ("; either the server's certificate chain is incomplete (an intermediate certificate is "
+                    "missing, which browsers repair on their own but Python does not), or this computer's trust "
+                    "store lacks the root certificate (common on Windows, which installs root certificates on "
+                    "demand; opening the site once in Edge or Chrome usually adds it)")
         return FetchError("tls", f"{host}: TLS certificate could not be verified ({detail}){hint}")
     if isinstance(exc, ssl.SSLError):
         return FetchError("tls", f"{host}: TLS error: {exc.reason or exc}")

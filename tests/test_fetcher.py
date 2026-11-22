@@ -44,7 +44,8 @@ class ValidateUrlTests(unittest.TestCase):
         chain = _network_error("x.test", cert_error(20, "unable to get local issuer certificate"))
         self.assertEqual(chain.kind, "tls")
         self.assertIn("could not be verified (unable to get local issuer certificate)", str(chain))
-        self.assertIn("certificate chain is probably incomplete", str(chain))
+        self.assertIn("certificate chain is incomplete", str(chain))
+        self.assertIn("this computer's trust store lacks the root certificate", str(chain))  # Windows: roots on demand
         expired = _network_error("x.test", cert_error(10, "certificate has expired"))
         self.assertIn("(certificate has expired)", str(expired))
         self.assertNotIn("chain", str(expired))
