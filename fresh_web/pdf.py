@@ -13,9 +13,11 @@ crafted file cannot pin a CPU core or hold the GIL for long.
 from __future__ import annotations
 
 import re
+import sys
 import time
 import unicodedata
 import zlib
+from array import array
 from bisect import bisect_right
 from itertools import islice
 from dataclasses import dataclass
@@ -31,6 +33,7 @@ _NOT_CONTENT = re.compile(rb"/(?:Subtype\s*/(?:Image|XML|Type1C|CIDFontType0C|Op
                           rb"|Type\s*/(?:XObject|XRef|EmbeddedFile|Metadata|ObjStm)\b|Length[123]\b|FontFile)")
 _MAX_OUT = 4_000_000
 _TIME_BUDGET = 2.0  # seconds for one document
+_LITTLE = sys.byteorder == "little"
 
 
 def _unescape_literal(raw: bytes, text: bool = False) -> str:
@@ -108,6 +111,15 @@ class _Wide(dict):  # type: ignore[type-arg]
         return True  # even without a usable CMap the font's codes must not be read as Latin-1
 
 
+def _units(raw: bytes) -> "array[int]":
+    """Two-byte codes of a Type0 string, each on its own: decoding the bytes as UTF-16 joined a D800-DBFF code
+    and the DC00-DFFF code after it into one character, so two glyph numbers became one wrong code."""
+    units = array("H", raw[:len(raw) & ~1])
+    if _LITTLE:
+        units.byteswap()
+    return units
+
+
 def _codepage(codec: str, low: int, high: int) -> FontTable:
     out: FontTable = {}
     for code in range(low, high + 1):
@@ -145,8 +157,7 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
 
     def show(s: str) -> str:
         if isinstance(table, _Wide):  # pairs of bytes: each pair becomes one character whose ordinal is the code
-            raw = s.encode("latin-1", "replace")
-            return raw[:len(raw) & ~1].decode("utf-16-be", "surrogatepass").translate(table)
+            return "".join(map(chr, _units(s.encode("latin-1", "replace")))).translate(table)
         return s.translate(table or _WIN_ANSI)
 
     def emit(piece: str, text: bool = False) -> None:
@@ -475,6 +486,7 @@ def _differences(enc: bytes, start: int = 0) -> Tuple[FontTable, int]:
 
 
 _LIGATURE = re.compile("[ﬀ-ﬆ]")
+_BREAKS = {9: " ", 10: " ", 13: " "}
 
 
 def _unicode_hex(digits: bytes, raw: bool = False) -> Optional[str]:
@@ -484,6 +496,8 @@ def _unicode_hex(digits: bytes, raw: bool = False) -> Optional[str]:
     if len(digits) % 4 or not digits:
         return None
     text = bytes.fromhex(digits.decode("ascii")).decode("utf-16-be", errors="replace")
+    if not raw:
+        text = text.translate(_BREAKS)  # Chrome (Skia) maps its space glyph to <000D> or <0009>: a word space
     if not text or "�" in text or any(ord(c) < 0x20 for c in text):
         return None
     if not raw and _LIGATURE.search(text):  # the ﬁ ligature character: plain "fi" is searchable
@@ -525,9 +539,12 @@ def _to_unicode(cmap: bytes, wide: bool = False, limit: int = _MAX_CMAP_CODES) -
         for m in _BFRANGE[wide].finditer(block):
             lo, hi = int(m.group(1), 16), int(m.group(2), 16)
             count = max(0, hi - lo + 1)
-            work += count + 1
+            work += 1
             if work > limit:
                 return out, work
+            if work + count > limit:
+                continue  # one oversized range (<0000> <FFFF>) is skipped; the entries after it still count
+            work += count
             dst = m.group(3)
             if dst[:1] == b"[":
                 for i, item in enumerate(islice(_CMAP_DST.finditer(dst), count)):

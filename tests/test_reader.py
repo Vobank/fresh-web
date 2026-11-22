@@ -483,6 +483,26 @@ class PdfTests(unittest.TestCase):
         bare = build_pdf(objects[:5] + [(11, objects[5][1].replace(b" /ToUnicode 13 0 R", b""), None)])
         self.assertEqual([line for line in extract_pdf(bare).text.splitlines() if line][0], "This document the")
 
+    def test_two_byte_codes_are_read_one_by_one(self):
+        # Glyph numbers D800-DFFF are ordinary two-byte codes: decoding the string as UTF-16 joined <D800 DC00> into
+        # one character (U+10000), which the CMap does not map. A CMap destination that is a tab, CR or LF (Skia maps
+        # its space glyph that way) is a space; an oversized range is skipped without dropping the entries after it.
+        cmap = (b"begincmap\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+                b"4 beginbfchar\n<0101> <0061>\n<D800> <0062>\n<DC00> <0063>\n<0003> <000D>\nendbfchar\n"
+                b"3 beginbfrange\n<0000> <FFFF> <4E00>\n<0200> <0201> <0064>\n<0004> <0004> [<0009>]\nendbfrange\nendcmap")
+        content = (b"BT /F1 10 Tf 72 720 Td (A line of ordinary words before the two-byte font starts.) Tj ET "
+                   b"BT /F2 10 Tf 72 700 Td <0101 D800 DC00 0101 0003 0200 0201 0004 0101> Tj ET")
+        objects = [
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 10 0 R /F2 11 0 R >> >> /Contents 4 0 R >>", None),
+            (4, b"", content),
+            (10, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", None),
+            (11, b"<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /ToUnicode 13 0 R >>", None),
+            (13, b"", cmap),
+        ]
+        lines = [line for line in extract_pdf(build_pdf(objects)).text.splitlines() if line]
+        self.assertEqual(lines[1], "abca de a")
+
     def test_many_non_text_streams_do_not_hide_later_pages(self):
         # RFC 9110's PDF has 3,500 form XObjects (empty link appearances) before most page content: counting
         # them against the stream cap dropped the Abstract and the first sections without a word.
