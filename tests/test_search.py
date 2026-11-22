@@ -128,6 +128,15 @@ class ApiBackendTests(unittest.TestCase):
         HackerNews(fetcher).search("C++ modules", "any", 10)  # nothing optional
         self.assertNotIn("optionalWords", fetcher.calls[2][0])
 
+    def test_short_topic_words_are_not_optional(self):
+        from fresh_web.research import optional_words
+
+        # "C" and "7" are dropped from the topic terms for being short, but they are the topic.
+        self.assertEqual(optional_words("C vs Rust"), ["vs"])
+        self.assertEqual(optional_words("Windows 7 end of life"), ["of"])
+        self.assertEqual(optional_words("Is X a good idea"), ["Is", "a"])
+        self.assertEqual(optional_words("Qual é a capital do Brasil?"), ["Qual", "é", "a", "do"])
+
     def test_wikipedia(self):
         fetcher = FakeFetcher({"https://en.wikipedia.org/w/api.php": (200, JSON, fixture_bytes("wikipedia_search.json"))})
         results = Wikipedia(fetcher).search("transformer", "any", 5)

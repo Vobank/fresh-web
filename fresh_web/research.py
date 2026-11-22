@@ -60,7 +60,7 @@ _LANG_WORDS: Dict[str, Tuple[str, str]] = {
            "comment pour des est aux le les du au ce sur la en se et il un ma ne mon sa son mes ont elle ces"),
     "pt": ("""qual quais quem quando onde quantos quantas porque uma nos das atual hoje  têm há está estão
             ao aos pela pelos pelas seu sua seus suas mais isso isto também muito""",
-           "os em na nas dos com para quanto quanta da um pelo tem foi que do no são"),
+           "os em na nas dos com para quanto quanta da um pelo tem foi que do no são é"),
     "de": ("""welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das ein
            eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt
            viele viel vielen  nicht ich sie auch noch wird werden wurde wurden kann können über""",
@@ -235,14 +235,19 @@ def tokenize(text: str, query: bool = False) -> List[str]:
 def optional_words(question: str) -> List[str]:
     """The words of *question*, as written, that are not topic terms: stopwords and the question and
     function words of the language it reads as ("what", "is", "the", "¿Cuál", "es", "la"). Search APIs
-    that require every word (Algolia) are told these are optional. Empty when no topic term is left."""
+    that require every word (Algolia) are told these are optional. Empty when no topic term is left.
+    Short words that are dropped only for being short stay required: "C" in "C vs Rust", "7" in
+    "Windows 7 end of life"."""
     kept = set(tokenize(question, query=True))
     if not kept:
         return []
     out: List[str] = []
     for chunk in question.split():
         word = re.sub(r"^\W+|\W+$", "", chunk)
-        if word and "," not in word and not set(tokenize(chunk)) & kept and word not in out:
+        if not word or "," in word or word in out or set(tokenize(chunk)) & kept:
+            continue
+        w = _normalize_word(_prepare(word))
+        if w in STOPWORDS or w in _LANG_OF:
             out.append(word)
     return out
 
