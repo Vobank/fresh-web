@@ -542,22 +542,48 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     and a stray sidebar link can add the topic word somewhere else on the page; their best passages
     still score > 0, so relevance needs the terms close together, not merely somewhere in the page.
     """
-    q_terms = _key_terms(tokenize(question, query=True), question)
+    groups = _term_groups(question, _key_terms(tokenize(question, query=True), question))
     out: Dict[int, float] = {}
     for s in sources:
-        if not q_terms:
+        if not groups:
             out[s.index] = 1.0
             continue
         title = set(tokenize(s.page.title or s.result.title or ""))
         passages = [set(tokenize(p)) for p in raw[s.index]] or [set()]
-        best = 0
+        best = 0.0
         for i in range(len(passages)):
             window = title | passages[i] | (passages[i + 1] if i + 1 < len(passages) else set())
-            best = max(best, sum(1 for t in q_terms if _has_term(t, window)))
-            if best == len(q_terms):
+            best = max(best, sum(sum(1 for t in g if _has_term(t, window)) / len(g) for g in groups))
+            if best == len(groups):
                 break
-        out[s.index] = best / len(q_terms)
+        out[s.index] = best / len(groups)
     return out
+
+
+_KANA_HANGUL_RUN = re.compile(f"[{_KATAKANA}]+|[{_HIRAGANA}]+|[{_HANGUL}]+")
+
+
+def _term_groups(question: str, terms: List[str]) -> List[List[str]]:
+    """The coverage terms grouped by word: the bigrams of one kana or Hangul word ("ラーメン" → ラー, ーメ,
+    メン) count as one term together, so a page matching a long loanword is not taken for one that
+    matches most of the question. Han runs stay split: they often hold several words."""
+    run_of: Dict[str, int] = {}
+    if any(c >= "぀" for c in question):
+        for n, m in enumerate(_KANA_HANGUL_RUN.finditer(_prepare(question))):
+            for t in tokenize(m.group()):
+                run_of.setdefault(t, n)
+    groups: List[List[str]] = []
+    by_run: Dict[int, List[str]] = {}
+    for t in terms:
+        n = run_of.get(t)
+        if n is None:
+            groups.append([t])
+        elif n in by_run:
+            by_run[n].append(t)
+        else:
+            by_run[n] = [t]
+            groups.append(by_run[n])
+    return groups
 
 
 def on_topic(coverage: float) -> bool:

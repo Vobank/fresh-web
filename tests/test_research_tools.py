@@ -105,6 +105,16 @@ class TextTests(unittest.TestCase):
                                 ("Does size matter?", ["size", "matter"]), ("leap year", ["leap", "year"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
 
+    def test_kana_word_counts_once(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        ranking = "東京で今行くべきラーメン店を集計しました。1位は神田の醤油ラーメン専門店です。" * 2
+        history = "ラーメンの発祥は中国の麺料理とされ、日本では浅草の来々軒が最初の店といわれています。" * 2
+        self.assertFalse(on_topic(coverage("ラーメンの発祥はどこですか", "ラーメン人気店ランキング", ranking)))
+        self.assertTrue(on_topic(coverage("ラーメンの発祥はどこですか", "ラーメンの歴史", history)))
+
     def test_latin_and_arabic_endings(self):
         for term, word in (("paneli", "panelleri"), ("nufusu", "nufus"), ("fotowoltaika", "fotowoltaiczna"),
                            ("descobriu", "descobrimento"), ("روايه", "روايته"), ("روايه", "روايات")):
