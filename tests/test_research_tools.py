@@ -224,13 +224,25 @@ class TextTests(unittest.TestCase):
         warsaw = "Populacja stolicy w 2024 roku wynosiła około 1,86 miliona osób według danych GUS. " * 3
         self.assertTrue(on_topic(coverage("Ile wynosi populacja Krakowa w 2024 roku?", "Kraków w liczbach", krakow)))
         self.assertFalse(on_topic(coverage("Ile wynosi populacja Krakowa w 2024 roku?", "Populacja Warszawy", warsaw)))
-        # the stricter name rule: all but the last letter (two from 8 letters on), never a shorter page word
-        self.assertTrue(_has_term("krakowa", {"krakowie"}, stem=False, name_stem=True))
-        self.assertTrue(_has_term("warszawy", {"warszawie"}, stem=False, name_stem=True))
+        # the name rule: the same stem once a case ending is off, both ways; a bare page stem only for "-ów"
+        # (review #26: "Kolumbia" matched "Kolumbem", Columbus, on a five-letter shared beginning)
+        for term, word in (("krakowa", "krakowie"), ("krakowie", "krakowa"), ("krakowa", "krakow"),
+                           ("krakow", "krakowa"), ("krakow", "krakowie"), ("warszawy", "warszawie"),
+                           ("warszawa", "warszawy"), ("kolumbia", "kolumbii"), ("kolumbii", "kolumbia"),
+                           ("wroclaw", "wroclawiem"), ("lodz", "lodzi"), ("chopinowski", "chopinowskiego")):
+            self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
         for term, word in (("indiana", "indian"), ("colombia", "colombo"), ("romania", "romance"),
-                           ("krakowa", "krakow"), ("krakowa", "krakowskiego")):
+                           ("kolumbia", "kolumbem"), ("kolumbia", "kolumba"), ("kolumb", "kolumbia"),
+                           ("krakowa", "krakowskiego")):
             self.assertFalse(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
         self.assertFalse(_has_term("krakowa", {"krakowie"}, stem=False))  # only in a language that inflects names
+        colombia = ("Kolumbia uzyskała niepodległość od Hiszpanii 20 lipca 1810 roku, choć walki o niezależność "
+                    "trwały do 1819 roku. ") * 2
+        columbus = ("Krzysztof Kolumb wyruszył w 1492 roku. Razem z Kolumbem płynęło 90 marynarzy, a hiszpańskie "
+                    "kolonie uzyskała niepodległość dopiero po wiekach. ") * 2
+        question = "Kiedy Kolumbia uzyskała niepodległość?"
+        self.assertTrue(on_topic(coverage(question, "Historia Kolumbii", colombia)))
+        self.assertFalse(on_topic(coverage(question, "Wyprawy Krzysztofa Kolumba", columbus)))
 
     def test_latin_and_arabic_endings(self):
         for term, word in (("paneli", "panelleri"), ("nufusu", "nufus"), ("fotowoltaika", "fotowoltaiczna"),

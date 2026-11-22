@@ -588,6 +588,9 @@ def _has_term(term: str, vocab: set, stem: bool = True, name_stem: bool = False)
         stem = term[:-1]
         if any(v.startswith((stem + "ت", stem + "ات")) and len(v) - len(stem) <= 4 for v in vocab):
             return True
+    if name_stem and not stem and term.isalpha() and term[0] < "Ѐ":
+        # instead of the beginning rule below: "Kolumb" (Columbus) is not "Kolumbia"
+        return any(_same_name(term, v) for v in vocab if v[:4] == term[:4])
     if any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab):  # "release" ~ "released", "releasing"
         return True
     if stem and len(term) >= 6 and term.isalpha() and term[0] < "Ѐ":
@@ -600,16 +603,34 @@ def _has_term(term: str, vocab: set, stem: bool = True, name_stem: bool = False)
         head = term[:need]
         return any(v.startswith(head) and len(v) - need <= 6
                    and (len(v) >= len(term) or (len(v) == len(term) - 1 and term[-1] in "aeiouy")) for v in vocab)
-    if name_stem and not stem and len(term) >= 6 and term.isalpha() and term[0] < "Ѐ":
-        # Names inflect too (Polish "Krakowa" ~ "Krakowie", "Warszawy" ~ "Warszawie"), under a stricter rule: all
-        # but the last letter shared (the last two from 8 letters on) and a page word at most two letters longer,
-        # never shorter, so "Indiana" is still not "Indian", "Colombia" not "Colombo", "Romania" not "romance".
-        # Only in languages that inflect names: in English "Columbia" is not "Columbus", in French "Guyane" not
-        # "Guyana".
-        need = len(term) - (2 if len(term) >= 8 else 1)
-        head = term[:need]
-        return any(v.startswith(head) and len(term) <= len(v) <= len(term) + 2 for v in vocab)
     return False
+
+
+# Polish case endings of nouns and adjectives in names (Konkurs Chopinowski, Zielona Góra), longest first, as they
+# read after _fold ("ą" → "a", "ę" → "e"). "-ów" (genitive plural, folded "ow") is not one: a name ending in "-ów"
+# (Kraków, Rzeszów) has no ending in the nominative.
+_PL_ENDINGS = ("ami", "ach", "owi", "iem", "ego", "emu", "ych", "ich", "ymi", "imi", "om", "em", "ie", "iu", "ym",
+               "im", "ej", "a", "y", "i", "e", "u", "o")
+
+
+def _name_stems(word: str) -> Set[str]:
+    """*word* and what is left of it without one Polish case ending (at least four letters)."""
+    return {word} | {word[:-len(e)] for e in _PL_ENDINGS if word.endswith(e) and len(word) - len(e) >= 4}
+
+
+def _same_name(term: str, word: str) -> bool:
+    """Whether *word* is a case form of the name *term* in a language that inflects names (see
+    _NAME_INFLECTING): both have the same stem once a case ending is taken off ("Krakowa" ~ "Krakowie",
+    "Warszawy" ~ "Warszawie", "Kolumbii" ~ "Kolumbią"), so "Kolumbia" is not "Kolumbem" (Columbus), "Colombia"
+    not "Colombo", "Romania" not "romance". A page word that is the bare stem of the term counts only for a name
+    in "-ów", whose "ó" turns into "o" before an ending ("Krakowa" ~ "Kraków"): "Indiana" is not "Indian". Only
+    in languages that inflect names: in English "Columbia" is not "Columbus", in French "Guyane" not "Guyana"."""
+    if word == term:
+        return True
+    term_stems, word_stems = _name_stems(term), _name_stems(word)
+    if word in term_stems:  # the page has the bare stem
+        return word.endswith("ow")
+    return bool(term_stems & word_stems)
 
 
 def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, List[str]]) -> Dict[int, float]:
@@ -642,7 +663,7 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
             if names:
                 flat = window | title_joined | joined[i] | (joined[i + 1] if i + 1 < len(joined) else set())
                 found = {t for t in names
-                         if _has_term(t, window, False, name_stem) or _has_term(t.replace("-", ""), flat, False)}
+                         if _has_term(t, window, False, name_stem) or _has_term(t.replace("-", ""), flat, False, name_stem)}
             shares = [sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
                       for g in groups]
             score = sum(shares)
