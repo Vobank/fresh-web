@@ -158,6 +158,8 @@ def _prepare(text: str) -> str:
     """Lower-cased text with plain apostrophes, composed letters and Turkish İ as a plain i."""
     if "’" in text or "ʼ" in text:  # typographic apostrophes: "Tokyo’s", "l’Australie"
         text = text.replace("’", "'").replace("ʼ", "'")
+    if "‐" in text or "‑" in text:  # typographic and non-breaking hyphens: "GPT‑5", "Wi‑Fi"
+        text = text.replace("‐", "-").replace("‑", "-")
     if text.isascii():
         return text.lower()
     # Decomposed input ("Ju\u0308rgen") is composed first. Turkish dotted capital I lowers to "i" plus a
@@ -571,13 +573,22 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         if not groups:
             out[s.index] = 1.0
             continue
-        title = set(tokenize(s.page.title or s.result.title or ""))
+        title_text = s.page.title or s.result.title or ""
+        title = set(tokenize(title_text))
         passages = [set(tokenize(p)) for p in raw[s.index]] or [set()]
+        if names:  # names compare without their hyphens: Wi-Fi = WiFi = Wi–Fi
+            title_joined = _joined_words(title_text)
+            joined = [_joined_words(p) for p in raw[s.index]] or [set()]
         best = 0.0
+        found: Set[str] = set()
         for i in range(len(passages)):
             window = title | passages[i] | (passages[i + 1] if i + 1 < len(passages) else set())
-            score = sum(sum(1 for t in g if _has_term(t, window, t not in names)) / len(g) for g in groups)
-            if names and not any(_has_term(t, window, False) for t in names):
+            if names:
+                flat = window | title_joined | joined[i] | (joined[i + 1] if i + 1 < len(joined) else set())
+                found = {t for t in names if _has_term(t, window, False) or _has_term(t.replace("-", ""), flat, False)}
+            score = sum(sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
+                        for g in groups)
+            if names and not found:
                 score = min(score, len(groups) / 2)  # not on-topic without one of the question's names
             best = max(best, score)
             if best == len(groups):
@@ -586,7 +597,17 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     return out
 
 
-_CAPITALISED = re.compile(r"(?P<start>^|[.!?¿¡:;]\s*)?(?P<word>[^\W\d_][\w'’-]*)")
+_CAPITALISED = re.compile(r"(?P<start>^|[.!?¿¡:;]\s*)?(?P<word>[^\W\d_][\w'’‐‑-]*)")
+_HYPHENATED = re.compile(r"[^\W_]+(?:[-‐-–][^\W_]+)+")
+_DASHES = re.compile(r"[-‐-–]")
+
+
+def _joined_words(text: str) -> Set[str]:
+    """The hyphenated words of *text* written without their hyphens or dashes, as name terms compare
+    ("Wi-Fi", "Wi–Fi" → "wifi"; "GPT‒5" → "gpt5")."""
+    if not any(c in text for c in "-‐‑‒–"):
+        return set()
+    return {_stem(_fold(_DASHES.sub("", m.group()))) for m in _HYPHENATED.finditer(_prepare(text))}
 
 
 def _name_terms(question: str, terms: List[str]) -> Set[str]:
