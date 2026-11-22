@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Security
+- Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
 - Review #6: a crafted PDF object stream can no longer exhaust memory. Each `/ObjStm` index entry was copied up to
   256 KiB in advance, so a 34 KB file whose index pointed every entry at the same region allocated about 1.7 GB
   (5 GB for a 0.1 MB file). Entries are now kept as offsets and sliced when read, capped by `/N` and 100,000 in all,

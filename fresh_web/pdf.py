@@ -94,14 +94,46 @@ def _hex_string(raw: bytes, text: bool = False) -> str:
 
 
 _TOKEN_RE = re.compile(
-    rb"\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)"  # literal string (one nesting level)
+    rb"\("  # start of a literal string: scanned by hand in _tokens (any nesting, linear, no regex backtracking)
     rb"|<[0-9A-Fa-f\s]*>"  # hex string
     rb"|\[|\]"
     rb"|-?\d*\.?\d+"
     rb"|/[^\s/\[\]()<>{}%]*"  # a name: font resource (/F1), marked-content tag
-    rb"|[A-Za-z'\"*]+",
+    rb"|[A-Za-z'\"*]+"
+    # An escape outside a string is consumed as a pair. Without this, a literal that never closes and is full of
+    # "\(" made every "(" after a backslash start a fresh scan to the end of the stream: quadratic, inside one
+    # finditer step, so the time budget was never checked (a 631-byte PDF held the GIL for 2 minutes).
+    rb"|\\.",
     re.DOTALL,
 )
+_LITERAL_PART = re.compile(rb"\\.|[()]", re.DOTALL)
+
+
+def _tokens(stream: bytes):
+    """Content-stream tokens as bytes. A literal string is matched by counting parentheses (escapes skipped)
+    instead of a backtracking regex, which needed ~225 bytes of stack per character (a 4 MB string: ~0.9 GB)."""
+    pos = 0
+    while True:
+        m = _TOKEN_RE.search(stream, pos)
+        if m is None:
+            return
+        if m.group(0) != b"(":
+            pos = m.end()
+            yield m.group(0)
+            continue
+        depth = 1
+        for part in _LITERAL_PART.finditer(stream, m.end()):
+            c = part.group(0)
+            if c == b"(":
+                depth += 1
+            elif c == b")":
+                depth -= 1
+                if depth == 0:
+                    pos = part.end()
+                    break
+        else:
+            return  # a string that never closes: nothing after it can be read reliably
+        yield stream[m.start():pos]
 
 FontTable = Dict[int, str]  # character code -> text, for codes that Latin-1 would decode wrongly
 
@@ -354,10 +386,9 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
         a, b, c, d, e, f = lm
         lm = tm = (a, b, c, d, e + tx * a + ty * c, f + tx * b + ty * d)
 
-    for count, m in enumerate(_TOKEN_RE.finditer(stream)):
+    for count, tok in enumerate(_tokens(stream)):
         if count & 0x3FF == 0 and time.monotonic() > deadline:
             break
-        tok = m.group(0)
         first = tok[:1]
         if first == b"(":
             val: object = _unescape_literal(tok[1:-1])
