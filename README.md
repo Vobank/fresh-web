@@ -185,7 +185,7 @@ When another tool is the better pick: you need JavaScript-rendered pages, a larg
 - **Google News links are JavaScript redirects** and cannot be read. The result is marked and shows the publisher; search that site instead.
 - **Research relevance is lexical.** `web_research` ranks passages by term overlap, not by understanding, and may include weakly related sources; Claude must verify. Chinese, Japanese and Korean text is matched by character bigrams, without a dictionary.
 - **PDFs:** only simple text PDFs are extracted; scanned or complex PDFs may yield nothing (a hint suggests an HTML abstract page when one exists). Text follows the page tree; if that cannot be followed, it is in file order and a note says so.
-- Respecting `robots.txt` means some news sites cannot be read; the failure is reported. A site whose `robots.txt` answers with a server error or cannot be reached is skipped for 10 minutes (RFC 9309).
+- Respecting `robots.txt` means some news sites cannot be read; the failure is reported. A site whose `robots.txt` answers with a server error (5xx), or gives no answer within 8 seconds, is skipped for 2 minutes (RFC 9309) and the error says how long is left. If the host cannot be reached at all (DNS, connection, TLS), that network error is reported for the page itself; nothing is remembered.
 - **Pathological markup** (hundreds of thousands of elements, extreme nesting) is rendered within a fixed budget; if the
   budget runs out, the text is cut short and a note says so.
 - **JSON-RPC batches** are accepted only for MCP protocol revisions before 2025-06-18, which removed them.
@@ -196,7 +196,7 @@ When another tool is the better pick: you need JavaScript-rendered pages, a larg
 |---|---|
 | "every backend failed" / no results | Run `python -m fresh_web doctor`. Retry later, switch `kind`, or configure an extra backend. |
 | `blocked` error for a URL | The host resolves to a private/local address. Set `FRESH_WEB_ALLOW_PRIVATE=1` only if you really want that. |
-| `robots` error | The site disallows automated reading. Choose another source, or `FRESH_WEB_ROBOTS=ignore` if you have the right to. |
+| `robots` error | Either the site's `robots.txt` disallows automated reading (choose another source, or set `FRESH_WEB_ROBOTS=ignore` if you have the right to), or its `robots.txt` answered with a server error or timed out, so RFC 9309 treats the whole site as disallowed for a short while: the message says how long; retry after that. |
 | Stale answers | Lower `FRESH_WEB_READ_TTL` / `FRESH_WEB_SEARCH_TTL` or run `python -m fresh_web clear-cache`. |
 | `Python 3.9+ not found` | Install Python and make sure `python3` or `python` is on `PATH`. |
 | Garbled output on Windows terminal | Use `python -X utf8`; the MCP server itself always speaks UTF-8. |
@@ -220,7 +220,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-228 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+235 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## License

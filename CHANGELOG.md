@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Security
+- Review #6: a crafted PDF object stream can no longer exhaust memory. Each `/ObjStm` index entry was copied up to
+  256 KiB in advance, so a 34 KB file whose index pointed every entry at the same region allocated about 1.7 GB
+  (5 GB for a 0.1 MB file). Entries are now kept as offsets and sliced when read, capped by `/N` and 100,000 in all,
+  counted against the 16 MB decompression budget, and the loop checks the deadline: peak memory about 2 MB
+  (11 MB for 40,000 entries).
 - Review #4: removing junk elements is linear (a page of 200k `<input>` siblings took seconds and grew quadratically; 5 MB of `<header>` siblings ran past 90 s); end tags and implicit closes no longer scan the open-element stack when the tag is not open (stray end tags on a deep page: 8.6 s → 1.8 s); feed items nested inside items are not re-read and each feed field is capped (4.5 MB nested titles: 33 s and a 900 M-character result → instant, 300 chars).
 - Hostile input can no longer stall the server (CPU work runs under the GIL and blocked every other tool call):
   broken-feed parsing, multi-member gzip decoding and HTML extraction are now linear in the input size
@@ -37,6 +42,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #6: highlighted code keeps its comments: inside `<pre>`/`<code>` the class names `token comment` and
+  `hljs-comment` are syntax tokens, not page comments, and brackets there are code (`x = load(# inline)` had become
+  `x = load`; Docusaurus code lost its `// ...` lines).
+- Review #6: `web_research` no longer drops good sources as off-topic for questions in other languages: hiragana-only
+  bigrams (particles bridged together, `はど`, `のく`) and `…を教えてください` are not key terms; question and function
+  words in Russian, Ukrainian, German, Spanish, French, Portuguese and Arabic are stopwords (`какова`, `cuál`,
+  `welche`, `ما`); Russian and Ukrainian words match on a shared stem (`населения` ~ `население`).
+- PDF `/Info` dates written in ISO form (`D:2023-01-01`) are read as dates instead of a `-01:00` offset; impossible
+  fields (month 13) give no date.
+- The TLS missing-issuer hint also names the other usual cause: this computer's trust store lacks the root
+  certificate (common on Windows, which installs roots on demand).
 - Review #5: `web_research` reads Chinese, Japanese and Korean questions again. Text without spaces was one huge
   "word", so "東京の人口は何人ですか" or "北京的人口是多少" skipped every source as off-topic; CJK runs are now split
   into character bigrams (plus single Han characters) for questions and passages alike, CJK function words and
@@ -84,13 +100,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `web_read` with `start` past the end says so.
 
 ### Changed
-- `robots.txt` that answers 5xx or cannot be fetched (network, TLS, timeout) now means complete disallow for that
-  origin, as RFC 9309 §2.3.1.4 asks, instead of allow; it is remembered in memory for 10 minutes only and the error
-  says so. 4xx still means allow all.
+- `robots.txt` that answers 5xx, or gives no answer within the full 8-second robots timeout, now means complete
+  disallow for that origin, as RFC 9309 §2.3.1.4 asks, instead of allow; it is remembered in memory for 2 minutes
+  only and the error says how long is left. 4xx still means allow all. A DNS, connection or TLS failure is reported
+  as the page's own network error, with no robots advice, and is not remembered; a robots.txt timeout that only had
+  the page's leftover budget is the page's timeout and is not remembered either (review #6: a slow first redirect hop
+  used to lock the next origin out for 10 minutes).
 - `web_read` output: the first line is the requested `URL:`; title, author, site and `Redirected to:` are the first
   lines inside the envelope.
 - `FRESH_WEB_USER_AGENT` is documented as not changing `robots.txt` matching, which always uses the `fresh-web` token.
-- CI starts each launcher with an MCP `initialize` request; 228 tests.
+- CI starts each launcher with an MCP `initialize` request; 235 tests.
 
 ## [0.1.0] - 2026-11-21
 
