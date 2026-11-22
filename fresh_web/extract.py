@@ -390,6 +390,7 @@ class _Renderer:
         self.seen: Set[str] = set()
         self._flags: Dict[int, int] = {}
         self._list_depth = 0
+        self._dl_depth = 0
 
     def _subtree_flags(self, node: Node) -> int:
         """Bit flags describing *node*'s descendants: _HAS_BLOCK, _HAS_TABLE.
@@ -578,13 +579,29 @@ class _Renderer:
         return f"{fence}{_code_lang(node)}\n{code}\n{fence}"
 
     def dl(self, node: Node) -> str:
+        # Only the list's own terms: direct dt/dd children, plus those grouped in <div> wrappers
+        # (allowed by HTML). Walking every descendant re-rendered nested lists once per level,
+        # exponential in time and output.
+        items: List[Node] = []
+        for child in node.children:
+            if not isinstance(child, Node):
+                continue
+            if child.tag in ("dt", "dd"):
+                items.append(child)
+            elif child.tag == "div":
+                items.extend(c for c in child.children if isinstance(c, Node) and c.tag in ("dt", "dd"))
         lines: List[str] = []
-        for child in node.iter():
-            if child.tag == "dt":
-                lines.append(" ".join(self.inline(child).replace(_BR, " ").split()) + ":")
-            elif child.tag == "dd":
-                text = self.container(child).replace("\n\n", "\n")
-                lines.extend("  " + ln for ln in text.split("\n") if ln.strip())
+        self._dl_depth += 1
+        try:
+            pad = "  " if self._dl_depth <= _MAX_LIST_INDENT else ""  # like lists: capped indentation
+            for child in items:
+                if child.tag == "dt":
+                    lines.append(" ".join(self.inline(child).replace(_BR, " ").split()) + ":")
+                else:
+                    text = self.container(child).replace("\n\n", "\n")
+                    lines.extend(pad + ln for ln in text.split("\n") if ln.strip())
+        finally:
+            self._dl_depth -= 1
         return "\n".join(lines)
 
     def _rows(self, table: Node) -> List[Node]:

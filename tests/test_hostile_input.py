@@ -89,6 +89,17 @@ class LinearTimeTests(unittest.TestCase):
             self.assertLess(took, 3.0)
             self.assertIn("deepest", ex.markdown)
 
+    def test_nested_definition_lists_are_linear(self):
+        # dl walked every descendant dt/dd: depth 20 took 6 s and produced 34 MB of Markdown.
+        html = ("<html><body><p>" + "intro text " * 30 + "</p>"
+                + "".join(f"<dl><dt>term{i}</dt><dd>" for i in range(50)) + "x"
+                + "</dd></dl>" * 50 + "</body></html>")
+        ex, took = timed(lambda: extract_html(html, "https://e.com/"))
+        self.assertLess(took, 2.0)
+        self.assertLess(len(ex.markdown), 20_000)
+        for i in range(50):
+            self.assertEqual(ex.markdown.count(f"term{i}:"), 1)
+
     def test_many_deep_table_chains(self):
         chain = "<table><tr><td>" * 150 + "word " * 50 + "</td></tr></table>" * 150
         html = "<html><body>" + chain * 200 + "</body></html>"
@@ -129,6 +140,14 @@ class RenderingTests(unittest.TestCase):
         self.assertIn("[Alpha link](https://e.com/a)", md)
         self.assertIn("inner one", md)
         self.assertIn("inner two", md)
+
+    def test_definition_lists_direct_and_div_grouped_terms(self):
+        html = ("<html><body><dl><dt>Term A</dt><dd>Def A</dd>"
+                "<div><dt>Term B</dt><dd>Def B<dl><dt>Inner</dt><dd>Inner def</dd></dl></dd></div></dl>"
+                "<p>" + "filler words " * 30 + "</p></body></html>")
+        md = extract_html(html, "https://e.com/").markdown
+        self.assertIn("Term A:\n  Def A\nTerm B:\n  Def B\n  Inner:\n    Inner def", md)
+        self.assertEqual(md.count("Inner def"), 1)
 
     def test_shallow_lists_keep_their_structure(self):
         html = ("<html><body><ul><li>one<ul><li>two</li><li>three</li></ul></li><li>four</li></ul>"
