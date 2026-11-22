@@ -126,6 +126,17 @@ def _units(raw: bytes) -> "array[int]":
     return units
 
 
+_UTF32 = "utf-32-le" if _LITTLE else "utf-32-be"
+
+
+def _chars(units: "array[int]") -> str:
+    """One character per two-byte code (its ordinal is the code), built without a str object per code."""
+    wide = array("I", units)
+    if wide.itemsize != 4:
+        return "".join(map(chr, units))
+    return wide.tobytes().decode(_UTF32, "surrogatepass")
+
+
 def _codepage(codec: str, low: int, high: int) -> FontTable:
     out: FontTable = {}
     for code in range(low, high + 1):
@@ -189,14 +200,14 @@ class _Metrics:
         units = codes
         if not self.ranges:
             return sum(map(self.cids.get, units, repeat(self.default))), len(units), 0
-        total = 0.0
-        for unit in units:
+        known: Dict[int, float] = {}  # each distinct code is looked up once, however long the string
+        for unit in set(units):  # type: ignore[arg-type]
             width = self.cids.get(unit)
             if width is None:
                 i = bisect_right(self.starts, unit) - 1
                 width = self.ranges[i][2] if i >= 0 and unit <= self.ranges[i][1] else self.default
-            total += width
-        return total, len(units), 0
+            known[unit] = width
+        return sum(map(known.__getitem__, units)), len(units), 0  # type: ignore[arg-type]
 
 
 class _Font(NamedTuple):
@@ -317,7 +328,7 @@ def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional
                     cuts.append(count)
         if wide:  # each two-byte code becomes one character whose ordinal is the code
             codes: "str | array[int]" = _units(b"".join(chunks))  # type: ignore[arg-type]
-            chars = "".join(map(chr, codes))
+            chars = _chars(codes)  # type: ignore[arg-type]
         else:
             codes = chars = "".join(chunks)  # type: ignore[arg-type]
         decode = table if wide else (table or _WIN_ANSI)
@@ -834,7 +845,8 @@ class _Fonts:
         self.cmaps: Dict[Tuple[int, bool], FontTable] = {}  # by stream object number (fonts often share one)
         self.cmap_budget = 4 * _MAX_CMAP  # decompressed CMap bytes parsed, all fonts together
         self.code_budget = _MAX_ALL_CODES  # CMap codes looked at, all fonts together
-        self.width_budget = _MAX_ALL_WIDTHS  # /W entries looked at, all fonts together
+        self.width_budget = _MAX_ALL_WIDTHS  # /W entries (and 64-byte blocks of width arrays) looked at, all fonts
+        self.width_cache: Dict[tuple, Optional[_Metrics]] = {}  # by the object number of a shared width array  # type: ignore[type-arg]
 
     def font(self, num: int) -> _Font:
         font = self.tables.get(num)
@@ -879,10 +891,18 @@ class _Fonts:
             return _Font(table, metrics)
         return _Font({code: text for code, text in table.items() if text != chr(code)}, metrics)
 
+    def _array(self, body: bytes, key: bytes) -> Tuple[Optional[bytes], Optional[int]]:
+        """The array under *key* (see _array_value) and the object number it is stored in, if it is referenced.
+        Scanning it counts against the width budget, so thousands of fonts that share one huge array cannot spend the
+        whole time budget re-reading it."""
+        ref = re.search(rb"/" + key + rb"(?![A-Za-z0-9])\s*(\d{1,10})\s+\d{1,5}\s+R", body)
+        array = _array_value(self.objs, body, key)
+        self.width_budget -= len(array or b"") // 64
+        return array, int(ref.group(1)) if ref else None
+
     def _simple_widths(self, body: bytes) -> Optional[_Metrics]:
         """/Widths from /FirstChar (thousandths of an em; a Type3 font's glyph space is scaled by /FontMatrix)."""
-        widths = _array_value(self.objs, body, b"Widths")
-        if widths is None:
+        if self.width_budget <= 0 or not re.search(rb"/Widths(?![A-Za-z0-9])", body):
             return None
         first = re.search(rb"/FirstChar\s+(\d{1,3})\b", body)
         start = int(first.group(1)) if first else 0
@@ -890,10 +910,22 @@ class _Fonts:
         if re.search(rb"/Subtype\s*/Type3\b", body):
             matrix = _NUMBER.match((_array_value(self.objs, body, b"FontMatrix") or b"").strip())
             scale = abs(float(matrix.group())) if matrix else scale
-        simple = [0.0] * 256
-        for i, tok in enumerate(islice(_NUMBER.finditer(widths), max(0, 256 - start))):
-            simple[start + i] = float(tok.group()) * scale
-        return _Metrics({chr(code): width for code, width in enumerate(simple)})
+            if not scale < 1e6:  # inf or nan
+                scale = 0.001
+        ref = re.search(rb"/Widths\s*(\d{1,10})\s+\d{1,5}\s+R", body)
+        key = (int(ref.group(1)), start, scale) if ref else None
+        if key is not None and key in self.width_cache:
+            return self.width_cache[key]
+        widths, _ = self._array(body, b"Widths")
+        metrics = None
+        if widths is not None:
+            simple = [0.0] * 256
+            for i, tok in enumerate(islice(_NUMBER.finditer(widths), max(0, 256 - start))):
+                simple[start + i] = float(tok.group()) * scale
+            metrics = _Metrics({chr(code): width for code, width in enumerate(simple)})
+        if key is not None:
+            self.width_cache[key] = metrics
+        return metrics
 
     def _cid_widths(self, body: bytes) -> Optional[_Metrics]:
         """/W and /DW of the Type0 font's descendant CIDFont (codes are CIDs: Identity-H)."""
@@ -901,8 +933,12 @@ class _Fonts:
         cid = self.objs.body(descendants[0]) if descendants else b""
         if not cid or self.width_budget <= 0:
             return None
-        dw = re.search(rb"/DW\s+(-?\d*\.?\d+)", cid)
+        dw = re.search(rb"/DW\s+(-?\d{0,10}\.?\d{1,10})(?![\d.])", cid)
         default = float(dw.group(1)) / 1000 if dw else 1.0
+        ref = re.search(rb"/W\s*(\d{1,10})\s+\d{1,5}\s+R", cid)
+        key = (int(ref.group(1)), default, b"") if ref else None
+        if key is not None and key in self.width_cache:  # fonts that share one /W array
+            return self.width_cache[key]
         cids: Dict[int, float] = {}
         ranges: List[Tuple[int, int, float]] = []
         budget = min(_MAX_WIDTHS, self.width_budget)
@@ -910,7 +946,7 @@ class _Fonts:
         pending: List[float] = []  # numbers outside a list: "first last width" or "first" before a list
         code: Optional[int] = None  # next CID of the open list, None outside a list (or in a malformed one)
         listing = False
-        for tok in _W_TOKENS.finditer(_array_value(self.objs, cid, b"W") or b""):
+        for tok in _W_TOKENS.finditer(self._array(cid, b"W")[0] or b""):
             work += 1
             if work > budget:
                 break
@@ -928,17 +964,21 @@ class _Fonts:
             else:
                 pending.append(float(t))
                 if len(pending) == 3:
-                    lo, hi, width = int(pending[0]), int(pending[1]), pending[2] / 1000
+                    first, last, width = pending[0], pending[1], pending[2] / 1000
                     pending = []
-                    if not 0 <= lo <= hi < 0x10000:
+                    if not 0 <= first <= last < 0x10000:  # before int(): a 400-digit number is inf
                         continue
+                    lo, hi = int(first), int(last)
                     if hi - lo < 256 and work + hi - lo < budget:
                         work += hi - lo
                         cids.update(dict.fromkeys(range(lo, hi + 1), width))
                     elif len(ranges) < _MAX_W_RANGES:
                         ranges.append((lo, hi, width))
         self.width_budget -= work + 1
-        return _Metrics(None, cids, ranges, default)
+        metrics = _Metrics(None, cids, ranges, default)
+        if key is not None:
+            self.width_cache[key] = metrics
+        return metrics
 
     def page(self, resources: bytes) -> PageFonts:
         """The page's font resource names (``/F1``) with their tables and widths."""
@@ -1069,7 +1109,7 @@ def _collect(data: bytes, candidates: List[Tuple[_Stream, PageFonts]], deadline:
         if _NOT_CONTENT.search(header):
             continue
         raw = _decode(data[s.start:s.end], header)
-        if raw is None or b"BT" not in raw:
+        if raw is None or (b"BT" not in raw and not carry.in_text):  # a text object may run on from the last stream
             continue
         text = _content_text(raw, deadline, fonts, carry)
         if text.strip():
@@ -1094,7 +1134,7 @@ def _first_page_title(data: bytes, ordered: List[Tuple[_Stream, PageFonts]], dea
         if fonts is not first_fonts:
             break  # the second page
         raw = _decode(data[s.start:s.end], s.header)
-        if raw is not None and b"BT" in raw:
+        if raw is not None and (b"BT" in raw or carry.in_text):
             _content_text(raw, deadline, fonts, carry, runs)
     chars: Dict[float, int] = {}
     for size, piece in runs:

@@ -531,3 +531,41 @@ class Review13Tests(unittest.TestCase):
         self.assertEqual(date_from_url("https://www.debian.org/News/2025/20250809.en.html").date().isoformat(), "2025-08-09")
         self.assertIsNone(date_from_url("https://e.com/2025/20241309"))  # month 13
         self.assertIsNone(date_from_url("https://e.com/2025/20240809"))  # a different year: an id, not a date
+
+
+class Review14Tests(unittest.TestCase):
+    def test_glyph_width_arrays_are_bounded(self):
+        # 3000 Type0 fonts share one unterminated 250 KB /W array of junk (it was re-read for every font until the time
+        # budget ran out and the page lost its text), one /W holds a 400-digit number (int(inf) raised), and a font
+        # with long /W ranges draws a 1 MB two-byte string.
+        import tracemalloc
+        from fresh_web.pdf import extract_pdf
+
+        shared = b"9000 0 obj [" + b"x" * 250_000 + b"\nendobj\n"
+        fonts = b"".join(b"%d 0 obj << /Type /Font /Subtype /Type0 /Encoding /Identity-H /DescendantFonts [%d 0 R] >> endobj\n"
+                         b"%d 0 obj << /Type /Font /Subtype /CIDFontType2 /W 9000 0 R >> endobj\n" % (10 + i, 5000 + i, 5000 + i)
+                         for i in range(3000))
+        fonts += (b"4000 0 obj << /Type /Font /Subtype /Type0 /DescendantFonts [4001 0 R] >> endobj\n"
+                  b"4001 0 obj << /Type /Font /Subtype /CIDFontType2 /W [ " + b"9" * 400 + b" 5 500 1 [500] ] >> endobj\n"
+                  b"4002 0 obj << /Type /Font /Subtype /Type0 /DescendantFonts [4003 0 R] >> endobj\n"
+                  b"4003 0 obj << /Type /Font /Subtype /CIDFontType2 /W [ " + b"".join(b"%d %d 600 " % (k * 256, k * 256 + 255)
+                                                                                   for k in range(255)) + b"] >> endobj\n")
+        draw = b" ".join(b"/F%d 10 Tf (ab) Tj" % i for i in range(0, 3000, 3)) + b" /G1 10 Tf <00010002> Tj /G2 10 Tf <"
+        draw += b"FFFE" * 500_000 + b"> Tj"
+        content = zlib.compress(b"BT /H 10 Tf 72 700 Td (A line of plain readable text that must survive the fonts.) Tj " + draw
+                                + b" ET")
+        page = (b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj\n"
+                b"3 0 obj << /Type /Page /Resources << /Font << /G1 4000 0 R /G2 4002 0 R "
+                + b" ".join(b"/F%d %d 0 R" % (i, 10 + i) for i in range(3000)) + b" >> >> /Contents 4 0 R >> endobj\n4 0 obj << /Filter /FlateDecode /Length %d >>\n"
+                  b"stream\n" % len(content) + content + b"\nendstream endobj\n")
+        data = b"%PDF-1.4\n" + page + fonts + shared + b"trailer << /Root 1 0 R >>"
+        result, elapsed = timed(lambda: extract_pdf(data))  # timed without tracemalloc, which slows allocation down
+        self.assertIn("plain readable text that must survive", result.text)
+        self.assertLess(elapsed, 3.0)
+        tracemalloc.start()
+        try:
+            extract_pdf(data)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 64_000_000)

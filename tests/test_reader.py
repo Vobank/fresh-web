@@ -572,6 +572,14 @@ class PdfTests(unittest.TestCase):
                                  "a total of 44 case-patients with pneumonia", "2024年1月",
                                  "A new line: the baseline moved, a slight shift did not."])
 
+    def test_a_text_object_may_span_content_streams(self):
+        objects = [(1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R] >>", None),
+                   (3, b"<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R] >>", None),
+                   (4, b"", b"BT /F1 12 Tf 72 700 Td (The first half of a sentence) Tj"),
+                   (5, b"", b"( and the rest of it, drawn by the next stream.) Tj ET")]
+        self.assertEqual(extract_pdf(build_pdf(objects)).text,
+                         "The first half of a sentence and the rest of it, drawn by the next stream.")
+
     def test_many_non_text_streams_do_not_hide_later_pages(self):
         # RFC 9110's PDF has 3,500 form XObjects (empty link appearances) before most page content: counting
         # them against the stream cap dropped the Abstract and the first sections without a word.
