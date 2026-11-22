@@ -353,6 +353,9 @@ _ANCHOR_GLYPHS = {"¶", "#", "§", "🔗", "link", "permalink", "anchor"}
 
 
 _MAX_LIST_INDENT = 6  # deeper lists keep this indentation (output stays linear in the input)
+_HAS_BLOCK = 1  # _Renderer._subtree_flags bits
+_HAS_TABLE = 2
+_TABLE_PARTS = {"tr", "thead", "tbody", "tfoot", "caption", "colgroup", "col"}
 
 
 _INNER_BLANK = re.compile(r"\n[^\S\n]*(?=\n)")
@@ -385,14 +388,43 @@ class _Renderer:
         self.base_url = base_url
         self.links = links  # "dedupe" | "inline" | "none"
         self.seen: Set[str] = set()
-        self._block_memo: Dict[int, bool] = {}
+        self._flags: Dict[int, int] = {}
         self._list_depth = 0
 
-    def has_block(self, node: Node) -> bool:
+    def _subtree_flags(self, node: Node) -> int:
+        """Bit flags describing *node*'s descendants: _HAS_BLOCK, _HAS_TABLE.
+
+        Computed bottom-up for the whole subtree and memoised for every node in it, so all
+        queries together cost one pass over the tree (asking each level of a deep chain
+        separately used to cost O(depth x nodes)).
+        """
+        flags = self._flags
         key = id(node)
-        if key not in self._block_memo:
-            self._block_memo[key] = any(n is not node and n.tag in BLOCK for n in node.iter())
-        return self._block_memo[key]
+        if key in flags:
+            return flags[key]
+        order: List[Node] = []
+        stack: List[Node] = [node]
+        while stack:
+            cur = stack.pop()
+            order.append(cur)
+            stack.extend(c for c in cur.children if isinstance(c, Node) and id(c) not in flags)
+        for cur in reversed(order):  # children before parents
+            value = 0
+            for child in cur.children:
+                if isinstance(child, Node):
+                    value |= flags[id(child)]
+                    if child.tag in BLOCK:
+                        value |= _HAS_BLOCK
+                    if child.tag == "table":
+                        value |= _HAS_TABLE
+            flags[id(cur)] = value
+        return flags[key]
+
+    def has_block(self, node: Node) -> bool:
+        return bool(self._subtree_flags(node) & _HAS_BLOCK)
+
+    def has_table(self, node: Node) -> bool:
+        return bool(self._subtree_flags(node) & _HAS_TABLE)
 
     # -- inline ----------------------------------------------------------------
     def inline(self, node: Node) -> str:
@@ -439,6 +471,9 @@ class _Renderer:
 
     # -- blocks ----------------------------------------------------------------
     def container(self, node: Node) -> str:
+        return self.render_children(node.children)
+
+    def render_children(self, children: List[Union[Node, str]]) -> str:
         blocks: List[str] = []
         pending: List[str] = []
 
@@ -448,7 +483,7 @@ class _Renderer:
             if text:
                 blocks.append(text)
 
-        for child in node.children:
+        for child in children:
             if isinstance(child, str):
                 pending.append(child)
                 continue
@@ -564,8 +599,20 @@ class _Renderer:
         return rows
 
     def table(self, node: Node) -> str:
+        grid = self._table_grid(node)
+        # Content sitting directly in the table (browsers move it out of the table; it also
+        # appears where nesting deeper than htmldom.MAX_DEPTH was flattened) is kept, not lost.
+        stray = [c for c in node.children
+                 if (isinstance(c, str) and c.strip()) or (isinstance(c, Node) and c.tag not in _TABLE_PARTS)]
+        if not stray:
+            return grid
+        extra = self.render_children(stray)
+        return "\n\n".join(p for p in (grid, extra) if p)
+
+    def _table_grid(self, node: Node) -> str:
         rows = self._rows(node)
         grid: List[List[str]] = []
+        rendered: List[List[str]] = []  # each cell is rendered exactly once (nested tables were exponential)
         header_row = False
         layout = False
         for r_index, row in enumerate(rows):
@@ -575,10 +622,12 @@ class _Renderer:
             if r_index == 0 and all(c.tag == "th" for c in cells):
                 header_row = True
             values: List[str] = []
+            texts: List[str] = []
             for cell in cells:
-                if any(n.tag == "table" for n in cell.iter() if n is not cell):
+                if self.has_table(cell):
                     layout = True
                 text = self.container(cell)
+                texts.append(text)
                 if len(text) > 400 or text.count("\n\n") > 2:
                     layout = True
                 values.append(" ".join(text.replace("|", "\\|").split()))
@@ -588,11 +637,12 @@ class _Renderer:
                     span = 1
                 values.extend([""] * (span - 1))
             grid.append(values)
+            rendered.append(texts)
         if not grid:
             return ""
         width = max(len(r) for r in grid)
         if layout or width < 2:
-            return self.container_of_cells(rows)
+            return self.container_of_cells(rendered)
         if len(grid) == 1 and not header_row:
             return " | ".join(v for v in grid[0] if v)
         for r in grid:
@@ -608,13 +658,15 @@ class _Renderer:
         out.extend("| " + " | ".join(r) + " |" for r in grid[1:])
         return "\n".join(out)
 
-    def container_of_cells(self, rows: List[Node]) -> str:
-        """Layout tables / infoboxes: 'label: value' for two-cell rows, paragraphs otherwise."""
+    def container_of_cells(self, rows: List[List[str]]) -> str:
+        """Layout tables / infoboxes: 'label: value' for two-cell rows, paragraphs otherwise.
+
+        *rows* holds the already rendered text of each row's cells.
+        """
         parts: List[str] = []
         kv_run: List[str] = []
-        for row in rows:
-            cells = [c for c in row.children if isinstance(c, Node) and c.tag in ("td", "th")]
-            texts = [t for t in (self.container(c) for c in cells) if t]
+        for cell_texts in rows:
+            texts = [t for t in cell_texts if t]
             if len(texts) == 2 and len(texts[0]) <= 80 and len(texts[1]) <= 400:
                 kv_run.append(f"{' '.join(texts[0].split())}: {' '.join(texts[1].split())}")
                 continue

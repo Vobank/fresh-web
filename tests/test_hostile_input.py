@@ -81,6 +81,28 @@ class LinearTimeTests(unittest.TestCase):
         self.assertLess(large, 10.0)
         self.assertLess(large / max(small, 0.01), 10.0)  # quadratic would be ~16x
 
+    def test_nested_tables_render_each_cell_once(self):
+        # Every cell used to be rendered twice per level: depth 20 took 5 s, depth 30 hours.
+        for cell in ("<table><tr><td>", "<table><tr><td>a</td><td>"):
+            html = "<html><body>" + cell * 150 + "deepest" + "</td></tr></table>" * 150 + "</body></html>"
+            ex, took = timed(lambda: extract_html(html, "https://e.com/"))
+            self.assertLess(took, 3.0)
+            self.assertIn("deepest", ex.markdown)
+
+    def test_many_deep_table_chains(self):
+        chain = "<table><tr><td>" * 150 + "word " * 50 + "</td></tr></table>" * 150
+        html = "<html><body>" + chain * 200 + "</body></html>"
+        _ex, took = timed(lambda: extract_html(html, "https://e.com/"))
+        self.assertLess(took, 15.0)
+
+    def test_deep_chain_with_wide_inline_levels(self):
+        inner = "<b>w</b>" * 1280
+        html = ("<html><body><article>" + ("<span>" + inner + "<div>") * 156 + "end"
+                + "</div></span>" * 156 + "</article></body></html>")
+        ex, took = timed(lambda: extract_html(html, "https://e.com/"))
+        self.assertLess(took, 10.0)
+        self.assertIn("end", ex.markdown)
+
     def test_deeply_nested_divs(self):
         chain = '<div class="share">' * 150 + "word, word, word " * 3 + "</div>" * 150
         html = "<html><body>" + chain * 300 + "</body></html>"
@@ -96,6 +118,17 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual([ln.strip() for ln in lines], [f"- item{i}" for i in range(12)])
         widest = max(len(ln) - len(ln.lstrip()) for ln in lines)
         self.assertEqual(widest, 2 * 6)  # levels 1..7 get their own indent, deeper ones stay at level 7
+
+    def test_layout_table_keeps_links_and_nested_content(self):
+        # Layout tables were rendered twice; with link de-duplication the second (visible)
+        # rendering lost every link the first one had already "seen".
+        html = ("<html><body><table><tr><td><a href='/a'>Alpha link</a></td>"
+                "<td><table><tr><td>inner one</td><td>inner two</td></tr></table></td></tr></table>"
+                "<p>" + "filler words " * 30 + "</p></body></html>")
+        md = extract_html(html, "https://e.com/").markdown
+        self.assertIn("[Alpha link](https://e.com/a)", md)
+        self.assertIn("inner one", md)
+        self.assertIn("inner two", md)
 
     def test_shallow_lists_keep_their_structure(self):
         html = ("<html><body><ul><li>one<ul><li>two</li><li>three</li></ul></li><li>four</li></ul>"
