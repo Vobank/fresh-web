@@ -2,7 +2,9 @@
 
 Implements: initialize (with protocol version negotiation), notifications/initialized,
 notifications/cancelled, ping, tools/list, tools/call. Tool calls run on a small thread
-pool so a slow research call never blocks ping or other requests. Logs go to stderr only.
+pool so a slow research call never blocks ping or other requests. JSON-RPC batches are
+accepted only for protocol revisions before 2025-06-18 (which removed them); a batch with
+tool calls also runs on the pool. Logs go to stderr only.
 """
 
 from __future__ import annotations
@@ -137,13 +139,26 @@ class Server:
             if not message:
                 self.send(_error(None, INVALID_REQUEST, "empty batch"))
                 return
-            responses = [r for r in (self.dispatch(m, inline=True) for m in message) if r is not None]
-            if responses:
-                self.send(responses)
+            if self.protocol_version >= "2025-06-18":
+                # Batching was removed from MCP in 2025-06-18.
+                self.send(_error(None, INVALID_REQUEST,
+                                 f"JSON-RPC batches are not supported in protocol version {self.protocol_version}"))
+                return
+            if any(isinstance(m, dict) and m.get("method") == "tools/call" for m in message):
+                # Tool calls can take many seconds: never run them on the stdin thread, which
+                # must stay free for pings, cancellations and other requests.
+                self._pool.submit(self._run_batch, message)
+            else:
+                self._run_batch(message)
             return
         response = self.dispatch(message)
         if response is not None:
             self.send(response)
+
+    def _run_batch(self, messages: List[Any]) -> None:
+        responses = [r for r in (self.dispatch(m, inline=True) for m in messages) if r is not None]
+        if responses:
+            self.send(responses)
 
     # -- dispatch ------------------------------------------------------------------
     def dispatch(self, msg: Any, inline: bool = False) -> Optional[Dict[str, Any]]:

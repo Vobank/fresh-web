@@ -57,6 +57,36 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(got[0]["error"]["code"], -32700)
         self.assertEqual(got[1], {"jsonrpc": "2.0", "id": 1, "result": {}})
 
+    def test_batches_are_rejected_from_protocol_2025_06_18(self):
+        server, _rt, out = make_server()
+        server.handle_line(line({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                 "params": {"protocolVersion": "2025-06-18"}}))
+        server.handle_line(line([{"jsonrpc": "2.0", "id": 2, "method": "ping"}]))
+        got = responses(out)
+        self.assertEqual(got[1]["error"]["code"], -32600)
+        self.assertIn("not supported", got[1]["error"]["message"])
+
+    def test_batched_tool_calls_do_not_block_the_input_thread(self):
+        server, rt, out = make_server()
+        server.handle_line(line({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                 "params": {"protocolVersion": "2025-03-26"}}))
+        server.handle_line(line([{"jsonrpc": "2.0", "id": 2, "method": "ping"}]))
+        self.assertEqual(responses(out)[1], [{"jsonrpc": "2.0", "id": 2, "result": {}}])  # answered inline
+        started = time.monotonic()
+        server.handle_line(line([
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+             "params": {"name": "web_search", "arguments": {"query": "x"}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "ping"},
+        ]))
+        server.handle_line(line({"jsonrpc": "2.0", "id": 5, "method": "ping"}))
+        self.assertLess(time.monotonic() - started, 2.0)  # the search blocks for up to 5 s
+        self.assertEqual(responses(out)[2], {"jsonrpc": "2.0", "id": 5, "result": {}})
+        rt.search.release.set()
+        self.assertTrue(wait_for(lambda: len(responses(out)) == 4))
+        batch = responses(out)[3]
+        self.assertEqual([r["id"] for r in batch], [3, 4])
+        self.assertFalse(batch[0]["result"]["isError"])
+
     def test_cancellation_of_unknown_or_finished_requests_is_not_remembered(self):
         server, rt, out = make_server()
         server.handle_line(line({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 99}}))
