@@ -71,6 +71,7 @@ PYTHONPATH=. python -m fresh_web doctor
 
 It exits with code 1 and lists the problems when a search kind has no working primary backend, including when only
 a fallback answered (with DuckDuckGo blocked, `web` searches would return Wikipedia articles alone).
+Its searches bypass the cache, so it shows the backends' current state.
 
 ## Example output
 
@@ -223,7 +224,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-253 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+257 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## License

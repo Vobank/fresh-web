@@ -42,6 +42,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #11: an English question with one accented foreign function word is no longer routed to another
+  language ("What is the population of São Paulo?", "Who composed Für Elise", "Deutschland über alles" stay English
+  and search en.wikipedia.org): a language's letters count only outside its own function words; "são" is an
+  ambiguous Portuguese word, so "São Paulo" keeps both terms.
+- Review #11: "released" and "posted" count as visible date labels only as labels: "The iPhone 16 was released on
+  September 20, 2024" in an article no longer becomes its published date (the footer "Posted on November 10, 2026"
+  does). A label with ":" beats one starting a block or after a byline separator, which beats one inside a sentence.
+  A bare "Release date July 16, 2010" (film or product infobox) is the subject's date, not the page's, and is ignored;
+  "Release Date: Feb. 4, 2025" still counts.
+- Review #11: `doctor` runs its searches with the cache bypassed: a result cached while a backend worked hid that it
+  was down (and an old failure that it was back).
+- Review #11: Hacker News `optionalWords` are only stopwords and question words: "C" in "C vs Rust" and "7" in
+  "Windows 7 end of life" stay required; 257 tests.
 - Review #10: research folds letters that have no Unicode decomposition (ł ø đ ð æ œ ħ ı þ, so "Lodz", "Wroclaw" and
   "Tromso" match "Łódź", "Wrocław" and "Tromsø"), Vietnamese ("Ha Noi" ~ "Hà Nội"), Greek accents and ligatures;
   Cyrillic ё matches е; text is NFC-composed first (decomposed "Jürgen") and Turkish İ lowers to a plain i, so
