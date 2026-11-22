@@ -96,6 +96,15 @@ class TextTests(unittest.TestCase):
         src = SourcePassages(0, SearchResult("Курсы английского", "https://x.test/"), page("https://x.test/", nav))
         self.assertFalse(on_topic(topic_coverage("Курс рубля к доллару", [src], {0: split_passages(nav)})[0]))
 
+    def test_question_frame_words_are_not_required(self):
+        for question, terms in (("Who won La Liga in the 2024-25 season?", ["won", "la", "liga", "2024-25"]),
+                                ("What is Python's GIL and why does it matter?", ["python", "gil"]),
+                                ("What is TEM used for in materials science?", ["tem", "material", "science"]),
+                                ("Istanbul hangi yil fethedildi", ["istanbul", "fethedildi"]),
+                                # kept while fewer than two other terms are left
+                                ("Does size matter?", ["size", "matter"]), ("leap year", ["leap", "year"])):
+            self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
+
     def test_latin_and_arabic_endings(self):
         for term, word in (("paneli", "panelleri"), ("nufusu", "nufus"), ("fotowoltaika", "fotowoltaiczna"),
                            ("descobriu", "descobrimento"), ("روايه", "روايته"), ("روايه", "روايات")):

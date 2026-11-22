@@ -357,6 +357,12 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     # Hiragana-only bigrams are mostly particles and endings bridged together (東京は|どこ → "はど",
     # の|く → "のく", いくら → "いく"): they are not topic words. Kept only when nothing else is left.
     content = [t for t in out if not _HIRAGANA_ONLY.fullmatch(t)] or out
+    # Words that frame the question rather than name its topic ("in which year", "in the 2024-25 season",
+    # "what is X used for", "why does it matter") also occur on pages about anything else: "İstanbul'da
+    # kiralar bu yıl" matched "Istanbul hangi yıl fethedildi" on them. Dropped while two terms are left.
+    specific = [t for t in content if t not in _GENERIC]
+    if len(specific) >= 2:
+        content = specific
     # "How does X work?" - the verb is part of the question, not of the topic: a page about X rarely says
     # "works". Dropped when the subject is left ("Wie funktioniert die Wärmepumpe?" → wärmepumpe).
     cjk = _HOW_IT_WORKS_CJK.search(question)
@@ -384,6 +390,12 @@ _HOW_IT_WORKS = frozenset("""work functioning funktioniert funktionieren funktio
 _HOW_IT_WORKS_CJK = re.compile(r"(?:如何|怎么|怎样|怎麼|怎樣)((?:工作|运作|運作|运行|運行)的?)[吗嗎呢]?[？?。!！\s]*$"
                                r"|어떻게\s*((?:작동|동작|작용)(?:하나요|합니까|하나|해요|하는가|할까요|하죠)?)[？?.!\s]*$")
 _HOW_WORDS = frozenset("how wie como comment come jak nasil как як".split())
+# Folded and stemmed forms (see tokenize) of time units a question is framed in and of "used for",
+# "matter", "mean" type verbs, in the supported languages.
+_GENERIC = frozenset("""year yil yili yilinda год году года рік року році rok roku ano anos anno annee jahr jahre
+    jahres season saison temporada sezon сезон stagione
+    used matter mean verwendet bedeutet usa usan sirve significa sert signifie serve servono используется
+    означает використовується означає sluzy oznacza yarar""".split())
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
