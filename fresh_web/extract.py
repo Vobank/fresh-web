@@ -356,6 +356,10 @@ _MAX_LIST_INDENT = 6  # deeper lists keep this indentation (output stays linear 
 _HAS_BLOCK = 1  # _Renderer._subtree_flags bits
 _HAS_TABLE = 2
 _TABLE_PARTS = {"tr", "thead", "tbody", "tfoot", "caption", "colgroup", "col"}
+# Global render budget, a backstop for constructs that would re-render or re-copy content per
+# nesting level: nodes visited, and characters produced summed over every level.
+_MAX_RENDER_VISITS = 1_500_000
+_MAX_RENDER_WORK = 100_000_000
 
 
 _INNER_BLANK = re.compile(r"\n[^\S\n]*(?=\n)")
@@ -391,6 +395,10 @@ class _Renderer:
         self._flags: Dict[int, int] = {}
         self._list_depth = 0
         self._dl_depth = 0
+        self._quote_depth = 0
+        self._visits = 0
+        self._work = 0
+        self.exhausted = False  # the render budget ran out; the output is cut short
 
     def _subtree_flags(self, node: Node) -> int:
         """Bit flags describing *node*'s descendants: _HAS_BLOCK, _HAS_TABLE.
@@ -427,10 +435,29 @@ class _Renderer:
     def has_table(self, node: Node) -> bool:
         return bool(self._subtree_flags(node) & _HAS_TABLE)
 
+    # -- budget ----------------------------------------------------------------
+    def _visit(self) -> bool:
+        """Count one rendered node; False once the render budget is used up."""
+        self._visits += 1
+        if self._visits > _MAX_RENDER_VISITS:
+            self.exhausted = True
+        return not self.exhausted
+
+    def _spend(self, text: str) -> str:
+        """Count characters produced at one level of the output; returns *text* unchanged."""
+        self._work += len(text)
+        if self._work > _MAX_RENDER_WORK:
+            self.exhausted = True
+        return text
+
     # -- inline ----------------------------------------------------------------
     def inline(self, node: Node) -> str:
+        if self.exhausted:
+            return ""
         parts: List[str] = []
         for child in node.children:
+            if not self._visit():
+                break
             if isinstance(child, str):
                 parts.append(child)
                 continue
@@ -448,7 +475,7 @@ class _Renderer:
                 parts.append(" " + self.inline(child) + " ")
             else:
                 parts.append(self.inline(child))
-        return "".join(parts)
+        return self._spend("".join(parts))
 
     def link(self, node: Node) -> str:
         text = " ".join(self.inline(node).replace(_BR, " ").split())
@@ -484,7 +511,11 @@ class _Renderer:
             if text:
                 blocks.append(text)
 
+        if self.exhausted:
+            return ""
         for child in children:
+            if not self._visit():
+                break
             if isinstance(child, str):
                 pending.append(child)
                 continue
@@ -509,9 +540,14 @@ class _Renderer:
             if rendered:
                 blocks.append(rendered)
         flush()
-        return "\n\n".join(b for b in blocks if b.strip())
+        return self._spend("\n\n".join(b for b in blocks if b.strip()))
 
     def block(self, node: Node) -> str:
+        if self.exhausted:
+            return ""
+        return self._spend(self._block(node))
+
+    def _block(self, node: Node) -> str:
         tag = node.tag
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
             text = " ".join(self.inline(node).replace(_BR, " ").split())
@@ -521,8 +557,16 @@ class _Renderer:
         if tag == "pre":
             return self.pre(node)
         if tag == "blockquote":
-            inner = self.container(node)
-            return "\n".join(("> " + line) if line else ">" for line in inner.split("\n")) if inner else ""
+            self._quote_depth += 1
+            try:
+                inner = self.container(node)
+            finally:
+                self._quote_depth -= 1
+            if not inner:
+                return ""
+            if self._quote_depth >= _MAX_LIST_INDENT:
+                return inner  # like lists: deeper quotes keep the outer levels' markers only
+            return "\n".join(("> " + line) if line else ">" for line in inner.split("\n"))
         if tag == "table":
             return self.table(node)
         if tag == "dl":
@@ -762,13 +806,18 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
     main = _pick_main(doc, _TextLen(doc.root))
     renderer = _Renderer(base, links)
     markdown = _tidy(clean(renderer.block(main)))
+    exhausted = renderer.exhausted
     if hidden:
         notes.append(f"removed {hidden} hidden element(s) containing text")
-    if len(markdown) < 200:
+    if len(markdown) < 200 and not exhausted:
         # Some pages put everything in odd containers: retry with the whole body.
         body = doc.find("body") or doc.root
         if body is not main:
-            fallback = _tidy(clean(_Renderer(base, links).block(body)))
+            second = _Renderer(base, links)
+            fallback = _tidy(clean(second.block(body)))
             if len(fallback) > len(markdown):
-                markdown = fallback
+                markdown, exhausted = fallback, second.exhausted
+    if exhausted:
+        notes.append("the page's markup is too complex to render completely (render budget reached); "
+                     "the text is cut short")
     return Extraction(markdown=markdown, meta=meta, hidden_removed=hidden, notes=notes)

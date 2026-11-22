@@ -14,6 +14,7 @@ import unittest
 import zlib
 from unittest import mock
 
+from fresh_web import extract
 from fresh_web.extract import _TextLen, extract_html
 from fresh_web.feeds import parse_feed
 from fresh_web.fetcher import _gunzip
@@ -99,6 +100,30 @@ class LinearTimeTests(unittest.TestCase):
         self.assertLess(len(ex.markdown), 20_000)
         for i in range(50):
             self.assertEqual(ex.markdown.count(f"term{i}:"), 1)
+
+    def test_deep_blockquotes_with_long_content(self):
+        html = ("<html><body>" + "<blockquote>" * 150 + "<p>line</p>" * 20000
+                + "</blockquote>" * 150 + "</body></html>")
+        ex, took = timed(lambda: extract_html(html, "https://e.com/"))
+        self.assertLess(took, 5.0)
+        self.assertTrue(ex.markdown.startswith("> > > > > > line"))
+        self.assertNotIn("> " * 7, ex.markdown)  # markers stop at 6 levels: output stays linear
+        self.assertLess(len(ex.markdown), 20000 * 40)
+
+    def test_render_budget_stops_runaway_rendering(self):
+        html = "<html><body>" + "".join(f"<p>para {i} " + "word " * 20 + "</p>" for i in range(500)) + "</body></html>"
+        with mock.patch.object(extract, "_MAX_RENDER_VISITS", 200):
+            ex = extract_html(html, "https://e.com/")
+        self.assertIn("para 0 ", ex.markdown)
+        self.assertNotIn("para 499 ", ex.markdown)
+        self.assertTrue(any("render budget" in n for n in ex.notes), ex.notes)
+        with mock.patch.object(extract, "_MAX_RENDER_WORK", 5000):
+            ex = extract_html(html, "https://e.com/")
+        self.assertNotIn("para 499 ", ex.markdown)
+        self.assertTrue(any("render budget" in n for n in ex.notes), ex.notes)
+        ex = extract_html(html, "https://e.com/")
+        self.assertIn("para 499 ", ex.markdown)
+        self.assertFalse(any("render budget" in n for n in ex.notes))
 
     def test_many_deep_table_chains(self):
         chain = "<table><tr><td>" * 150 + "word " * 50 + "</td></tr></table>" * 150
