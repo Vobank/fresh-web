@@ -31,6 +31,24 @@ class ValidateUrlTests(unittest.TestCase):
                 with self.assertRaises(FetchError):
                     validate_url(url)
 
+    def test_certificate_errors_are_explained(self):
+        import ssl
+
+        from fresh_web.fetcher import _network_error
+
+        def cert_error(code, message):
+            exc = ssl.SSLCertVerificationError(1, f"[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: {message}")
+            exc.verify_code, exc.verify_message = code, message
+            return exc
+
+        chain = _network_error("x.test", cert_error(20, "unable to get local issuer certificate"))
+        self.assertEqual(chain.kind, "tls")
+        self.assertIn("could not be verified (unable to get local issuer certificate)", str(chain))
+        self.assertIn("certificate chain is probably incomplete", str(chain))
+        expired = _network_error("x.test", cert_error(10, "certificate has expired"))
+        self.assertIn("(certificate has expired)", str(expired))
+        self.assertNotIn("chain", str(expired))
+
     def test_accepts_http_https(self):
         self.assertEqual(validate_url("https://example.com/a?b=1")[2], 443)
         self.assertEqual(validate_url("http://example.com:8080/")[2], 8080)

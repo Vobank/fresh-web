@@ -234,6 +234,14 @@ def _network_error(host: str, exc: Exception) -> FetchError:
         return FetchError("network", f"{host}: HTTP protocol error ({type(exc).__name__})")
     if "timed out" in str(exc).lower():  # socket.timeout is an OSError subclass
         return FetchError("timeout", f"{host}: timed out")
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        detail = str(getattr(exc, "verify_message", "") or getattr(exc, "reason", "") or exc)
+        hint = ""
+        if getattr(exc, "verify_code", 0) in (2, 20, 21) or "issuer" in detail.lower():
+            # Browsers fetch a missing intermediate certificate themselves (AIA); Python's ssl does not.
+            hint = ("; the server's certificate chain is probably incomplete (an intermediate certificate is "
+                    "missing), which browsers repair on their own but Python does not")
+        return FetchError("tls", f"{host}: TLS certificate could not be verified ({detail}){hint}")
     if isinstance(exc, ssl.SSLError):
         return FetchError("tls", f"{host}: TLS error: {exc.reason or exc}")
     return FetchError("network", f"{host}: {exc}")
