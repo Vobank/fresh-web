@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from fresh_web.fetcher import FetchError
 from fresh_web.reader import Page
-from fresh_web.research import (BM25, SourcePassages, _key_terms, on_topic, pick_candidates, run_research, split_passages,
+from fresh_web.research import (BM25, SourcePassages, _has_term, _key_terms, on_topic, pick_candidates, run_research, split_passages,
                                 tokenize, topic_coverage)
 from fresh_web.search import SearchOutcome, SearchResult
 from fresh_web.tools import TOOLS, call_tool, format_page, format_search
@@ -82,6 +82,19 @@ class TextTests(unittest.TestCase):
         self.assertEqual(coverage("Какова численность населения Токио", "Большой Токио", tokyo), 1.0)
         kyoto = "Киото — город в Японии, древняя столица. Население Киото составляет около 1,46 миллиона человек."
         self.assertFalse(on_topic(coverage("Какова численность населения Токио", "Киото", kyoto)))
+
+    def test_cyrillic_stems_are_not_too_loose(self):
+        for term, word in (("страна", "страница"), ("рубля", "рубрики"), ("закон", "закрыть"), ("война", "войти"),
+                           ("токио", "токены"), ("цена", "ценность")):
+            self.assertFalse(_has_term(term, {word}), (term, word))
+        for term, word in (("население", "населения"), ("населения", "население"), ("численность", "численности"),
+                           ("рубля", "рубль"), ("рубля", "рублей"), ("закон", "законов"), ("цена", "цены"),
+                           ("курс", "курсы"), ("страна", "странами"), ("москве", "москва")):
+            self.assertTrue(_has_term(term, {word}), (term, word))
+        nav = ("Главная | Рубрики | Войти | Закрыть\n\nКурсы английского языка для взрослых. Запишитесь на курс сегодня, "
+               "первое занятие бесплатно.")
+        src = SourcePassages(0, SearchResult("Курсы английского", "https://x.test/"), page("https://x.test/", nav))
+        self.assertFalse(on_topic(topic_coverage("Курс рубля к доллару", [src], {0: split_passages(nav)})[0]))
 
     def test_foreign_stopwords_that_are_english_words(self):
         # Kept in English questions...

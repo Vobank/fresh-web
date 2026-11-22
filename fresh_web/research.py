@@ -336,11 +336,15 @@ def _has_term(term: str, vocab: set) -> bool:
         return True
     if any(c.isdigit() for c in term):  # "3.14" also matches "3.14.0"
         return any(v.startswith(term + ".") for v in vocab)
-    if len(term) >= 5 and _CYRILLIC.match(term):
+    if len(term) >= 4 and _CYRILLIC.match(term):
         # Russian and Ukrainian inflect the ending ("населения" ~ "население", "численность" ~
-        # "численности"): words sharing the stem without the last two letters match.
-        stem = term[:-2]
-        return any(v.startswith(stem) and len(v) - len(stem) <= 4 for v in vocab)
+        # "численности", "цена" ~ "цены"): the stem is the word without its last two letters (6+ letters)
+        # or its last letter (4-5 letters), followed by at most 3 letters (1 for 4-letter words), so
+        # "страна" does not match "страница", "рубля" not "рубрики", "токио" not "токены".
+        stem = term[:-2] if len(term) >= 6 else term[:-1]
+        extra = 1 if len(term) == 4 else 3
+        return any((v.startswith(stem) and len(v) - len(stem) <= extra)
+                   or (v.startswith(term) and len(v) - len(term) <= 3) for v in vocab)
     if len(term) >= 4:  # cheap stemming: "release" ~ "released", "releasing"
         return any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab)
     return False
