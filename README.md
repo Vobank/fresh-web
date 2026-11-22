@@ -183,9 +183,9 @@ When another tool is the better pick: you need JavaScript-rendered pages, a larg
   blocking. Run `python -m fresh_web doctor` to see which backends answer; use `FRESH_WEB_BACKENDS` /
   `FRESH_WEB_DISABLE_BACKENDS`, or add a Brave/Tavily key or a SearXNG instance for resilience.
 - **Google News links are JavaScript redirects** and cannot be read. The result is marked and shows the publisher; search that site instead.
-- **Research relevance is lexical.** `web_research` ranks passages by term overlap, not by understanding, and may include weakly related sources; Claude must verify.
-- **PDFs:** only simple text PDFs are extracted; scanned or complex PDFs may yield nothing (a hint suggests an HTML abstract page when one exists).
-- Respecting `robots.txt` means some news sites cannot be read; the failure is reported.
+- **Research relevance is lexical.** `web_research` ranks passages by term overlap, not by understanding, and may include weakly related sources; Claude must verify. Chinese, Japanese and Korean text is matched by character bigrams, without a dictionary.
+- **PDFs:** only simple text PDFs are extracted; scanned or complex PDFs may yield nothing (a hint suggests an HTML abstract page when one exists). Text follows the page tree; if that cannot be followed, it is in file order and a note says so.
+- Respecting `robots.txt` means some news sites cannot be read; the failure is reported. A site whose `robots.txt` answers with a server error or cannot be reached is skipped for 10 minutes (RFC 9309).
 - **Pathological markup** (hundreds of thousands of elements, extreme nesting) is rendered within a fixed budget; if the
   budget runs out, the text is cut short and a note says so.
 - **JSON-RPC batches** are accepted only for MCP protocol revisions before 2025-06-18, which removed them.
@@ -220,7 +220,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-209 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+228 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## License

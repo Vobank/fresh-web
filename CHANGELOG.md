@@ -37,6 +37,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Review #5: `web_research` reads Chinese, Japanese and Korean questions again. Text without spaces was one huge
+  "word", so "東京の人口は何人ですか" or "北京的人口是多少" skipped every source as off-topic; CJK runs are now split
+  into character bigrams (plus single Han characters) for questions and passages alike, CJK function words and
+  question words are dropped, Korean particles are stripped, and topic coverage ignores characters already inside
+  one of the question's bigrams.
+- PDF text follows the page tree (`/Root` → `/Pages` → `/Kids` → `/Contents`, including objects packed in `/ObjStm`
+  streams and indirect `/Contents` arrays) instead of file order: arXiv 1706.03762 put its title 36,000 characters
+  in. When the tree cannot be followed the text stays in file order and a note says so. The PDF's `/Info` title and
+  creation/modification dates are used; a title taken from the file name no longer includes the query string.
+- The feed channel title is decoded like item titles (`Tom &amp; Jerry&#39;s` was shown as is).
+- HTML: a definition term that already ends in `:` or `：` gets no second colon and empty terms are dropped; brackets
+  emptied by junk removal are dropped too (LWN headlines began with `[]`); a list item holding only a nested list no
+  longer prints `- - item`; adjacent links get a space between them.
+- A TLS certificate failure names the reason, and when the issuer is missing explains that the server's certificate
+  chain is probably incomplete (browsers repair that themselves, Python does not).
 - Dates outside the representable range (`0001-01-01T00:00:00+05:00`, `Last-Modified: … 9999 … -0500`) are ignored instead of failing `web_read`, a search backend or a research source with an internal error; definition lists keep content that is not in a `dt`/`dd` (a `<p>` or loose text, content flattened past the depth cap); `max_chars: 1e400` or `"inf"` is an input error, not an internal one.
 - Layout tables keep their links (cells were rendered twice and link de-duplication dropped them the second time),
   and text sitting directly inside a `<table>` (or past the parser's nesting cap) is no longer lost.
@@ -69,10 +84,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `web_read` with `start` past the end says so.
 
 ### Changed
+- `robots.txt` that answers 5xx or cannot be fetched (network, TLS, timeout) now means complete disallow for that
+  origin, as RFC 9309 §2.3.1.4 asks, instead of allow; it is remembered in memory for 10 minutes only and the error
+  says so. 4xx still means allow all.
 - `web_read` output: the first line is the requested `URL:`; title, author, site and `Redirected to:` are the first
   lines inside the envelope.
 - `FRESH_WEB_USER_AGENT` is documented as not changing `robots.txt` matching, which always uses the `fresh-web` token.
-- CI starts each launcher with an MCP `initialize` request; 209 tests.
+- CI starts each launcher with an MCP `initialize` request; 228 tests.
 
 ## [0.1.0] - 2026-11-21
 
