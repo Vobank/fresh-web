@@ -172,6 +172,21 @@ class ApiBackendTests(unittest.TestCase):
         self.assertTrue(fetcher.calls[0][0].startswith("https://es.wikipedia.org/w/api.php?"))
         self.assertTrue(results[0].url.startswith("https://es.wikipedia.org/wiki/"))
 
+    def test_one_accented_foreign_word_does_not_make_an_english_question_foreign(self):
+        from fresh_web.research import tokenize
+
+        for query, lang in (("What is the population of São Paulo?", "en"), ("Who composed Für Elise", "en"),
+                            ("What is São Tomé and Príncipe", "en"), ("What is the meaning of Deutschland über alles", "en"),
+                            ("What does qué pasa mean", "en"),
+                            # Real Portuguese and German questions are still recognised.
+                            ("Quem ganhou a eleição presidencial?", "pt"), ("Quantos são os estados do Brasil?", "pt"),
+                            ("Qual é a população de São Paulo?", "pt"), ("Wer ist der Bürgermeister von München?", "de"),
+                            ("Wann wurde Für Elise komponiert?", "de")):
+            self.assertEqual(lang_for_query(query, "en"), lang, query)
+        # "São" is part of the name, not a dropped Portuguese verb.
+        self.assertEqual(tokenize("What is the population of São Paulo?", query=True), ["population", "sao", "paulo"])
+        self.assertEqual(tokenize("São Paulo F1 Grand Prix 2026", query=True)[:2], ["sao", "paulo"])
+
     def test_bad_json_and_http_errors(self):
         for route, needle in [((200, JSON, b"not json"), "not JSON"), ((429, JSON, b"{}"), "429"), ((403, JSON, b"{}"), "denied"),
                               ((500, JSON, b"{}"), "HTTP 500"), ((200, JSON, b'{"x": 1}'), "unexpected")]:

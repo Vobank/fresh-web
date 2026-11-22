@@ -48,7 +48,7 @@ STOPWORDS |= set(
 # Latin-script languages: words of the first set cannot be English topic words and are always dropped.
 # Words of the second set are also English words or abbreviations ("YAML comment syntax", "best OS for
 # programming", "LA weather", "em vs rem", "DES encryption", "von Neumann"), so they are dropped only
-# from a text that reads as that language (see _foreign_languages).
+# from a text that reads as that language (see _foreign_languages). "São" is one too: it is part of names ("São Paulo").
 _LANG_WORDS: Dict[str, Tuple[str, str]] = {
     "es": ("""cuál cuáles cual cuales qué quién quiénes cómo como cuándo cuando dónde donde cuánto cuánta cuántos
            cuántas cuanto cuanta cuantos cuantas quien quienes por una unos unas sus más último última hoy tiene
@@ -58,9 +58,9 @@ _LANG_WORDS: Dict[str, Tuple[str, str]] = {
            actuel actuelle dernier dernière aujourd'hui est-ce a-t-il y-a-t-il ils  elles nous vous je  été
            était ses leur leurs""",
            "comment pour des est aux le les du au ce sur la en se et il un ma ne mon sa son mes ont elle ces"),
-    "pt": ("""qual quais quem quando onde quantos quantas porque são uma nos das atual hoje  têm há está estão
+    "pt": ("""qual quais quem quando onde quantos quantas porque uma nos das atual hoje  têm há está estão
             ao aos pela pelos pelas seu sua seus suas mais isso isto também muito""",
-           "os em na nas dos com para quanto quanta da um pelo tem foi que do no"),
+           "os em na nas dos com para quanto quanta da um pelo tem foi que do no são"),
     "de": ("""welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das ein
            eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt
            viele viel vielen  nicht ich sie auch noch wird werden wurde wurden kann können über""",
@@ -249,12 +249,21 @@ def optional_words(question: str) -> List[str]:
 
 def _foreign_languages(text: str, plain: Dict[str, int], ambiguous: Dict[str, int]) -> Set[str]:
     """Languages the (lower-cased) text reads as: two of the language's unambiguous function words
-    ("cuántos … tiene", "wie viele"), or one together with the language's letters ("quel" + "é") or with one
-    of its ambiguous words ("quantos … tem"); "¿" or "¡" alone marks Spanish."""
+    ("cuántos … tiene", "wie viele"), or one together with the language's letters in another word ("quem" +
+    "eleição") or with one of its ambiguous words ("quantos … tem"); "¿" or "¡" alone marks Spanish."""
     found = {"es"} if ("¿" in text or "¡" in text) else set()
+    words: Optional[List[Tuple[str, Set[str]]]] = None
     for lang in set(plain) | set(ambiguous):
         n, a = plain.get(lang, 0), ambiguous.get(lang, 0)
-        letters = any(c in text for c in _LANG_LETTERS[lang])
+        letters = False
+        if any(c in text for c in _LANG_LETTERS[lang]):
+            # The letters count only outside the language's own function words: an English question
+            # with one accented foreign word ("Who composed Für Elise", "Deutschland über alles") is
+            # not German, while "Quem ganhou a eleição" still reads as Portuguese.
+            if words is None:
+                words = [(w, {lg for lg, _ in _LANG_OF.get(w, ())})
+                         for w in (_normalize_word(m.group()) for m in _TOKEN.finditer(text) if m.lastgroup == "word")]
+            letters = any(lang not in langs and any(c in w for c in _LANG_LETTERS[lang]) for w, langs in words)
         if n >= 2 or (n >= 1 and (n + a >= 2 or letters)) or (a >= 2 and letters):
             found.add(lang)
     return found
