@@ -577,5 +577,8 @@ class Review23Tests(unittest.TestCase):
         for question, terms in (("How does Bitcoin work?", ["bitcoin"]),
                                 ("Wie funktioniert die Wärmepumpe?", ["warmepumpe"]),
                                 ("¿Cómo funciona la fotosíntesis?", ["fotosintesis"]),
-                                ("remote work statistics", ["remote", "work", "statistic"])):
+                                ("Jak działa fotowoltaika?", ["fotowoltaika"]),
+                                ("Come funziona il 730?", ["730"]),
+                                ("remote work statistics", ["remote", "work", "statistic"]),
+                                ("jak population in Tibet", ["jak", "population", "tibet"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)

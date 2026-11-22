@@ -362,6 +362,10 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     if not _HOW_QUESTION.search(question):
         return content  # "remote work statistics": here the word is the topic
     topic = [t for t in content if t not in _HOW_IT_WORKS]
+    if len(topic) < len(content):
+        # The how-word of such a question is no topic term either, even where the question was too short
+        # to be recognised as its language ("Jak działa fotowoltaika?": "jak" is also an English word).
+        topic = [t for t in topic if t not in _HOW_WORDS]
     return topic or content
 
 
@@ -370,6 +374,7 @@ _HOW_QUESTION = re.compile(r"(?i)(?<!\w)(?:how|wie|c[oó]mo|comment|come|jak|nas
 _HOW_IT_WORKS = frozenset("""work functioning funktioniert funktionieren funktioniere funciona funcionan funcione
     fonctionne fonctionnent funziona funzionano dziala dzialaja calisir calisiyor работает работают работает
     работать працює працюють""".split())
+_HOW_WORDS = frozenset("how wie como comment come jak nasil как як".split())
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
