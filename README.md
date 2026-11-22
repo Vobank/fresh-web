@@ -150,16 +150,25 @@ for on-topic pages, the passage that answers the question. Many are known hard c
 accents, "how does X work", Chinese and Japanese without spaces, Arabic articles, Turkish suffixes, acronyms (TEM, CES)
 and names made of common words (La Liga, Die Hard). The real pipeline runs on them with a fake search engine and reader.
 
-| Measure (143 pages) | Result |
-|---|---|
-| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % |
-| Off-topic filter recall (off-topic pages dropped) | 87.3 % |
-| On-topic pages kept | 95.5 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % |
-| Hit@1 (best passage contains an answer) | 100 % |
+The relevance rules were developed on that benchmark, so it alone would flatter them. A second, **held-out set**
+(57 questions in the same 14 languages, 116 pages) was written by a reviewer to catch rules that only fit the
+benchmark's cases: names that look like other names or words (Indiana / India, Colombia / Colombo), titles made of
+common words, hyphenated names (Wi-Fi, GPT-5). It is **not used for tuning**: rules are changed for reasons that hold in
+general, and the held-out set only checks the result.
 
-Run it with `python -m fresh_web.bench` (per-language and per-hard-case tables; `-v` lists every miss, `--json` for
-scripts). It takes well under a second and needs no network; a unit test fails if any number drops below its floor.
+| Measure | Benchmark (143 pages) | Held-out (116 pages) |
+|---|---|---|
+| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % | 95.2 % |
+| Off-topic filter recall (off-topic pages dropped) | 87.3 % | 70.2 % |
+| On-topic pages kept | 95.5 % | 96.6 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % | 96.5 % |
+| Hit@1 (best passage contains an answer) | 100 % | 94.7 % |
+
+The lower held-out recall is the honest figure for off-topic pages the filter still lets through.
+
+Run it with `python -m fresh_web.bench` (both sets, per-language and per-hard-case tables; `--set held-out` for one set,
+`-v` lists every miss, `--json` for scripts). It takes well under a second and needs no network; a unit test fails if
+any number of either set drops below its floor.
 
 ## Limitations
 

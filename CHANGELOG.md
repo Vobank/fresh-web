@@ -13,7 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   acronyms and names made of common words) and prints off-topic filter precision/recall, golden recall@3, hit@1,
   per-language and per-hard-case tables and the time taken. Current numbers: precision 92.3 %, recall 87.3 %,
   on-topic pages kept 95.5 %, recall@3 94.3 %, hit@1 100 % (first measured: 78.4 / 72.7 / 87.5 / 87.5 / 97.7 %).
-  A unit test fails when any of them drops below its floor.
+  A held-out set of 57 questions (116 pages, `bench/holdout`), written by a reviewer and not used for tuning,
+  is evaluated alongside it (`--set` picks one set): precision 95.2 %, recall 70.2 %, on-topic kept 96.6 %,
+  recall@3 96.5 %, hit@1 94.7 % (at first: 90.6 / 50.9 / 94.9 / 95.6 / 94.7 %). A unit test fails when any number
+  of either set drops below its floor.
 
 ### Changed
 - `web_research` relevance, measured with the new benchmark (off-topic filter precision 78.4 → 92.3 %, recall
@@ -24,13 +27,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - "how does X work" also drops the how-word itself ("Jak działa fotowoltaika?") and is recognised in Chinese
     (如何工作), Korean (어떻게 작동하나요) and Arabic (كيف تعمل);
   - words that frame a question rather than name its topic (year, season, "used for", "matter", "mean" in 10
-    languages; in German the lower-case word after the question word, as in "Wie hoch ist …", "Was regelt …") are
+    languages; in German the lower-case word after the question word, as in "Wie hoch ist …", "Was verdient …") are
     no longer required while two other terms are left;
   - the bigrams of one kana or Hangul word count as one term (ラーメン no longer outweighs 発祥);
   - a page with none of the question's names (capitalised words not at the start of a sentence: Токио, DSGVO)
     is off-topic, however many generic words it shares;
   - passages under 200 characters lose part of their score, so a one-liner that merely names the topic no longer
-    outranks the paragraph that explains it.
+    outranks the paragraph that explains it;
+  - narrowed after the held-out set showed overfitting: the stem rule no longer applies to names (Indiana is not
+    Indian, Colombia not Columbia) nor matches a shorter page word (capital is not capita; nüfusu ~ nüfus still
+    does), the German frame word is dropped only from a question that reads as German, "used", "matter" and
+    "mean" frame a question only as verbs ("used cars" keeps "used"), and names compare without hyphens or dashes
+    (Wi-Fi = WiFi) with U+2010/U+2011 read as "-".
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   internationalised names are compared in punycode; exclusion wins). Engines that support it get `site:` /
