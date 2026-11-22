@@ -1,0 +1,92 @@
+{
+  "lang": "es",
+  "questions": [
+    {
+      "id": "es-poblacion-sin-tildes",
+      "question": "cual es la poblacion de mexico",
+      "tags": ["accentless", "numbers"],
+      "pages": [
+        {
+          "url": "https://datos-america.example/paises/mexico/poblacion",
+          "title": "Población de México 2025",
+          "on_topic": true,
+          "golden": "México tiene una población de aproximadamente 130 millones de habitantes, lo que lo convierte en el décimo país más poblado del mundo.",
+          "text": "México es una república federal formada por 32 entidades federativas, con capital en la Ciudad de México.\n\nMéxico tiene una población de aproximadamente 130 millones de habitantes, lo que lo convierte en el décimo país más poblado del mundo. El último censo del INEGI, realizado en 2020, contó 126 millones de personas.\n\nLos estados más poblados son el Estado de México, la Ciudad de México y Jalisco. Alrededor del 79 por ciento de la población vive en zonas urbanas."
+        },
+        {
+          "url": "https://noticias-inegi.example/censo-2020-resultados",
+          "title": "Censo 2020: resultados principales",
+          "on_topic": true,
+          "golden": "El Censo de Población y Vivienda 2020 registró 126 014 024 habitantes en México, de los cuales el 51,2 % son mujeres.",
+          "text": "El Instituto Nacional de Estadística y Geografía presentó los resultados definitivos del censo levantado en marzo de 2020, poco antes de la pandemia.\n\nEl Censo de Población y Vivienda 2020 registró 126 014 024 habitantes en México, de los cuales el 51,2 % son mujeres. La edad mediana subió a 29 años, frente a 26 en 2010.\n\nEl crecimiento medio anual de la década fue de 1,2 %, el más bajo desde que existen registros. Quintana Roo y Baja California Sur fueron los estados que más crecieron."
+        },
+        {
+          "url": "https://viajes-y-mas.example/guias/ciudad-de-mexico-que-ver",
+          "title": "Qué ver en Ciudad de México en tres días",
+          "on_topic": false,
+          "text": "La capital mexicana ofrece más museos que casi cualquier otra ciudad del mundo. El primer día conviene dedicarlo al Centro Histórico: el Zócalo, la Catedral Metropolitana y el Templo Mayor.\n\nEl segundo día, el Bosque de Chapultepec y el Museo Nacional de Antropología, donde se guarda la Piedra del Sol. Por la tarde, un paseo por las colonias Roma y Condesa.\n\nEl tercer día se puede visitar Teotihuacan, a una hora en autobús, y subir a la Pirámide del Sol temprano para evitar el calor."
+        }
+      ]
+    },
+    {
+      "id": "es-vacuna-arnm",
+      "question": "¿Cómo funciona la vacuna de ARNm?",
+      "tags": ["how-works", "acronym"],
+      "pages": [
+        {
+          "url": "https://salud-ciencia.example/vacunas/arnm-explicado",
+          "title": "Vacunas de ARNm: qué son y cómo actúan",
+          "on_topic": true,
+          "golden": "La vacuna de ARNm lleva instrucciones genéticas envueltas en nanopartículas de lípidos para que nuestras células fabriquen una proteína del virus, que el sistema inmunitario aprende a reconocer.",
+          "text": "Las vacunas de ARN mensajero se hicieron famosas durante la pandemia de COVID-19, pero se investigaban desde los años noventa.\n\nLa vacuna de ARNm lleva instrucciones genéticas envueltas en nanopartículas de lípidos para que nuestras células fabriquen una proteína del virus, que el sistema inmunitario aprende a reconocer. El ARN no entra en el núcleo celular y se degrada en pocos días.\n\nKatalin Karikó y Drew Weissman recibieron el Premio Nobel de Medicina en 2023 por descubrir cómo modificar el ARN para que no provocara una inflamación excesiva."
+        },
+        {
+          "url": "https://farmacia-hoy.example/blog/arnm-mitos",
+          "title": "Cinco mitos sobre las vacunas de ARNm",
+          "on_topic": true,
+          "golden": "Una vez dentro de la célula, el ARNm se traduce en la proteína espícula; después las células presentan esa proteína y se generan anticuerpos y linfocitos T de memoria.",
+          "text": "Desde 2021 circulan en redes sociales afirmaciones falsas sobre estas vacunas. Repasamos las más frecuentes.\n\nMito 1: alteran el ADN. Falso. Una vez dentro de la célula, el ARNm se traduce en la proteína espícula; después las células presentan esa proteína y se generan anticuerpos y linfocitos T de memoria. El material genético nunca llega al núcleo.\n\nMito 2: se desarrollaron sin ensayos. Los ensayos de fase 3 incluyeron a más de 70 000 voluntarios y se solaparon fases para ganar tiempo, no se omitieron."
+        },
+        {
+          "url": "https://diario-salud.example/campana-gripe-2025",
+          "title": "Campaña de vacunación contra la gripe 2025: quién debe vacunarse",
+          "on_topic": false,
+          "text": "La campaña de vacunación contra la gripe comienza el 1 de octubre en todas las comunidades autónomas. Este año la vacuna se ofrece gratis a mayores de 60 años, embarazadas y niños de 6 a 59 meses.\n\nLas autoridades sanitarias recomiendan vacunarse antes de que empiece la circulación del virus, habitualmente en diciembre. La vacuna puede administrarse el mismo día que la de la COVID-19.\n\nLa cita se pide en el centro de salud o a través de la aplicación de cada comunidad."
+        },
+        {
+          "url": "https://tecno-guia.example/como-funciona-nfc",
+          "title": "¿Cómo funciona el NFC del móvil?",
+          "on_topic": false,
+          "text": "NFC significa comunicación de campo cercano. Permite intercambiar datos entre dos dispositivos que están a menos de cuatro centímetros.\n\nEl lector genera un campo electromagnético que alimenta la antena de la tarjeta o del teléfono, por eso una tarjeta de transporte funciona sin batería. Los pagos móviles usan además un elemento seguro que guarda las claves cifradas.\n\nPara activarlo en Android basta con buscar NFC en los ajustes de conexiones."
+        }
+      ]
+    },
+    {
+      "id": "es-mundial-2010",
+      "question": "¿Quién ganó el Mundial de 2010?",
+      "tags": ["numbers"],
+      "pages": [
+        {
+          "url": "https://historia-futbol.example/mundiales/sudafrica-2010",
+          "title": "Copa Mundial de la FIFA Sudáfrica 2010",
+          "on_topic": true,
+          "golden": "España ganó el Mundial de 2010 al vencer a Países Bajos por 1-0 en la final de Johannesburgo, con un gol de Andrés Iniesta en la prórroga.",
+          "text": "La decimonovena Copa Mundial fue la primera disputada en África. Participaron 32 selecciones y se jugó entre el 11 de junio y el 11 de julio de 2010.\n\nEspaña ganó el Mundial de 2010 al vencer a Países Bajos por 1-0 en la final de Johannesburgo, con un gol de Andrés Iniesta en la prórroga. Fue el primer título mundial de la selección española.\n\nAlemania quedó tercera tras derrotar a Uruguay. Diego Forlán fue elegido mejor jugador del torneo, y el sonido de las vuvuzelas se convirtió en símbolo del campeonato."
+        },
+        {
+          "url": "https://deportes-archivo.example/iniesta-gol-final",
+          "title": "El gol de Iniesta que hizo campeona a España",
+          "on_topic": true,
+          "golden": "En el minuto 116, Iniesta recibió de Cesc Fàbregas y fusiló a Stekelenburg: España era campeona del mundo por primera vez.",
+          "text": "Han pasado más de quince años y muchos aficionados aún recuerdan dónde estaban aquella noche del 11 de julio.\n\nLa final contra Países Bajos fue tensa y dura, con catorce tarjetas amarillas. Casillas salvó un mano a mano con Robben que pudo cambiar la historia.\n\nEn el minuto 116, Iniesta recibió de Cesc Fàbregas y fusiló a Stekelenburg: España era campeona del mundo por primera vez. Al celebrarlo, el centrocampista mostró una camiseta dedicada a su amigo Dani Jarque."
+        },
+        {
+          "url": "https://futbol-clubes.example/mundial-de-clubes-2025",
+          "title": "Mundial de Clubes 2025: calendario y sedes",
+          "on_topic": false,
+          "text": "El nuevo Mundial de Clubes de la FIFA se disputa en Estados Unidos con 32 equipos, el mismo formato que una Copa del Mundo de selecciones.\n\nLos partidos se reparten en doce estadios de once ciudades, entre ellas Nueva York, Miami, Los Ángeles y Seattle. La final será el 13 de julio en el MetLife Stadium.\n\nReal Madrid y Atlético de Madrid representan a España. El campeón recibirá un premio de unos 40 millones de dólares."
+        }
+      ]
+    }
+  ]
+}

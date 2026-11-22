@@ -1,0 +1,86 @@
+{
+  "lang": "pl",
+  "questions": [
+    {
+      "id": "pl-wroclaw-bez-ogonkow",
+      "question": "ile mieszkancow ma Wroclaw",
+      "tags": ["accentless", "numbers"],
+      "pages": [
+        {
+          "url": "https://miasta-polski.example/wroclaw",
+          "title": "Wrocław – stolica Dolnego Śląska",
+          "on_topic": true,
+          "golden": "Według danych GUS Wrocław liczy około 674 tysięcy mieszkańców i jest trzecim co do wielkości miastem w Polsce.",
+          "text": "Wrocław leży nad Odrą i jej dopływami, a jego centrum tworzy kilkanaście wysp połączonych ponad stu mostami.\n\nWedług danych GUS Wrocław liczy około 674 tysięcy mieszkańców i jest trzecim co do wielkości miastem w Polsce. Faktyczna liczba osób przebywających w mieście jest wyższa ze względu na studentów i pracowników z zagranicy.\n\nMiasto jest ważnym ośrodkiem akademickim i gospodarczym, a w 2016 roku było Europejską Stolicą Kultury."
+        },
+        {
+          "url": "https://wroclaw-news.example/miasto/liczba-mieszkancow-rosnie",
+          "title": "Liczba mieszkańców Wrocławia rośnie mimo niżu demograficznego",
+          "on_topic": true,
+          "golden": "Wrocław jako jedno z niewielu dużych miast zyskuje mieszkańców: na koniec roku zameldowanych było ponad 670 tysięcy osób.",
+          "text": "Większość polskich miast traci ludność, ale stolica Dolnego Śląska jest wyjątkiem.\n\nWrocław jako jedno z niewielu dużych miast zyskuje mieszkańców: na koniec roku zameldowanych było ponad 670 tysięcy osób. Urzędnicy szacują, że realnie w mieście mieszka nawet 850 tysięcy ludzi, w tym wielu obywateli Ukrainy.\n\nNajszybciej rozwijają się osiedla na Jagodnie i Maślicach, gdzie brakuje jednak szkół i przedszkoli."
+        },
+        {
+          "url": "https://sport-pl.example/pilka/slask-wroclaw-wynik",
+          "title": "Śląsk Wrocław przegrywa z Legią",
+          "on_topic": false,
+          "text": "Piłkarze Śląska Wrocław przegrali na własnym stadionie z Legią Warszawa 1:2. Zwycięskiego gola goście zdobyli w doliczonym czasie gry.\n\nTrener gospodarzy narzekał po meczu na niewykorzystane sytuacje w pierwszej połowie. Śląsk pozostaje w dolnej części tabeli Ekstraklasy.\n\nMecz obejrzało ponad 20 tysięcy kibiców."
+        }
+      ]
+    },
+    {
+      "id": "pl-fotowoltaika",
+      "question": "Jak działa fotowoltaika?",
+      "tags": ["how-works", "inflection"],
+      "pages": [
+        {
+          "url": "https://oze-poradnik.example/fotowoltaika-jak-dziala",
+          "title": "Fotowoltaika – jak to działa?",
+          "on_topic": true,
+          "golden": "Fotowoltaika polega na zamianie światła słonecznego w prąd elektryczny w ogniwach krzemowych; falownik przekształca prąd stały w przemienny, z którego korzysta dom.",
+          "text": "W Polsce działa już ponad 1,4 miliona mikroinstalacji słonecznych, a moc całej fotowoltaiki przekroczyła 20 gigawatów.\n\nFotowoltaika polega na zamianie światła słonecznego w prąd elektryczny w ogniwach krzemowych; falownik przekształca prąd stały w przemienny, z którego korzysta dom. Nadwyżki trafiają do sieci i są rozliczane w systemie net-billingu.\n\nPanele produkują energię także w pochmurne dni, choć znacznie mniej niż w słońcu."
+        },
+        {
+          "url": "https://dom-i-energia.example/instalacja-fotowoltaiczna-koszt",
+          "title": "Instalacja fotowoltaiczna na dachu: koszty i opłacalność",
+          "on_topic": true,
+          "golden": "Panele fotowoltaiczne wytwarzają prąd stały pod wpływem światła, a inwerter zamienia go na prąd zmienny o parametrach sieci.",
+          "text": "Instalacja o mocy 5 kWp kosztuje obecnie od 18 do 25 tysięcy złotych. Część kosztów można odzyskać z programu Mój Prąd.\n\nPanele fotowoltaiczne wytwarzają prąd stały pod wpływem światła, a inwerter zamienia go na prąd zmienny o parametrach sieci. Najlepiej sprawdzają się dachy skierowane na południe, nachylone pod kątem około 35 stopni.\n\nCzas zwrotu inwestycji wynosi zwykle od 6 do 9 lat, zależnie od zużycia energii na własne potrzeby."
+        },
+        {
+          "url": "https://finanse-osobiste.example/jak-dziala-kredyt-hipoteczny",
+          "title": "Jak działa kredyt hipoteczny? Poradnik",
+          "on_topic": false,
+          "text": "Kredyt hipoteczny to długoterminowa pożyczka na zakup nieruchomości, zabezpieczona wpisem do księgi wieczystej.\n\nBank zwykle wymaga co najmniej 10–20 procent wkładu własnego. Oprocentowanie składa się z marży banku i wskaźnika referencyjnego, dlatego rata może się zmieniać.\n\nPrzed podpisaniem umowy warto porównać rzeczywistą roczną stopę oprocentowania (RRSO) kilku ofert."
+        }
+      ]
+    },
+    {
+      "id": "pl-konkurs-chopinowski-2021",
+      "question": "Kto wygrał Konkurs Chopinowski w 2021 roku?",
+      "tags": ["inflection", "verb-term", "numbers"],
+      "pages": [
+        {
+          "url": "https://muzyka-klasyczna.example/konkurs-chopinowski-2021",
+          "title": "XVIII Międzynarodowy Konkurs Pianistyczny im. Fryderyka Chopina",
+          "on_topic": true,
+          "golden": "Zwycięzcą XVIII Konkursu Chopinowskiego w 2021 roku został Kanadyjczyk Bruce (Xiaoyu) Liu.",
+          "text": "Konkurs, zaplanowany pierwotnie na 2020 rok, został przełożony o rok z powodu pandemii. Przesłuchania odbyły się w Filharmonii Narodowej w Warszawie w październiku 2021 roku.\n\nZwycięzcą XVIII Konkursu Chopinowskiego w 2021 roku został Kanadyjczyk Bruce (Xiaoyu) Liu. Drugą nagrodę ex aequo otrzymali Alexander Gadjiev i Kyohei Sorita, a trzecią Martín García García.\n\nNajwyżej sklasyfikowanym Polakiem był Jakub Kuszlik, laureat czwartej nagrody ex aequo."
+        },
+        {
+          "url": "https://kultura-dzis.example/bruce-liu-wywiad",
+          "title": "Bruce Liu: po zwycięstwie w Warszawie",
+          "on_topic": true,
+          "golden": "Bruce Liu wygrał konkurs w październiku 2021 roku, a jego finałowe wykonanie Koncertu e-moll nagrodzono również owacją na stojąco.",
+          "text": "Pianista urodził się w Paryżu w rodzinie chińskich imigrantów i dorastał w Montrealu.\n\nBruce Liu wygrał konkurs w październiku 2021 roku, a jego finałowe wykonanie Koncertu e-moll nagrodzono również owacją na stojąco. Jury doceniło swobodę i elegancję jego gry.\n\nOd tamtej pory artysta koncertuje na całym świecie i nagrywa dla Deutsche Grammophon."
+        },
+        {
+          "url": "https://eurowizja-fan.example/konkurs-2021-wyniki",
+          "title": "Eurowizja 2021: kto wygrał konkurs w Rotterdamie?",
+          "on_topic": false,
+          "text": "Konkurs Piosenki Eurowizji 2021 odbył się w Rotterdamie po rocznej przerwie spowodowanej pandemią.\n\nWygrał włoski zespół Måneskin z utworem „Zitti e buoni”, który zdobył 524 punkty. Drugie miejsce zajęła Francja, a trzecie Szwajcaria.\n\nPolskę reprezentował Rafał z piosenką „The Ride”, który nie awansował do finału."
+        }
+      ]
+    }
+  ]
+}

@@ -142,6 +142,25 @@ Everything is optional and read from environment variables: timeouts, size limit
 
 fresh-web needs no API key and has no runtime dependencies, but it does not render JavaScript. A table against the reference `fetch` MCP server, Brave Search MCP, Tavily, Exa, Firecrawl and DuckDuckGo MCP servers, with advice on when another tool is the better pick: [docs/comparison.md](docs/comparison.md).
 
+## Research quality
+
+`web_research` picks passages without an LLM, so its relevance is measured offline: 44 questions in 14 languages
+(en, ru, de, es, fr, pt, it, ja, zh, ko, ar, uk, tr, pl), each with 3–5 recorded pages labelled on- or off-topic and,
+for on-topic pages, the passage that answers the question. Many are known hard cases: questions typed without
+accents, "how does X work", Chinese and Japanese without spaces, Arabic articles, Turkish suffixes, acronyms (TEM, CES)
+and names made of common words (La Liga, Die Hard). The real pipeline runs on them with a fake search engine and reader.
+
+| Measure (143 pages) | Result |
+|---|---|
+| Off-topic filter precision (dropped pages that were off-topic) | 78.4 % |
+| Off-topic filter recall (off-topic pages dropped) | 72.7 % |
+| On-topic pages kept | 87.5 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 87.5 % |
+| Hit@1 (best passage contains an answer) | 97.7 % |
+
+Run it with `python -m fresh_web.bench` (per-language and per-hard-case tables; `-v` lists every miss, `--json` for
+scripts). It takes well under a second and needs no network; a unit test fails if any number drops below its floor.
+
 ## Limitations
 
 - **No JavaScript rendering.** Single-page apps may come back nearly empty. Try the site's RSS feed, docs or an article page.
@@ -186,7 +205,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-304 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+310 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank

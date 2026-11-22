@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Offline research-relevance benchmark: `python -m fresh_web.bench` runs the real `web_research` pipeline on 44
+  recorded questions in 14 languages (143 pages labelled on/off-topic, with the passage that answers each question;
+  hard cases include accent-less questions, "how does X work", CJK without spaces, Arabic articles, Turkish suffixes,
+  acronyms and names made of common words) and prints off-topic filter precision/recall, golden recall@3, hit@1,
+  per-language and per-hard-case tables and the time taken. Current numbers: precision 78.4 %, recall 72.7 %,
+  on-topic pages kept 87.5 %, recall@3 87.5 %, hit@1 97.7 %. A unit test fails when any of them drops below its floor.
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   internationalised names are compared in punycode; exclusion wins). Engines that support it get `site:` /

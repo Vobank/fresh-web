@@ -1,0 +1,98 @@
+{
+  "lang": "de",
+  "questions": [
+    {
+      "id": "de-waermepumpe",
+      "question": "Wie funktioniert die Wärmepumpe?",
+      "tags": ["how-works"],
+      "pages": [
+        {
+          "url": "https://energie-ratgeber.example/heizung/waermepumpe-funktionsweise",
+          "title": "Wärmepumpe: Funktionsweise einfach erklärt",
+          "on_topic": true,
+          "golden": "Eine Wärmepumpe entzieht der Umgebung – Luft, Erdreich oder Grundwasser – Wärme, ein Verdichter hebt das Kältemittel auf ein höheres Temperaturniveau, und diese Wärme wird an das Heizsystem abgegeben.",
+          "text": "Seit dem neuen Gebäudeenergiegesetz interessieren sich viele Hausbesitzer für eine Alternative zur Gas- oder Ölheizung.\n\nEine Wärmepumpe entzieht der Umgebung – Luft, Erdreich oder Grundwasser – Wärme, ein Verdichter hebt das Kältemittel auf ein höheres Temperaturniveau, und diese Wärme wird an das Heizsystem abgegeben. Anschließend entspannt ein Expansionsventil das Kältemittel, und der Kreislauf beginnt von vorn.\n\nDie Jahresarbeitszahl gibt an, wie viel Wärme pro Kilowattstunde Strom entsteht. Gute Luft-Wasser-Geräte erreichen Werte um 3,5, Erdwärmepumpen über 4.\n\nAm effizientesten arbeitet eine Wärmepumpe mit niedrigen Vorlauftemperaturen, etwa mit einer Fußbodenheizung."
+        },
+        {
+          "url": "https://haus-und-technik.example/artikel/luft-wasser-waermepumpe-im-altbau",
+          "title": "Luft-Wasser-Wärmepumpe im Altbau: lohnt sich das?",
+          "on_topic": true,
+          "golden": "Im Außengerät verdampft das Kältemittel schon bei Minusgraden und nimmt dabei Wärme aus der Luft auf; der Kompressor verdichtet den Dampf, der im Innengerät kondensiert und das Heizungswasser erwärmt.",
+          "text": "Lange galt die Wärmepumpe als Lösung nur für gut gedämmte Neubauten. Feldtests des Fraunhofer ISE zeigen inzwischen, dass sie auch in vielen Bestandsgebäuden wirtschaftlich läuft.\n\nIm Außengerät verdampft das Kältemittel schon bei Minusgraden und nimmt dabei Wärme aus der Luft auf; der Kompressor verdichtet den Dampf, der im Innengerät kondensiert und das Heizungswasser erwärmt.\n\nEntscheidend ist, ob die vorhandenen Heizkörper mit 55 Grad Vorlauf auskommen. Oft reicht es, einzelne Heizkörper gegen größere zu tauschen. Die staatliche Förderung deckt bis zu 70 Prozent der Kosten."
+        },
+        {
+          "url": "https://wetter-aktuell.example/news/hitzewelle-sueddeutschland",
+          "title": "Hitzewelle: bis zu 37 Grad in Süddeutschland",
+          "on_topic": false,
+          "text": "Der Deutsche Wetterdienst warnt für das Wochenende vor starker Wärmebelastung in Baden-Württemberg und Bayern. Die Temperaturen steigen am Samstag auf bis zu 37 Grad.\n\nBesonders in den Städten kühlt es nachts kaum ab. Ärzte raten, viel zu trinken und körperliche Anstrengung in der Mittagszeit zu vermeiden.\n\nAb Montag sollen Gewitter von Westen her etwas Abkühlung bringen, örtlich mit Hagel und Starkregen."
+        },
+        {
+          "url": "https://garten-profi.example/teichpumpe-auswahl",
+          "title": "Wie funktioniert eine Teichpumpe? Kaufberatung",
+          "on_topic": false,
+          "text": "Eine Teichpumpe saugt das Wasser durch einen Vorfilter an und drückt es über einen Schlauch zum Filter, Bachlauf oder Springbrunnen. Ein Elektromotor treibt dabei ein Laufrad an.\n\nDie Förderleistung sollte so gewählt werden, dass das gesamte Teichvolumen etwa alle zwei Stunden einmal umgewälzt wird. Für einen Fischteich mit 10.000 Litern reichen also rund 5.000 Liter pro Stunde.\n\nModerne Pumpen mit Gleichstrommotor sparen gegenüber älteren Modellen bis zu 60 Prozent Strom."
+        }
+      ]
+    },
+    {
+      "id": "de-hoechster-berg-ohne-umlaute",
+      "question": "Wie hoch ist der hochste Berg Osterreichs?",
+      "tags": ["accentless", "numbers"],
+      "pages": [
+        {
+          "url": "https://alpen-lexikon.example/gipfel/grossglockner",
+          "title": "Großglockner – der höchste Berg Österreichs",
+          "on_topic": true,
+          "golden": "Der Großglockner ist mit 3798 Metern der höchste Berg Österreichs.",
+          "text": "Der Großglockner ist mit 3798 Metern der höchste Berg Österreichs. Er liegt in der Glocknergruppe der Hohen Tauern an der Grenze zwischen Kärnten und Osttirol.\n\nDie Erstbesteigung gelang 1800 einer Expedition, die der Fürstbischof von Gurk finanziert hatte. Heute wird der Gipfel meist über den Normalweg von der Erzherzog-Johann-Hütte erreicht.\n\nAm Fuß des Berges liegt die Pasterze, der größte Gletscher der Ostalpen, der sich wegen des Klimawandels jedes Jahr um mehrere Dutzend Meter zurückzieht."
+        },
+        {
+          "url": "https://bergsteigen-magazin.example/touren/grossglockner-normalweg",
+          "title": "Großglockner Normalweg: Tourenbeschreibung",
+          "on_topic": true,
+          "golden": "Der Gipfel des Glockners liegt auf 3798 m, die Kleinglockner-Scharte davor gilt als Schlüsselstelle.",
+          "text": "Wer den höchsten Gipfel Österreichs besteigen will, braucht Trittsicherheit, Schwindelfreiheit und Erfahrung mit Steigeisen. Ohne Bergführer sollten nur erfahrene Hochtourengeher gehen.\n\nStartpunkt ist Kals am Großglockner. Über die Stüdlhütte geht es zur Erzherzog-Johann-Hütte auf 3454 Metern, der höchstgelegenen Schutzhütte des Landes.\n\nDer Gipfel des Glockners liegt auf 3798 m, die Kleinglockner-Scharte davor gilt als Schlüsselstelle. An schönen Sommertagen bilden sich dort lange Wartezeiten."
+        },
+        {
+          "url": "https://reise-tipps.example/deutschland/zugspitze",
+          "title": "Zugspitze: Deutschlands höchster Berg",
+          "on_topic": false,
+          "text": "Die Zugspitze ist mit 2962 Metern der höchste Berg Deutschlands. Über ihren Gipfel verläuft die Grenze zu Österreich.\n\nDrei Wege führen nach oben: die Seilbahn Zugspitze ab Eibsee, die Zahnradbahn ab Garmisch-Partenkirchen und die Tiroler Zugspitzbahn auf der österreichischen Seite. Bergsteiger wählen meist den Weg durch das Reintal.\n\nIm Winter ist das Gletscherskigebiet auf dem Zugspitzplatt von November bis Mai geöffnet."
+        },
+        {
+          "url": "https://wien-news.example/stadt/hochhaus-donaustadt",
+          "title": "Neues Hochhaus in der Donaustadt geplant",
+          "on_topic": false,
+          "text": "In Wien-Donaustadt soll bis 2029 ein 180 Meter hoher Wohnturm entstehen. Es wäre das höchste Wohngebäude Österreichs.\n\nDas Projekt umfasst rund 600 Wohnungen, davon ein Drittel gefördert, sowie Büros und eine Volksschule im Sockel. Anrainer kritisieren die Verschattung und den zusätzlichen Verkehr.\n\nDie Flächenwidmung soll im Frühjahr im Gemeinderat beschlossen werden."
+        }
+      ]
+    },
+    {
+      "id": "de-dsgvo",
+      "question": "Was regelt die DSGVO?",
+      "tags": ["acronym", "verb-term"],
+      "pages": [
+        {
+          "url": "https://datenschutz-kompakt.example/dsgvo-ueberblick",
+          "title": "DSGVO im Überblick",
+          "on_topic": true,
+          "golden": "Die DSGVO regelt, unter welchen Voraussetzungen Unternehmen und Behörden personenbezogene Daten verarbeiten dürfen und welche Rechte betroffene Personen haben.",
+          "text": "Seit dem 25. Mai 2018 gilt in allen Mitgliedstaaten der Europäischen Union dasselbe Datenschutzrecht.\n\nDie DSGVO regelt, unter welchen Voraussetzungen Unternehmen und Behörden personenbezogene Daten verarbeiten dürfen und welche Rechte betroffene Personen haben. Jede Verarbeitung braucht eine Rechtsgrundlage, etwa eine Einwilligung, einen Vertrag oder ein berechtigtes Interesse.\n\nBetroffene können Auskunft verlangen, falsche Daten berichtigen und unter Umständen löschen lassen. Verstöße können mit Bußgeldern von bis zu 20 Millionen Euro oder vier Prozent des weltweiten Jahresumsatzes geahndet werden."
+        },
+        {
+          "url": "https://kanzlei-blog.example/datenschutz-grundverordnung-pflichten",
+          "title": "Datenschutz-Grundverordnung: Pflichten für kleine Unternehmen",
+          "on_topic": true,
+          "golden": "Die Datenschutz-Grundverordnung (DSGVO) legt fest, dass jede Firma ein Verzeichnis ihrer Verarbeitungstätigkeiten führen und Datenpannen binnen 72 Stunden der Aufsichtsbehörde melden muss.",
+          "text": "Auch Handwerksbetriebe, Arztpraxen und Vereine fallen unter das europäische Datenschutzrecht – unabhängig von ihrer Größe.\n\nDie Datenschutz-Grundverordnung (DSGVO) legt fest, dass jede Firma ein Verzeichnis ihrer Verarbeitungstätigkeiten führen und Datenpannen binnen 72 Stunden der Aufsichtsbehörde melden muss. Einen Datenschutzbeauftragten braucht in Deutschland, wer mindestens 20 Personen ständig mit der Verarbeitung personenbezogener Daten beschäftigt.\n\nWer eine Website betreibt, benötigt außerdem eine verständliche Datenschutzerklärung und für nicht notwendige Cookies eine Einwilligung."
+        },
+        {
+          "url": "https://steuer-tipps.example/grundsteuer-reform",
+          "title": "Grundsteuerreform: Was regelt das neue Gesetz?",
+          "on_topic": false,
+          "text": "Seit dem 1. Januar 2025 wird die Grundsteuer nach neuen Regeln berechnet. Das Bundesverfassungsgericht hatte die alten Einheitswerte für verfassungswidrig erklärt.\n\nDas neue Gesetz regelt, dass der Wert eines Grundstücks anhand von Bodenrichtwert, Fläche und Gebäudeart neu festgestellt wird. Einige Länder wie Bayern und Baden-Württemberg nutzen eigene Modelle.\n\nOb die Steuer für Eigentümer steigt oder sinkt, hängt vor allem vom Hebesatz ab, den jede Gemeinde selbst festlegt."
+        }
+      ]
+    }
+  ]
+}

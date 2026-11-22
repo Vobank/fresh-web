@@ -1,0 +1,164 @@
+{
+  "lang": "en",
+  "questions": [
+    {
+      "id": "en-heat-pump",
+      "question": "How does a heat pump work?",
+      "tags": ["how-works"],
+      "pages": [
+        {
+          "url": "https://energy-basics.example/heat-pumps/how-they-work",
+          "title": "Heat pumps explained: how they keep a home warm",
+          "on_topic": true,
+          "golden": "A heat pump moves heat rather than generating it: a refrigerant absorbs warmth from outdoor air or the ground, a compressor raises its temperature, and the heat is released indoors.",
+          "text": "Heat pumps have become one of the most talked-about upgrades for homes that still burn oil or gas. Grants in several countries now cover part of the installation cost, and manufacturers report record sales.\n\nA heat pump moves heat rather than generating it: a refrigerant absorbs warmth from outdoor air or the ground, a compressor raises its temperature, and the heat is released indoors. Because most of the delivered energy comes from the environment, a typical unit supplies three to four kilowatt-hours of heat for every kilowatt-hour of electricity it uses.\n\nIn summer the cycle can run in reverse. A reversing valve sends the refrigerant the other way, so the indoor coil absorbs heat and the outdoor unit rejects it, which turns the same machine into an air conditioner.\n\nInstallers size the unit from a heat-loss calculation. An oversized pump cycles on and off too often, while an undersized one leans on its backup resistance heater during cold snaps."
+        },
+        {
+          "url": "https://homeowner-hub.example/heating/heat-pump-vs-furnace",
+          "title": "Heat pump vs. furnace: running costs and comfort",
+          "on_topic": true,
+          "golden": "The refrigerant evaporates in the outdoor coil, absorbing heat even when the air is below freezing, and the compressor pumps it to the indoor coil where it condenses and gives that heat up.",
+          "text": "Choosing between a gas furnace and an electric heat pump usually comes down to local energy prices, the climate and how well the house is insulated.\n\nA furnace burns fuel and blows the hot air through ducts. Its efficiency is capped below 100 percent, because some heat always leaves through the flue.\n\nA heat pump works on the same principle as a refrigerator. The refrigerant evaporates in the outdoor coil, absorbing heat even when the air is below freezing, and the compressor pumps it to the indoor coil where it condenses and gives that heat up. Modern cold-climate models keep working down to about minus 25 degrees Celsius.\n\nOver a 15-year life, a heat pump is often cheaper to run, but the upfront price is higher. Many households keep the old furnace as a backup for the coldest days."
+        },
+        {
+          "url": "https://basement-pros.example/blog/how-does-a-sump-pump-work",
+          "title": "How does a sump pump work?",
+          "on_topic": false,
+          "text": "A sump pump sits in a pit dug into the lowest part of a basement. Groundwater drains into the pit through perforated pipes laid around the foundation.\n\nWhen the water level rises, a float switch lifts and turns the motor on. The impeller spins and pushes the water up a discharge pipe and away from the house, usually to a dry well or the storm drain. A check valve on the pipe stops the water from flowing back once the pump shuts off.\n\nPedestal pumps keep the motor above the pit, which makes them easier to service, while submersible pumps are quieter and handle more water. A battery backup is worth adding if storms in your area often knock out the power."
+        },
+        {
+          "url": "https://metro-daily.example/weather/heat-advisory-weekend",
+          "title": "Heat advisory issued for the weekend as temperatures climb",
+          "on_topic": false,
+          "text": "The national weather service has issued a heat advisory from Friday noon until Sunday evening, with afternoon highs expected to reach 38 degrees and little relief overnight.\n\nOfficials urged residents to drink water, avoid strenuous activity outdoors between 11 a.m. and 5 p.m., and check on elderly neighbours. Cooling centres will open at public libraries and three community centres.\n\nThe heat is caused by a dome of high pressure parked over the region. Forecasters expect thunderstorms to break the pattern early next week."
+        }
+      ]
+    },
+    {
+      "id": "en-python-gil",
+      "question": "What is Python's GIL and why does it matter?",
+      "tags": ["possessive", "acronym"],
+      "pages": [
+        {
+          "url": "https://pyinternals.example/articles/global-interpreter-lock",
+          "title": "Understanding the global interpreter lock",
+          "on_topic": true,
+          "golden": "The global interpreter lock (GIL) is a mutex in CPython that allows only one thread to execute Python bytecode at a time.",
+          "text": "Concurrency questions come up in almost every Python code review. Should this job use threads, processes or asyncio? The answer depends heavily on one implementation detail of the reference interpreter.\n\nThe global interpreter lock (GIL) is a mutex in CPython that allows only one thread to execute Python bytecode at a time. It protects the reference counts of objects, which would otherwise need fine-grained locking everywhere.\n\nThe practical effect is that CPU-bound code does not get faster with more threads. I/O-bound programs are mostly unaffected, because a thread releases the lock while it waits on a socket or a file. Extensions written in C, such as NumPy, can also release the lock during long computations.\n\nFor CPU-heavy work the usual advice has been to use the multiprocessing module or a process pool, which side-steps the lock by running separate interpreters."
+        },
+        {
+          "url": "https://devnotes.example/python-313-free-threading",
+          "title": "Python 3.13 free-threaded build: first impressions",
+          "on_topic": true,
+          "golden": "Python 3.13 introduced an experimental free-threaded build in which the GIL can be disabled, letting CPU-bound threads run in parallel on several cores.",
+          "text": "PEP 703 was accepted in 2023 after years of debate about whether the interpreter could ever drop its big lock without slowing down single-threaded code.\n\nPython 3.13 introduced an experimental free-threaded build in which the GIL can be disabled, letting CPU-bound threads run in parallel on several cores. The installer offers it as a separate executable, usually called python3.13t.\n\nIn my benchmarks a pure-Python prime sieve split over eight threads ran about 5.6 times faster than on the default build. Single-threaded code was roughly 10 percent slower, mostly because of the new biased reference counting.\n\nMany C extensions still need to be rebuilt and audited for thread safety, so the free-threaded build is not yet the default. The core developers plan to decide on that in a later release once the ecosystem has caught up."
+        },
+        {
+          "url": "https://music-archive.example/features/gil-scott-heron-still-matters",
+          "title": "Why Gil Scott-Heron still matters",
+          "on_topic": false,
+          "text": "Fifty years after 'The Revolution Will Not Be Televised', Gil Scott-Heron is quoted by rappers, poets and protest organisers who were born long after the record came out.\n\nHis spoken-word pieces over sparse jazz and funk grooves are often called a blueprint for hip-hop, a label he himself was wary of. Albums such as 'Pieces of a Man' and 'Winter in America', made with keyboardist Brian Jackson, mixed social commentary with tender soul ballads.\n\nWhat makes his work matter today is its specificity: songs about housing, addiction and police violence named places and people rather than slogans. His final album, 'I'm New Here' from 2010, introduced him to a new generation shortly before his death in 2011."
+        },
+        {
+          "url": "https://reptile-care.example/ball-python-basics",
+          "title": "Ball python care sheet for beginners",
+          "on_topic": false,
+          "text": "Ball pythons are one of the most popular pet snakes because they stay a manageable size, usually 1.2 to 1.5 metres, and are generally calm when handled.\n\nAn adult needs an enclosure of at least 120 by 60 centimetres with a warm side around 32 degrees Celsius and a cool side near 26. Humidity should stay between 55 and 60 percent, rising during a shed.\n\nFeed young snakes a mouse every five to seven days and adults a rat every two weeks. Refusing food in winter is normal and not a reason to panic as long as the snake keeps its weight."
+        }
+      ]
+    },
+    {
+      "id": "en-la-liga",
+      "question": "Who won La Liga in the 2024-25 season?",
+      "tags": ["ambiguous-word", "numbers"],
+      "pages": [
+        {
+          "url": "https://football-wire.example/spain/barcelona-crowned-champions",
+          "title": "Barcelona crowned La Liga champions after derby win",
+          "on_topic": true,
+          "golden": "Barcelona clinched the 2024-25 La Liga title with a 2-0 win at Espanyol, finishing ahead of Real Madrid.",
+          "text": "The celebrations started on the pitch at the RCDE Stadium and moved to the Rambla late into the night.\n\nBarcelona clinched the 2024-25 La Liga title with a 2-0 win at Espanyol, finishing ahead of Real Madrid. Lamine Yamal scored a curling opener and Fermín López added the second in stoppage time.\n\nIt is the club's 28th Spanish championship and completes a domestic double after the Copa del Rey final victory over Madrid in April. Coach Hansi Flick, in his first season, praised the squad's young core.\n\nThe decisive stretch came in the spring, when Barcelona won both Clásicos and scored more than 95 league goals."
+        },
+        {
+          "url": "https://iberian-sport.example/laliga-2024-25-review",
+          "title": "LaLiga 2024/25 season review: the numbers behind the title",
+          "on_topic": true,
+          "golden": "FC Barcelona won the league under Hansi Flick, their 28th Spanish title, with Real Madrid second and Atlético Madrid third.",
+          "text": "Every season leaves a data trail, and the 2024/25 edition of the Spanish top flight was unusually rich in goals.\n\nFC Barcelona won the league under Hansi Flick, their 28th Spanish title, with Real Madrid second and Atlético Madrid third. Athletic Club took the final Champions League spot and Villarreal finished fifth.\n\nKylian Mbappé won the Pichichi with 31 goals in his first La Liga campaign. Valladolid, Las Palmas and Leganés were relegated.\n\nAverage attendance rose to a record of more than 30,000 per match, helped by the reopening of parts of the renovated Santiago Bernabéu."
+        },
+        {
+          "url": "https://norte-futbol.example/liga-mx-apertura-final",
+          "title": "Liga MX Apertura final: Toluca end their title drought",
+          "on_topic": false,
+          "text": "Toluca won the Liga MX Apertura 2025 final on penalties after the two legs against América ended level on aggregate.\n\nPortuguese forward Paulinho, the top scorer of the season, converted the decisive kick. It was the club's first league title in more than a decade and coach Antonio Mohamed's first trophy in charge.\n\nThe Clausura begins in January with the same 18 clubs, as Mexican football still has no promotion and relegation. Club owners are expected to vote on reintroducing it before the 2026 World Cup."
+        },
+        {
+          "url": "https://europe-goals.example/champions-league-2024-25-final",
+          "title": "Champions League 2024-25 final: PSG win their first title",
+          "on_topic": false,
+          "text": "Paris Saint-Germain won the Champions League for the first time, beating Inter 5-0 in Munich in the most one-sided final in the competition's history.\n\nDésiré Doué scored twice and set up another, while 19-year-old Senny Mayulu came off the bench to add the fifth. Coach Luis Enrique dedicated the win to the club's supporters.\n\nThe 2024-25 season was the first under the new league-phase format, with 36 clubs each playing eight different opponents before the knockout rounds."
+        }
+      ]
+    },
+    {
+      "id": "en-die-hard",
+      "question": "Who directed Die Hard?",
+      "tags": ["ambiguous-word"],
+      "pages": [
+        {
+          "url": "https://film-encyclopedia.example/wiki/die-hard",
+          "title": "Die Hard (1988 film)",
+          "on_topic": true,
+          "golden": "Die Hard is a 1988 American action film directed by John McTiernan from a screenplay by Jeb Stuart and Steven E. de Souza.",
+          "text": "Die Hard is a 1988 American action film directed by John McTiernan from a screenplay by Jeb Stuart and Steven E. de Souza. It is based on the 1979 novel 'Nothing Lasts Forever' by Roderick Thorp.\n\nBruce Willis stars as John McClane, a New York police detective who is caught in a Los Angeles skyscraper when a group led by Hans Gruber, played by Alan Rickman in his film debut, takes the building's occupants hostage on Christmas Eve.\n\nThe film earned about 140 million dollars worldwide and was followed by four sequels. It was selected for preservation in the United States National Film Registry in 2017."
+        },
+        {
+          "url": "https://screen-history.example/die-hard-at-35",
+          "title": "Die Hard at 35: how a Christmas classic was made",
+          "on_topic": true,
+          "golden": "McTiernan, who had just directed Predator, shot most of the film inside Fox Plaza in Century City, which was still partly under construction.",
+          "text": "Nobody at 20th Century Fox expected a modest thriller about a cop in a tower block to become one of the most imitated films of the decade.\n\nMcTiernan, who had just directed Predator, shot most of the film inside Fox Plaza in Century City, which was still partly under construction. The unfinished floors gave the crew real concrete and exposed ducts to work with.\n\nCasting Bruce Willis, then known mainly for television comedy, was a gamble; the studio paid him five million dollars, a startling fee at the time. Every year the debate returns about whether it counts as a Christmas film."
+        },
+        {
+          "url": "https://storage-lab.example/blog/why-hard-drives-die",
+          "title": "Why hard drives die: what 250,000 disks taught us",
+          "on_topic": false,
+          "text": "We have tracked the health of every drive in our data centres since 2013, and the failure curves look remarkably consistent.\n\nHard drives die in three phases. Early failures come from manufacturing defects in the first few months; then comes a long stable period with an annualised failure rate under one percent; finally wear sets in after five or six years and the rate climbs.\n\nHeat is a weaker predictor than most people think. The best early warnings are SMART attributes 5, 187, 188, 197 and 198: a drive reporting reallocated or pending sectors is many times more likely to die within a month.\n\nIf you keep important data on a single spinning disk, back it up today."
+        },
+        {
+          "url": "https://auto-parts-review.example/batteries/diehard-gold",
+          "title": "DieHard Gold battery review: worth the price?",
+          "on_topic": false,
+          "text": "The DieHard name has been on car batteries since 1967, and the brand now belongs to Advance Auto Parts.\n\nWe tested the Gold group 24F model over a winter in Minnesota. Cold cranking amps measured 710, slightly above the rated 700, and reserve capacity held up after three months of short trips.\n\nThe price is around 230 dollars with a three-year free replacement warranty. Cheaper absorbed-glass-mat batteries exist, but few offer a store network this large for warranty claims."
+        }
+      ]
+    },
+    {
+      "id": "en-tem",
+      "question": "What is TEM used for in materials science?",
+      "tags": ["acronym"],
+      "pages": [
+        {
+          "url": "https://microscopy-primer.example/techniques/tem",
+          "title": "Transmission electron microscopy (TEM)",
+          "on_topic": true,
+          "golden": "In materials science, TEM is used to image crystal defects such as dislocations and grain boundaries at near-atomic resolution.",
+          "text": "A transmission electron microscope sends a beam of electrons through a specimen thin enough to let them pass, usually less than 100 nanometres. Lenses made of magnetic coils focus the transmitted electrons onto a detector.\n\nBecause electrons have a far shorter wavelength than visible light, the resolution can reach below 0.1 nanometres in aberration-corrected instruments.\n\nIn materials science, TEM is used to image crystal defects such as dislocations and grain boundaries at near-atomic resolution. Diffraction patterns taken in the same instrument reveal the crystal structure, and attached spectrometers map which elements are present.\n\nPreparing the sample is often the slowest step: metals are thinned by electropolishing or with a focused ion beam."
+        },
+        {
+          "url": "https://university-labs.example/core-facilities/electron-microscopy",
+          "title": "Electron microscopy core facility",
+          "on_topic": true,
+          "golden": "Researchers use our TEM to study nanoparticle size and shape, the interfaces in battery electrodes and the phases that form in new alloys.",
+          "text": "The facility operates two scanning electron microscopes and one 200 kV transmission electron microscope, available to internal and external users.\n\nResearchers use our TEM to study nanoparticle size and shape, the interfaces in battery electrodes and the phases that form in new alloys. The instrument has an energy-dispersive X-ray detector for chemical mapping and a cryo holder for beam-sensitive materials.\n\nNew users must complete a two-day training course before booking time on their own. Rates for academic users are 60 dollars per hour; industrial rates are available on request."
+        },
+        {
+          "url": "https://trauma-medicine.example/viscoelastic-testing",
+          "title": "Viscoelastic testing (TEG and ROTEM) in trauma care",
+          "on_topic": false,
+          "text": "Rotational thromboelastometry, often shortened to ROTEM or TEM, measures how quickly a blood sample forms a clot and how strong that clot becomes.\n\nIn major trauma, TEM is used to guide transfusion: instead of giving fixed ratios of plasma and platelets, clinicians replace what the test shows is missing. Several trials suggest this reduces the total volume of blood products given.\n\nThe method grew out of laboratory science in the 1940s but only became practical at the bedside with automated analysers. Results appear within ten to fifteen minutes."
+        }
+      ]
+    }
+  ]
+}

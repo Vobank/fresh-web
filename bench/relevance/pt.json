@@ -1,0 +1,92 @@
+{
+  "lang": "pt",
+  "questions": [
+    {
+      "id": "pt-populacao-sem-acentos",
+      "question": "qual a populacao do brasil",
+      "tags": ["accentless", "numbers"],
+      "pages": [
+        {
+          "url": "https://censo-facil.example/brasil/populacao-2022",
+          "title": "População do Brasil: o que mostrou o Censo 2022",
+          "on_topic": true,
+          "golden": "O Censo 2022 do IBGE contou 203,1 milhões de habitantes no Brasil, um crescimento de 6,5% em relação a 2010.",
+          "text": "O recenseamento foi adiado duas vezes, pela pandemia e por falta de orçamento, e acabou sendo concluído no início de 2023.\n\nO Censo 2022 do IBGE contou 203,1 milhões de habitantes no Brasil, um crescimento de 6,5% em relação a 2010. Foi a menor taxa de crescimento já registrada desde o primeiro censo, em 1872.\n\nSão Paulo continua sendo o estado mais populoso, com 44,4 milhões de pessoas, seguido por Minas Gerais e Rio de Janeiro."
+        },
+        {
+          "url": "https://geografia-escolar.example/brasil/demografia",
+          "title": "Demografia do Brasil",
+          "on_topic": true,
+          "golden": "Com cerca de 212 milhões de habitantes segundo a estimativa de 2024, o Brasil é o sétimo país mais populoso do mundo.",
+          "text": "A população brasileira é marcada pela diversidade de origens: indígenas, portugueses, africanos escravizados e imigrantes europeus, árabes e japoneses.\n\nCom cerca de 212 milhões de habitantes segundo a estimativa de 2024, o Brasil é o sétimo país mais populoso do mundo. A densidade demográfica é baixa, cerca de 24 habitantes por quilômetro quadrado, mas muito desigual entre o litoral e a Amazônia.\n\nA taxa de fecundidade caiu para 1,6 filho por mulher, e a população deve começar a diminuir na década de 2040."
+        },
+        {
+          "url": "https://turismo-rio.example/praias-do-rio",
+          "title": "As melhores praias do Rio de Janeiro",
+          "on_topic": false,
+          "text": "O Rio de Janeiro tem mais de 50 praias, de Copacabana às faixas quase desertas da zona oeste.\n\nIpanema é a preferida para ver o pôr do sol do Arpoador. A Prainha e Grumari, dentro de áreas de proteção ambiental, atraem surfistas e quem busca natureza.\n\nNos fins de semana de verão, chegue cedo: a partir das dez da manhã encontrar um lugar na areia fica difícil e o trânsito para a orla aumenta bastante."
+        }
+      ]
+    },
+    {
+      "id": "pt-descobriu-brasil",
+      "question": "Quem descobriu o Brasil?",
+      "tags": ["verb-term"],
+      "pages": [
+        {
+          "url": "https://historia-br.example/periodo-colonial/chegada-de-cabral",
+          "title": "A chegada de Pedro Álvares Cabral em 1500",
+          "on_topic": true,
+          "golden": "A frota comandada por Pedro Álvares Cabral chegou ao litoral da atual Bahia em 22 de abril de 1500, data tradicionalmente considerada a do descobrimento do Brasil.",
+          "text": "A expedição saiu de Lisboa em março de 1500 com treze navios e cerca de 1.500 homens, com destino às Índias.\n\nA frota comandada por Pedro Álvares Cabral chegou ao litoral da atual Bahia em 22 de abril de 1500, data tradicionalmente considerada a do descobrimento do Brasil. O escrivão Pero Vaz de Caminha registrou o encontro com os povos indígenas numa carta ao rei D. Manuel I.\n\nHistoriadores lembram que a terra já era habitada por milhões de indígenas e que o navegador espanhol Vicente Yáñez Pinzón pode ter passado pelo litoral norte meses antes."
+        },
+        {
+          "url": "https://enem-revisao.example/historia/descobrimento",
+          "title": "Descobrimento do Brasil: resumo para o Enem",
+          "on_topic": true,
+          "golden": "Quem descobriu o Brasil, segundo a história oficial portuguesa, foi Pedro Álvares Cabral, embora hoje se prefira falar em chegada dos portugueses.",
+          "text": "O tema aparece com frequência nas provas, quase sempre ligado à expansão marítima portuguesa e ao Tratado de Tordesilhas.\n\nQuem descobriu o Brasil, segundo a história oficial portuguesa, foi Pedro Álvares Cabral, embora hoje se prefira falar em chegada dos portugueses. O termo descobrimento ignora os povos que já viviam aqui.\n\nNos primeiros trinta anos, Portugal pouco ocupou a nova terra e se concentrou na extração do pau-brasil."
+        },
+        {
+          "url": "https://economia-agora.example/pib-brasil-terceiro-trimestre",
+          "title": "PIB do Brasil cresce 0,4% no terceiro trimestre",
+          "on_topic": false,
+          "text": "A economia brasileira cresceu 0,4% no terceiro trimestre em relação aos três meses anteriores, segundo o IBGE. O resultado veio um pouco abaixo das expectativas do mercado.\n\nO setor de serviços sustentou a alta, enquanto a indústria recuou e a agropecuária ficou estável depois de uma safra recorde no primeiro semestre.\n\nCom os juros ainda elevados, economistas esperam desaceleração no fim do ano."
+        },
+        {
+          "url": "https://ciencia-hoje.example/astronomia/quem-descobriu-plutao",
+          "title": "Quem descobriu Plutão?",
+          "on_topic": false,
+          "text": "Plutão foi descoberto em 18 de fevereiro de 1930 pelo astrônomo americano Clyde Tombaugh, no Observatório Lowell, no Arizona.\n\nTombaugh comparava pares de fotografias do céu tiradas com dias de diferença, procurando um ponto que tivesse se movido. O nome foi sugerido por uma menina inglesa de onze anos, Venetia Burney.\n\nEm 2006, a União Astronômica Internacional reclassificou Plutão como planeta anão."
+        }
+      ]
+    },
+    {
+      "id": "pt-como-funciona-pix",
+      "question": "Como funciona o Pix?",
+      "tags": ["how-works"],
+      "pages": [
+        {
+          "url": "https://financas-pessoais.example/pix-guia-completo",
+          "title": "Pix: guia completo",
+          "on_topic": true,
+          "golden": "O Pix é o sistema de pagamentos instantâneos do Banco Central: a transferência é concluída em poucos segundos, a qualquer hora, usando uma chave como CPF, celular, e-mail ou uma chave aleatória.",
+          "text": "Lançado em novembro de 2020, o Pix virou o meio de pagamento mais usado do país em pouco mais de dois anos.\n\nO Pix é o sistema de pagamentos instantâneos do Banco Central: a transferência é concluída em poucos segundos, a qualquer hora, usando uma chave como CPF, celular, e-mail ou uma chave aleatória. Para pessoas físicas, enviar e receber é gratuito.\n\nTambém é possível pagar lendo um QR Code. Bancos e fintechs são obrigados a oferecer o Pix se tiverem mais de 500 mil contas."
+        },
+        {
+          "url": "https://seguranca-digital.example/golpes-do-pix",
+          "title": "Golpes do Pix: como se proteger",
+          "on_topic": true,
+          "golden": "Ao confirmar um Pix, o dinheiro sai da sua conta e chega ao destinatário quase imediatamente, por isso não há como cancelar a operação depois.",
+          "text": "Com a popularidade do sistema, os golpistas também migraram para ele. Os mais comuns envolvem falsas centrais de atendimento e perfis clonados em aplicativos de mensagem.\n\nAo confirmar um Pix, o dinheiro sai da sua conta e chega ao destinatário quase imediatamente, por isso não há como cancelar a operação depois. Em caso de fraude, o Mecanismo Especial de Devolução permite pedir ao banco o bloqueio dos valores.\n\nConfigure limites menores para o período noturno e desconfie de pedidos urgentes de dinheiro."
+        },
+        {
+          "url": "https://trabalhador-info.example/como-funciona-o-fgts",
+          "title": "Como funciona o FGTS e quando é possível sacar",
+          "on_topic": false,
+          "text": "O Fundo de Garantia do Tempo de Serviço é uma reserva formada por depósitos mensais do empregador, equivalentes a 8% do salário do trabalhador com carteira assinada.\n\nO dinheiro pode ser sacado na demissão sem justa causa, na aposentadoria, na compra da casa própria e em algumas doenças graves. Existe ainda o saque-aniversário, que libera parte do saldo todo ano.\n\nO saldo rende 3% ao ano mais a TR, além de uma distribuição de lucros do fundo."
+        }
+      ]
+    }
+  ]
+}

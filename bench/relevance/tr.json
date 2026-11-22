@@ -1,0 +1,86 @@
+{
+  "lang": "tr",
+  "questions": [
+    {
+      "id": "tr-ankara-nufus",
+      "question": "Ankara'nın nüfusu kaç?",
+      "tags": ["turkish-suffix", "numbers"],
+      "pages": [
+        {
+          "url": "https://il-rehberi.example/ankara",
+          "title": "Ankara: Türkiye'nin başkenti",
+          "on_topic": true,
+          "golden": "TÜİK verilerine göre Ankara'nın nüfusu 2024 yılı sonunda 5 milyon 864 bin kişiye ulaştı.",
+          "text": "Ankara, 13 Ekim 1923'te başkent ilan edildi ve Cumhuriyet'in kuruluşuyla birlikte hızla büyüdü. Bugün İç Anadolu'nun en büyük şehridir.\n\nTÜİK verilerine göre Ankara'nın nüfusu 2024 yılı sonunda 5 milyon 864 bin kişiye ulaştı. Böylece şehir, İstanbul'un ardından Türkiye'nin en kalabalık ikinci ili olmaya devam ediyor.\n\nİlin 25 ilçesi bulunur; en kalabalık ilçeler Çankaya, Keçiören ve Yenimahalle'dir."
+        },
+        {
+          "url": "https://haber-merkezi.example/ekonomi/adnks-2024-sonuclari",
+          "title": "Adrese dayalı nüfus sonuçları açıklandı",
+          "on_topic": true,
+          "golden": "Başkent Ankara'da yaşayan nüfus bir önceki yıla göre yaklaşık 61 bin kişi artarak 5,86 milyon oldu.",
+          "text": "Türkiye İstatistik Kurumu, Adrese Dayalı Nüfus Kayıt Sistemi 2024 sonuçlarını açıkladı. Türkiye'nin toplam nüfusu 85 milyon 664 bin kişi oldu.\n\nNüfusun yüzde 18'i İstanbul'da yaşıyor. Başkent Ankara'da yaşayan nüfus bir önceki yıla göre yaklaşık 61 bin kişi artarak 5,86 milyon oldu. İzmir 4,5 milyonla üçüncü sırada yer aldı.\n\nEn az nüfusa sahip il ise yaklaşık 83 bin kişiyle Bayburt oldu."
+        },
+        {
+          "url": "https://gezi-blogu.example/ankara-gezilecek-yerler",
+          "title": "Ankara'da gezilecek yerler",
+          "on_topic": false,
+          "text": "Ankara'ya yolu düşenlerin ilk durağı genellikle Anıtkabir olur. Atatürk'ün anıt mezarı ve müzesi yarım günlük bir ziyareti hak ediyor.\n\nAnadolu Medeniyetleri Müzesi, Hitit ve Frig eserleriyle dünyanın en önemli arkeoloji müzelerinden biri sayılır. Hemen yanındaki Ankara Kalesi'nden şehri tepeden izleyebilirsiniz.\n\nAkşam için Kızılay ve Tunalı Hilmi Caddesi'ndeki kafeler iyi bir seçim."
+        }
+      ]
+    },
+    {
+      "id": "tr-istanbul-fethi-aksansiz",
+      "question": "Istanbul hangi yil fethedildi",
+      "tags": ["turkish-suffix", "accentless", "numbers"],
+      "pages": [
+        {
+          "url": "https://tarih-dergisi.example/osmanli/istanbulun-fethi",
+          "title": "İstanbul'un Fethi (1453)",
+          "on_topic": true,
+          "golden": "İstanbul, 29 Mayıs 1453'te Osmanlı Padişahı II. Mehmed tarafından fethedildi.",
+          "text": "Bizans İmparatorluğu'nun başkenti Konstantinopolis, yüzyıllar boyunca güçlü surlarıyla pek çok kuşatmaya direnmişti.\n\nİstanbul, 29 Mayıs 1453'te Osmanlı Padişahı II. Mehmed tarafından fethedildi. Kuşatma 6 Nisan'da başlamış ve yaklaşık 53 gün sürmüştü. Bu zaferden sonra II. Mehmed 'Fatih' unvanıyla anılmaya başlandı.\n\nFetih, birçok tarihçi tarafından Orta Çağ'ın sonu ve Yeni Çağ'ın başlangıcı olarak kabul edilir."
+        },
+        {
+          "url": "https://ders-notlari.example/tarih/fatih-sultan-mehmet",
+          "title": "Fatih Sultan Mehmet ve Konstantinopolis kuşatması",
+          "on_topic": true,
+          "golden": "Fatih Sultan Mehmet, şehri 1453 yılında 21 yaşındayken ele geçirdi ve başkenti Edirne'den İstanbul'a taşıdı.",
+          "text": "II. Mehmed, 1432'de Edirne'de doğdu ve babası II. Murad'ın ölümünden sonra ikinci kez tahta çıktı.\n\nKuşatma için Rumeli Hisarı'nı yaptırdı, dev toplar döktürdü ve gemileri karadan yürüterek Haliç'e indirdi. Fatih Sultan Mehmet, şehri 1453 yılında 21 yaşındayken ele geçirdi ve başkenti Edirne'den İstanbul'a taşıdı.\n\nFetihten sonra şehrin yeniden imarı için farklı bölgelerden nüfus getirildi."
+        },
+        {
+          "url": "https://emlak-haber.example/istanbul-kira-artisi",
+          "title": "İstanbul'da kiralar bu yıl yüzde 60 arttı",
+          "on_topic": false,
+          "text": "İstanbul'da ortalama konut kiraları son bir yılda yüzde 60 arttı. En yüksek artış Kadıköy, Beşiktaş ve Ataşehir'de görüldü.\n\nUzmanlar, yeni konut arzının sınırlı kalmasının ve deprem riski nedeniyle sağlam binalara olan talebin fiyatları yukarı ittiğini belirtiyor. Kiracılar daha uzak ilçelere taşınmak zorunda kalıyor.\n\nYasal kira artış sınırının kaldırılmasının ardından ev sahibi ile kiracı arasındaki uyuşmazlıklar da arttı."
+        }
+      ]
+    },
+    {
+      "id": "tr-gunes-paneli",
+      "question": "Güneş paneli nasıl çalışır?",
+      "tags": ["turkish-suffix", "how-works"],
+      "pages": [
+        {
+          "url": "https://enerji-rehberi.example/gunes-paneli-nasil-calisir",
+          "title": "Güneş paneli nasıl çalışır?",
+          "on_topic": true,
+          "golden": "Güneş paneli, silisyum hücrelere çarpan ışığın elektronları harekete geçirmesiyle doğru akım üretir; inverter bu akımı evde kullanılabilen alternatif akıma çevirir.",
+          "text": "Türkiye, yıllık güneşlenme süresi bakımından Avrupa'nın en şanslı ülkelerinden biri. Bu nedenle çatı üstü sistemlere ilgi her yıl artıyor.\n\nGüneş paneli, silisyum hücrelere çarpan ışığın elektronları harekete geçirmesiyle doğru akım üretir; inverter bu akımı evde kullanılabilen alternatif akıma çevirir. Fazla elektrik şebekeye verilebilir.\n\nBir panelin verimi yüzde 20 civarındadır ve ömrü 25 yılı aşar."
+        },
+        {
+          "url": "https://yesil-ev.example/cati-gunes-enerjisi-sistemi",
+          "title": "Çatıya güneş enerjisi sistemi kurmak",
+          "on_topic": true,
+          "golden": "Güneş panelleri gün ışığını doğrudan elektriğe dönüştürür ve bulutlu havalarda da daha düşük verimle üretmeye devam eder.",
+          "text": "Elektrik faturaları yükseldikçe müstakil ev sahipleri çatı tipi güneş enerjisi sistemlerini daha sık araştırıyor.\n\nGüneş panelleri gün ışığını doğrudan elektriğe dönüştürür ve bulutlu havalarda da daha düşük verimle üretmeye devam eder. Ortalama bir ev için 5 kilovatlık bir sistem yeterli olur.\n\nKurulum maliyeti kendini genellikle beş ila yedi yılda amorti eder. Başvuru için dağıtım şirketine proje onayı yaptırmak gerekir."
+        },
+        {
+          "url": "https://saglik-haber.example/gunes-carpmasi-belirtileri",
+          "title": "Güneş çarpması belirtileri ve ilk yardım",
+          "on_topic": false,
+          "text": "Yaz aylarında uzun süre güneş altında kalmak güneş çarpmasına yol açabilir. Baş ağrısı, bulantı, baş dönmesi ve yüksek ateş en sık görülen belirtilerdir.\n\nGüneş çarpması yaşayan kişi hemen gölge ve serin bir yere alınmalı, kıyafetleri gevşetilmeli ve vücudu ıslak bezlerle soğutulmalıdır.\n\nBilinç bulanıklığı varsa vakit kaybetmeden 112 aranmalıdır."
+        }
+      ]
+    }
+  ]
+}

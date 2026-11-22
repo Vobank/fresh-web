@@ -1,0 +1,86 @@
+{
+  "lang": "fr",
+  "questions": [
+    {
+      "id": "fr-capitale-australie",
+      "question": "Quelle est la capitale de l'Australie ?",
+      "tags": ["elision"],
+      "pages": [
+        {
+          "url": "https://atlas-monde.example/oceanie/australie",
+          "title": "Australie : géographie, capitale et grandes villes",
+          "on_topic": true,
+          "golden": "La capitale de l'Australie est Canberra, une ville planifiée construite au début du XXe siècle entre Sydney et Melbourne.",
+          "text": "L'Australie est le sixième plus grand pays du monde par sa superficie et le seul à occuper à lui seul tout un continent.\n\nLa capitale de l'Australie est Canberra, une ville planifiée construite au début du XXe siècle entre Sydney et Melbourne. Le choix d'un site neutre a mis fin à la rivalité entre les deux grandes villes.\n\nLe Parlement fédéral y siège depuis 1927. Canberra compte environ 470 000 habitants, bien moins que Sydney (5,5 millions) ou Melbourne (5,3 millions)."
+        },
+        {
+          "url": "https://quiz-culture.example/erreurs-frequentes/capitales",
+          "title": "Ces capitales que tout le monde se trompe à citer",
+          "on_topic": true,
+          "golden": "Non, Sydney n'est pas la capitale : depuis 1913, c'est Canberra qui accueille le gouvernement australien.",
+          "text": "Les quiz de géographie piègent souvent les candidats avec les mêmes pays. Voici les erreurs les plus fréquentes.\n\nAustralie. Non, Sydney n'est pas la capitale : depuis 1913, c'est Canberra qui accueille le gouvernement australien. La ville a été dessinée par les architectes américains Walter Burley Griffin et Marion Mahony Griffin.\n\nCanada. Ce n'est ni Toronto ni Montréal, mais Ottawa.\n\nTurquie. Istanbul est la plus grande ville, mais la capitale est Ankara depuis 1923."
+        },
+        {
+          "url": "https://voyage-pvt.example/australie/visa-vacances-travail",
+          "title": "PVT Australie : conditions et démarches",
+          "on_topic": false,
+          "text": "Le visa vacances-travail permet aux Français de 18 à 35 ans de séjourner jusqu'à douze mois en Australie et d'y travailler pour financer leur voyage.\n\nLa demande se fait en ligne sur le site de l'immigration australienne et coûte environ 640 dollars australiens. Il faut justifier d'au moins 5 000 dollars d'économies.\n\nUne deuxième et une troisième année sont possibles si l'on travaille 88 jours dans l'agriculture ou certains secteurs régionaux."
+        }
+      ]
+    },
+    {
+      "id": "fr-ces-2026",
+      "question": "Quelles sont les nouveautés du CES 2026 ?",
+      "tags": ["acronym", "ambiguous-word"],
+      "pages": [
+        {
+          "url": "https://tech-hebdo.example/salons/ces-2026-bilan",
+          "title": "CES 2026 : le bilan du salon de Las Vegas",
+          "on_topic": true,
+          "golden": "Au CES 2026, les nouveautés les plus remarquées étaient les téléviseurs à micro-LED moins chers, les PC portables dotés de puces dédiées à l'IA et une vague de robots domestiques.",
+          "text": "Le Consumer Electronics Show a fermé ses portes vendredi à Las Vegas après quatre jours et plus de 4 000 exposants.\n\nAu CES 2026, les nouveautés les plus remarquées étaient les téléviseurs à micro-LED moins chers, les PC portables dotés de puces dédiées à l'IA et une vague de robots domestiques. Plusieurs constructeurs automobiles ont aussi montré des tableaux de bord pilotés par des assistants vocaux.\n\nLes start-up françaises étaient plus de 150 dans l'espace Eureka Park, un record."
+        },
+        {
+          "url": "https://numerique-mag.example/ces-las-vegas-robots",
+          "title": "Las Vegas : les robots volent la vedette au Consumer Electronics Show",
+          "on_topic": true,
+          "golden": "Parmi les nouveautés du salon, un robot aspirateur capable de monter les escaliers et un compagnon pour personnes âgées qui détecte les chutes.",
+          "text": "Chaque année en janvier, le plus grand salon de l'électronique grand public donne le ton pour les douze mois suivants.\n\nParmi les nouveautés du salon, un robot aspirateur capable de monter les escaliers et un compagnon pour personnes âgées qui détecte les chutes. Les fabricants coréens et chinois dominaient les allées consacrées à la maison connectée.\n\nCôté écrans, l'édition 2026 confirme la montée des téléviseurs RGB à mini-LED, présentés comme une alternative moins chère à l'OLED."
+        },
+        {
+          "url": "https://auto-pratique.example/code-de-la-route-2026",
+          "title": "Code de la route : les nouveautés de 2026",
+          "on_topic": false,
+          "text": "Plusieurs règles changent pour les automobilistes au 1er janvier 2026. Ces mesures visent surtout à réduire la mortalité des deux-roues et des piétons.\n\nLe permis de conduire numérique devient accessible à tous les titulaires via l'application France Identité. Les radars tourelles sont désormais capables de verbaliser l'usage du téléphone au volant.\n\nEnfin, les contrôles techniques des motos de plus de cinq ans deviennent obligatoires tous les trois ans."
+        }
+      ]
+    },
+    {
+      "id": "fr-moteur-electrique",
+      "question": "Comment fonctionne le moteur électrique ?",
+      "tags": ["how-works", "ambiguous-word"],
+      "pages": [
+        {
+          "url": "https://physique-facile.example/electromagnetisme/moteur-electrique",
+          "title": "Le moteur électrique expliqué simplement",
+          "on_topic": true,
+          "golden": "Un moteur électrique transforme l'énergie électrique en mouvement grâce à la force qu'exerce un champ magnétique sur un courant : le rotor est entraîné par le champ tournant créé dans le stator.",
+          "text": "On trouve des moteurs électriques partout : dans les trains, les ventilateurs, les perceuses et désormais dans des millions de voitures.\n\nUn moteur électrique transforme l'énergie électrique en mouvement grâce à la force qu'exerce un champ magnétique sur un courant : le rotor est entraîné par le champ tournant créé dans le stator. Dans un moteur à courant continu, un collecteur inverse le courant à chaque demi-tour pour que la rotation continue.\n\nLe rendement dépasse souvent 90 %, bien au-delà de celui d'un moteur thermique."
+        },
+        {
+          "url": "https://voiture-elec.example/guide/moteur-synchrone-asynchrone",
+          "title": "Moteur synchrone ou asynchrone : quelles différences ?",
+          "on_topic": true,
+          "golden": "Dans un moteur synchrone, des aimants permanents placés sur le rotor suivent exactement la rotation du champ magnétique produit par les bobines du stator.",
+          "text": "La plupart des voitures électriques utilisent l'une de deux grandes familles de moteurs.\n\nDans un moteur synchrone, des aimants permanents placés sur le rotor suivent exactement la rotation du champ magnétique produit par les bobines du stator. Ces moteurs sont compacts et efficaces, mais dépendent des terres rares.\n\nLe moteur asynchrone, ou à induction, n'a pas d'aimants : le champ du stator induit des courants dans le rotor, qui tourne un peu moins vite que le champ. Tesla l'a longtemps utilisé sur l'essieu avant."
+        },
+        {
+          "url": "https://bricolage-maison.example/chauffe-eau-electrique-panne",
+          "title": "Chauffe-eau électrique en panne : que vérifier ?",
+          "on_topic": false,
+          "text": "Plus d'eau chaude au robinet ? Avant d'appeler un plombier, quelques vérifications simples permettent souvent de trouver la cause.\n\nContrôlez d'abord le disjoncteur dédié au chauffe-eau dans le tableau électrique, puis le contacteur heures creuses. S'il est sur arrêt, l'appareil ne chauffe plus.\n\nSi le courant arrive bien, la résistance ou le thermostat peuvent être en cause. Leur remplacement coûte entre 100 et 250 euros, pièce et main-d'œuvre comprises."
+        }
+      ]
+    }
+  ]
+}

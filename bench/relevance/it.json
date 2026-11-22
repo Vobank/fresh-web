@@ -1,0 +1,86 @@
+{
+  "lang": "it",
+  "questions": [
+    {
+      "id": "it-730-precompilato",
+      "question": "Come funziona il 730 precompilato?",
+      "tags": ["how-works", "numbers"],
+      "pages": [
+        {
+          "url": "https://fisco-semplice.example/dichiarazione/730-precompilato",
+          "title": "730 precompilato: guida passo passo",
+          "on_topic": true,
+          "golden": "Il 730 precompilato è la dichiarazione dei redditi che l'Agenzia delle Entrate prepara in anticipo con i dati di datori di lavoro, banche, medici e farmacie: il contribuente la controlla, la modifica se serve e la invia online.",
+          "text": "Ogni anno milioni di lavoratori dipendenti e pensionati devono presentare la dichiarazione dei redditi entro la fine di settembre.\n\nIl 730 precompilato è la dichiarazione dei redditi che l'Agenzia delle Entrate prepara in anticipo con i dati di datori di lavoro, banche, medici e farmacie: il contribuente la controlla, la modifica se serve e la invia online. Si accede al portale con SPID, carta d'identità elettronica o CNS.\n\nSe la dichiarazione viene accettata senza modifiche, l'Agenzia non effettua controlli documentali sulle spese inserite. Il rimborso arriva in busta paga o sulla pensione a partire da luglio."
+        },
+        {
+          "url": "https://caf-online.example/blog/730-precompilato-scadenze",
+          "title": "730 precompilato: scadenze e novità",
+          "on_topic": true,
+          "golden": "Dal 30 aprile il modello precompilato è consultabile nell'area riservata; dal 15 maggio si può accettare, modificare e trasmettere fino al 30 settembre.",
+          "text": "Il calendario della dichiarazione è ormai stabile da alcuni anni, ma ogni stagione porta piccole novità.\n\nDal 30 aprile il modello precompilato è consultabile nell'area riservata; dal 15 maggio si può accettare, modificare e trasmettere fino al 30 settembre. Chi preferisce può delegare un CAF o un professionista.\n\nQuest'anno è stata introdotta una procedura semplificata che mostra i dati in forma di domande e risposte, senza i quadri tradizionali del modello 730."
+        },
+        {
+          "url": "https://lavoro-news.example/come-funziona-naspi",
+          "title": "Come funziona la NASpI, l'indennità di disoccupazione",
+          "on_topic": false,
+          "text": "La NASpI spetta ai lavoratori dipendenti che perdono il lavoro involontariamente e hanno almeno 13 settimane di contributi negli ultimi quattro anni.\n\nL'importo è pari al 75 per cento della retribuzione media fino a una certa soglia, poi diminuisce del 3 per cento al mese a partire dal sesto mese. Dura per un numero di settimane pari alla metà di quelle lavorate.\n\nLa domanda va presentata all'INPS entro 68 giorni dalla cessazione del rapporto."
+        }
+      ]
+    },
+    {
+      "id": "it-abitanti-italia",
+      "question": "Quanti abitanti ha l'Italia?",
+      "tags": ["elision", "numbers"],
+      "pages": [
+        {
+          "url": "https://statistiche-italia.example/popolazione-residente",
+          "title": "Popolazione residente in Italia",
+          "on_topic": true,
+          "golden": "Al 1° gennaio 2025 l'Italia contava 58,9 milioni di abitanti residenti, circa 37 mila in meno rispetto all'anno precedente.",
+          "text": "L'Istat aggiorna ogni anno il bilancio demografico con nascite, decessi e movimenti migratori.\n\nAl 1° gennaio 2025 l'Italia contava 58,9 milioni di abitanti residenti, circa 37 mila in meno rispetto all'anno precedente. I cittadini stranieri sono circa 5,4 milioni, il 9,2 per cento del totale.\n\nLe nascite sono scese sotto quota 370 mila, un nuovo minimo storico, mentre l'età media ha superato i 46 anni. Lombardia, Lazio e Campania sono le regioni più popolose."
+        },
+        {
+          "url": "https://geografia-oggi.example/europa/italia",
+          "title": "Italia: dati principali",
+          "on_topic": true,
+          "golden": "Con circa 59 milioni di abitanti l'Italia è il terzo paese più popoloso dell'Unione europea, dopo Germania e Francia.",
+          "text": "L'Italia è una repubblica parlamentare con capitale Roma e una superficie di circa 302 mila chilometri quadrati.\n\nCon circa 59 milioni di abitanti l'Italia è il terzo paese più popoloso dell'Unione europea, dopo Germania e Francia. La densità media è di circa 195 abitanti per chilometro quadrato.\n\nIl territorio è in gran parte collinare e montuoso: le Alpi a nord e gli Appennini lungo tutta la penisola."
+        },
+        {
+          "url": "https://citta-in-cifre.example/roma",
+          "title": "Roma in cifre",
+          "on_topic": false,
+          "text": "Roma è il comune più popoloso e più esteso d'Italia: i suoi 1.287 chilometri quadrati potrebbero contenere insieme Milano, Napoli, Torino, Palermo, Genova, Bologna, Firenze, Bari e Cagliari.\n\nIl comune conta circa 2,75 milioni di residenti, distribuiti in quindici municipi. Il centro storico è patrimonio dell'umanità UNESCO dal 1980.\n\nOgni anno la città accoglie oltre 20 milioni di turisti."
+        }
+      ]
+    },
+    {
+      "id": "it-cielo-blu-senza-accenti",
+      "question": "Perche il cielo e blu?",
+      "tags": ["accentless"],
+      "pages": [
+        {
+          "url": "https://scienza-per-tutti.example/fisica/colore-del-cielo",
+          "title": "Perché il cielo è blu?",
+          "on_topic": true,
+          "golden": "Il cielo è blu perché le molecole dell'aria diffondono la luce blu, che ha lunghezza d'onda corta, molto più della luce rossa: è la diffusione di Rayleigh.",
+          "text": "È una delle domande che i bambini fanno più spesso, e la risposta coinvolge la natura stessa della luce.\n\nLa luce del Sole sembra bianca, ma contiene tutti i colori dell'arcobaleno. Il cielo è blu perché le molecole dell'aria diffondono la luce blu, che ha lunghezza d'onda corta, molto più della luce rossa: è la diffusione di Rayleigh.\n\nAl tramonto la luce attraversa uno strato di atmosfera molto più spesso; il blu viene disperso lungo il percorso e ci arrivano soprattutto il rosso e l'arancione."
+        },
+        {
+          "url": "https://meteo-curiosita.example/blog/tramonti-rossi",
+          "title": "Tramonti rossi e cielo blu: la fisica dei colori",
+          "on_topic": true,
+          "golden": "Di giorno vediamo il cielo blu perché la luce a lunghezza d'onda corta viene sparpagliata in tutte le direzioni dai gas dell'atmosfera.",
+          "text": "Chi osserva il cielo dopo un temporale nota colori particolarmente intensi. Non è un'impressione.\n\nDi giorno vediamo il cielo blu perché la luce a lunghezza d'onda corta viene sparpagliata in tutte le direzioni dai gas dell'atmosfera. Il violetto sarebbe diffuso ancora di più, ma il Sole ne emette meno e i nostri occhi sono poco sensibili a quel colore.\n\nPolveri e aerosol, invece, rendono il cielo lattiginoso e i tramonti più rossi."
+        },
+        {
+          "url": "https://cinema-italiano.example/film/cielo-e-terra",
+          "title": "Cielo e terra: trama e recensione",
+          "on_topic": false,
+          "text": "Il film racconta la storia di due fratelli che, dopo la morte del padre, tornano nel paese di montagna dove sono cresciuti per decidere il destino della casa di famiglia.\n\nLa regia alterna lunghe inquadrature dei boschi a dialoghi asciutti, e la fotografia sfrutta la luce fredda dell'inverno alpino.\n\nPresentato alla Festa del Cinema di Roma, è uscito nelle sale a novembre e ha ricevuto buone critiche per l'interpretazione dei due protagonisti."
+        }
+      ]
+    }
+  ]
+}
