@@ -29,14 +29,80 @@ STOPWORDS = set(
 )
 _QUESTION_NUMERIC = re.compile(r"\b(when|latest|recent|new|release[sd]?|version|price|cost|how (many|much)|date|year|number|percent|rate)\b", re.I)
 _UNREADABLE_HOSTS = ("youtube.com", "youtu.be", "x.com", "twitter.com", "instagram.com", "facebook.com", "tiktok.com", "linkedin.com")
-_WORD = re.compile(r"[^\W_][\w'+#.-]*", re.UNICODE)
+_QUESTION_NUMERIC_CJK = re.compile(r"多少|几|幾|何人|何年|何時|何回|いつ|いくら|얼마|몇|언제")
+
+# Chinese, Japanese and Korean are written without spaces between words (Korean has spaces, but
+# particles stick to the noun), so a whole sentence would be one "word". Runs of each script are
+# split into overlapping character bigrams instead, the usual dictionary-free approach; Han runs
+# also yield single characters, since many Chinese words are one character long.
+_HAN = "々㐀-䶿一-鿿豈-﫿\U00020000-\U0002ffff"
+_HIRAGANA = "ぁ-ゖゝ-ゟ"
+_KATAKANA = "ァ-ヺー-ヿㇰ-ㇿｦ-ﾟ"
+_HANGUL = "ᄀ-ᇿ㄰-㆏가-힯"
+_CJK = _HAN + _HIRAGANA + _KATAKANA + _HANGUL
+_TOKEN = re.compile(
+    rf"(?P<han>[{_HAN}]+)|(?P<kana>[{_HIRAGANA}]+|[{_KATAKANA}]+)|(?P<hangul>[{_HANGUL}]+)"
+    rf"|(?P<word>[^\W_{_CJK}](?:[^\W{_CJK}]|['+#.-])*)",
+    re.UNICODE,
+)
+# Function characters that end a Han word: split the run there instead of bridging them with a bigram.
+_HAN_BREAK = set("的是了吗呢吧啊么之何")
+_HAN_STOP = _HAN_BREAK | set("我你他她它这那个们都也就而及与或被把从对于在有和不很会能要为以其此该等")
+_CJK_STOP = set(
+    """什么 多少 怎么 怎样 为什 哪里 哪个 哪些 如何 几个 是否 可以 我们 你们 他们 这个 那个 一个 没有 还是 但是
+    因为 所以 如果 就是 已经 です すか ます まし した せん くだ ださ さい てい いる って とい いう とし して こと
+    もの ため など から まで より につ つい いて とは には では での への との ので のは のか なに どこ いつ だれ
+    どう どの どれ なぜ あり ある なる れる られ する され せる ない なく よう そう これ それ あれ この その あの
+    また しか だけ ほど くら らい でし 얼마 무엇 어떻 떻게 언제 어디 누구 입니 니까 니다 습니 합니 있습 있는
+    하는 그리""".split()
+)
+# Korean particles and endings glued to the noun ("서울의" = "of Seoul"); longest first.
+_HANGUL_SUFFIXES = ("입니까", "입니다", "인가요", "에서는", "에서", "으로", "에게", "까지", "부터", "한테", "은", "는",
+                    "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만")
 
 READ_DEADLINE = 40.0
 
 
+def _bigrams(run: str, out: List[str]) -> None:
+    for i in range(len(run) - 1):
+        gram = run[i:i + 2]
+        if gram not in _CJK_STOP:
+            out.append(gram)
+
+
+# A Han run is cut at function characters and function words (多少 "how many" must not leave 多 and 少
+# behind as if they were topic words), then each piece yields its characters and bigrams.
+_HAN_SPLIT = re.compile("|".join(sorted((w for w in _CJK_STOP if re.fullmatch(f"[{_HAN}]+", w)), key=len, reverse=True))
+                        + "|[" + "".join(sorted(_HAN_BREAK)) + "]")
+
+
+def _han_tokens(run: str, out: List[str]) -> None:
+    for part in _HAN_SPLIT.split(run):
+        for i, c in enumerate(part):
+            if c not in _HAN_STOP:
+                out.append(c)
+            if i + 1 < len(part):
+                out.append(part[i:i + 2])
+
+
 def tokenize(text: str) -> List[str]:
-    out = []
-    for raw in _WORD.findall(text.lower()):
+    out: List[str] = []
+    for m in _TOKEN.finditer(text.lower()):
+        kind = m.lastgroup
+        raw = m.group()
+        if kind == "han":
+            _han_tokens(raw, out)
+            continue
+        if kind == "kana":
+            _bigrams(raw, out)
+            continue
+        if kind == "hangul":
+            for suffix in _HANGUL_SUFFIXES:
+                if raw.endswith(suffix) and len(raw) - len(suffix) >= 2:
+                    raw = raw[:-len(suffix)]
+                    break
+            _bigrams(raw, out)
+            continue
         w = raw.strip(".'-")
         if len(w) < 2 or w in STOPWORDS:
             continue
@@ -46,6 +112,14 @@ def tokenize(text: str) -> List[str]:
             w = w[:-1]
         out.append(w)
     return out
+
+
+def _key_terms(terms: List[str]) -> List[str]:
+    """The question's distinct terms for coverage: a single Han character inside one of the question's
+    bigrams adds nothing (北京 already stands for 北 and 京) and would make unrelated pages look on-topic."""
+    distinct = list(dict.fromkeys(terms))
+    inside = {c for t in distinct if len(t) > 1 and t[0] > "　" for c in t}
+    return [t for t in distinct if not (len(t) == 1 and t in inside)]
 
 
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
@@ -123,7 +197,7 @@ class BM25:
 def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, List[str]]) -> None:
     q_terms = tokenize(question)
     q_bigrams = set(zip(q_terms, q_terms[1:]))
-    wants_numbers = bool(_QUESTION_NUMERIC.search(question))
+    wants_numbers = bool(_QUESTION_NUMERIC.search(question) or _QUESTION_NUMERIC_CJK.search(question))
     all_docs: List[List[str]] = []
     tokens: Dict[Tuple[int, int], List[str]] = {}
     for src in sources:
@@ -167,7 +241,7 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     and a stray sidebar link can add the topic word somewhere else on the page; their best passages
     still score > 0, so relevance needs the terms close together, not merely somewhere in the page.
     """
-    q_terms = list(dict.fromkeys(tokenize(question)))
+    q_terms = _key_terms(tokenize(question))
     out: Dict[int, float] = {}
     for s in sources:
         if not q_terms:

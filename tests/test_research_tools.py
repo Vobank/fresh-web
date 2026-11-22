@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 
 from fresh_web.fetcher import FetchError
 from fresh_web.reader import Page
-from fresh_web.research import BM25, pick_candidates, run_research, split_passages, tokenize
+from fresh_web.research import (BM25, SourcePassages, on_topic, pick_candidates, run_research, split_passages, tokenize,
+                                topic_coverage)
 from fresh_web.search import SearchOutcome, SearchResult
 from fresh_web.tools import TOOLS, call_tool, format_page, format_search
 
@@ -18,6 +19,40 @@ class TextTests(unittest.TestCase):
     def test_tokenize(self):
         self.assertEqual(tokenize("What are the latest Python releases?"), ["python", "release"])
         self.assertEqual(tokenize("C++ and C# libraries"), ["c++", "c#", "library"])
+
+    def test_tokenize_cjk_runs_become_bigrams(self):
+        # Japanese: particles and the question ending are not topic words; Han runs give bigrams + characters.
+        self.assertEqual(tokenize("東京の人口は何人ですか"), ["東", "東京", "京", "人", "人口", "口", "人"])
+        # Chinese: cut at 的/是 and at the question word 多少, so 多 and 少 are not left behind.
+        self.assertEqual(tokenize("北京的人口是多少"), ["北", "北京", "京", "人", "人口", "口"])
+        # Korean: particles glued to the noun are stripped, then syllable bigrams.
+        self.assertEqual(tokenize("서울의 인구는 얼마입니까"), ["서울", "인구"])
+        self.assertEqual(tokenize("서울특별시"), ["서울", "울특", "특별", "별시"])
+        # Katakana runs, mixed with Latin words and numbers.
+        self.assertEqual(tokenize("Python 3.15の新機能"), ["python", "3.15", "新", "新機", "機", "機能"])
+        self.assertEqual(tokenize("トヨタ・カローラ"), ["トヨ", "ヨタ", "カロ", "ロー", "ーラ"])
+
+    def test_cjk_coverage_and_ranking(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        filler = "天気は晴れです。" * 10
+        tokyo = filler + "\n\n東京都の人口は約1400万人で、日本で最も多い。\n\n" + filler
+        kyoto = filler + "\n\n京都市の人口は約145万人です。\n\n" + filler
+        self.assertTrue(on_topic(coverage("東京の人口は何人ですか", "東京都", tokyo)))
+        self.assertFalse(on_topic(coverage("東京の人口は何人ですか", "京都市", kyoto)))
+        beijing = "北京市常住人口为2189万人，比上年减少。" * 3
+        shanghai = "上海市常住人口为2487万人。" * 3
+        self.assertTrue(on_topic(coverage("北京的人口是多少", "北京", beijing)))
+        self.assertFalse(on_topic(coverage("北京的人口是多少", "上海", shanghai)))
+        self.assertTrue(on_topic(coverage("서울의 인구는 얼마입니까", "서울", "서울특별시의 인구는 약 940만 명이다. " * 3)))
+        self.assertFalse(on_topic(coverage("서울의 인구는 얼마입니까", "부산", "부산광역시의 인구는 약 330만 명이다. " * 3)))
+        # BM25 ranks the matching passage first.
+        docs = [tokenize(t) for t in ("北京市常住人口为2189万人", "上海的天气很好", "北京烤鸭很好吃")]
+        scores = [BM25(docs).score(tokenize("北京的人口是多少"), d) for d in docs]
+        self.assertEqual(scores.index(max(scores)), 0)
+        self.assertEqual(scores[1], 0.0)
 
     def test_split_passages(self):
         text = "# Heading\n\nShort para one.\n\n" + ("A sentence that goes on. " * 80) + "\n\nTail paragraph here."
