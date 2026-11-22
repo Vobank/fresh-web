@@ -213,6 +213,30 @@ class TextTests(unittest.TestCase):
         # an abbreviation keeps the word's beginning: スマートフォン is written スマホ
         phones = "世帯におけるスマホの普及率は90.6%となり、初めて9割を超えた。個人の保有率は78.9%だった。" * 2
         self.assertTrue(on_topic(coverage("スマートフォンの普及率は？", "スマホの普及率", phones)))
+        # ...and a page may spell the word in hiragana, as another katakana variant, half in kanji or as an alias
+        # (review #26): the word still has to be there, so the page next to it is still not on-topic
+        fill = "なお、詳しい情報は公式サイトで確認できる。今後も調査を続ける予定である。"
+        for question, title, text, other in (
+                ("タバコが健康に与える影響は？", "喫煙と健康",
+                 "たばこの煙には多くの化学物質が含まれ、健康に悪影響を与える。", "過度の飲酒は肝臓に影響を与え、健康を損なう。"),
+                ("ウイルスと細菌の違いは？", "ウィルスと細菌",
+                 "細菌は自分で増殖できるが、ウィルスは細胞に入らないと増殖できない。", "細菌の培養には寒天培地を使う。"),
+                ("ヴァイオリンの弦は何本？", "弦楽器の基礎", "バイオリンの弦は4本で、弓でこすって音を出す。",
+                 "ギターの弦は6本で、定期的な張り替えが必要だ。"),
+                ("タマネギの保存方法は？", "野菜の保存", "玉ねぎの保存方法は、風通しのよい冷暗所に置くのが基本だ。",
+                 "写真データの保存方法は、クラウドがおすすめだ。"),
+                ("ジャガイモの芽に毒はある？", "食中毒", "じゃが芋の芽にはソラニンという毒が含まれる。",
+                 "フグの肝臓にはテトロドトキシンという毒がある。"),
+                ("パソコンの寿命は何年？", "買い替えの目安", "PCの寿命は一般的に5年から6年と言われる。",
+                 "犬の寿命は平均14年程度である。")):
+            self.assertTrue(on_topic(coverage(question, title, (text + fill) * 2)), question)
+            self.assertFalse(on_topic(coverage(question, "その他", (other + fill) * 2)), question)
+        from fresh_web.research import _kana_fold, _kana_spelled
+        self.assertEqual(_kana_fold("ヴァイオリン ウィスキー じゃがいも ｶﾀｶﾅ コンピューター"),
+                         "バイオリン ウイスキ ジャガイモ カタカナ コンピュタ")
+        for text in ("今こんな", "見そこねた"):  # パソコン's end after kanji, but inside a longer kana word
+            self.assertFalse(_kana_spelled("パソコン", text, _kana_fold(text)), text)
+        self.assertFalse(_kana_spelled("パソコン", "UPCコード", "UPCコード"))
 
     def test_polish_names_inflect(self):
         def coverage(question, title, text):

@@ -5,6 +5,7 @@ No LLM calls: passages are verbatim excerpts ranked with BM25 plus small bonuses
 
 from __future__ import annotations
 
+import functools
 import math
 import unicodedata
 import re
@@ -656,6 +657,12 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         if names:  # names compare without their hyphens: Wi-Fi = WiFi = Wi–Fi
             title_joined = _joined_words(title_text) | _aliased_names(names, title_text)
             joined = [_joined_words(p) | _aliased_names(names, p) for p in raw[s.index]] or [set()]
+        spelled: Dict[int, Set[int]] = {}  # katakana word -> the passages (-1: the title) that spell it otherwise
+        if kana_names:
+            texts = [(-1, title_text)] + list(enumerate(raw[s.index]))
+            folded = [_kana_fold(text) for _, text in texts]
+            for g, word in kana_names.items():
+                spelled[g] = {n for (n, text), f in zip(texts, folded) if _kana_spelled(word, text, f)}
         best = 0.0
         found: Set[str] = set()
         for i in range(len(passages)):
@@ -666,10 +673,13 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
                          if _has_term(t, window, False, name_stem) or _has_term(t.replace("-", ""), flat, False, name_stem)}
             shares = [sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
                       for g in groups]
+            for g, where in spelled.items():
+                if where & {-1, i, i + 1}:
+                    shares[g] = 1.0
             score = sum(shares)
             # A katakana word is found when most of its bigrams are (スカイツリー, not just ツリー), or its first
             # one, which an abbreviation keeps (スマートフォン → スマホ, パーソナルコンピュータ → パソコン).
-            kana_found = any(shares[i] > 0.5 or groups[i][0] in window for i in kana_names)
+            kana_found = any(shares[g] > 0.5 or groups[g][0] in window for g in kana_names)
             if (names or kana_names) and not (found or kana_found):
                 score = min(score, len(groups) / 2)  # not on-topic without one of the question's names
             best = max(best, score)
@@ -750,15 +760,68 @@ _NAME_INFLECTING = frozenset({"pl"})
 _KATAKANA_RUN = re.compile(f"[{_KATAKANA}]{{3,}}")
 
 
-def _katakana_names(question: str, groups: List[List[str]]) -> List[int]:
-    """Indexes of the *groups* that are a katakana word of 3+ characters. Japanese writes foreign names and
-    loanwords in katakana (スカイツリー, ディズニーランド, ニンテンドースイッチ): like a capitalised name in a
-    Latin-script question, such a word is what tells the question apart from its neighbours, so a page with
-    none of them (東京タワー for 東京スカイツリーの高さ) is not on-topic however many other terms it shares."""
+def _katakana_names(question: str, groups: List[List[str]]) -> Dict[int, str]:
+    """The *groups* that are a katakana word of 3+ characters, by index, with the word in its matching form
+    (_kana_fold). Japanese writes foreign names and loanwords in katakana (スカイツリー, ディズニーランド,
+    ニンテンドースイッチ): like a capitalised name in a Latin-script question, such a word is what tells the
+    question apart from its neighbours, so a page with none of them (東京タワー for 東京スカイツリーの高さ) is not
+    on-topic however many other terms it shares. How the page may spell the word instead: _kana_spelled."""
     if not any("゠" <= c <= "ヿ" or "ｦ" <= c <= "ﾟ" for c in question):
-        return []
-    runs = [set(tokenize(m.group())) for m in _KATAKANA_RUN.finditer(_prepare(question))]
-    return [i for i, g in enumerate(groups) if len(g) >= 2 and any(set(g) <= run for run in runs)]
+        return {}
+    runs = [(set(tokenize(m.group())), m.group()) for m in _KATAKANA_RUN.finditer(_prepare(question))]
+    out: Dict[int, str] = {}
+    for i, g in enumerate(groups):
+        if len(g) >= 2:
+            for bigrams, word in runs:
+                if set(g) <= bigrams:
+                    out[i] = _kana_fold(word)
+                    break
+    return out
+
+
+# Spelling variants of one katakana word ("ヴァイオリン" / "バイオリン", "ウイルス" / "ウィルス", "コンピューター" /
+# "コンピュータ"), and the same word in hiragana ("タバコ" / "たばこ"), read the same after _kana_fold.
+_KANA_SMALL = dict(zip("ァィゥェォヮヵヶヂヅ", "アイウエオワカケジズ"))
+_KANA_FOLD = {**{c: _KANA_SMALL.get(chr(c + 0x60), chr(c + 0x60)) for c in range(0x3041, 0x3097)},  # hiragana
+              **{ord(a): b for a, b in _KANA_SMALL.items()}, ord("ー"): None, ord("・"): None, ord("゠"): None}
+_VU = re.compile("ヴ([アイエオ]?)")
+_VU_ROW = {"": "ブ", "ア": "バ", "イ": "ビ", "エ": "ベ", "オ": "ボ"}
+# Everyday words written in katakana in the question and otherwise on a page: ("PC" for パソコン, "TV" for テレビ).
+_KANA_ALIASES = {"パソコン": re.compile(r"(?<![A-Za-z])PC(?![A-Za-z])"), "テレビ": re.compile(r"(?<![A-Za-z])TV(?![A-Za-z])")}
+_KANA_PARTICLE = "ノハガヲニデトモヤヘ"  # after _kana_fold
+
+
+def _kana_fold(text: str) -> str:
+    """The matching form of Japanese text: half-width katakana made full-width, hiragana written as katakana,
+    small vowels as full-size ones (ィ → イ), ヴ as the B row (ヴァ → バ), without the long-vowel mark."""
+    text = unicodedata.normalize("NFKC", text).translate(_KANA_FOLD)
+    return _VU.sub(lambda m: _VU_ROW[m.group(1)], text) if "ヴ" in text else text
+
+
+def _kana_spelled(word: str, text: str, folded: str) -> bool:
+    """Whether a page passage (*text*, *folded* its _kana_fold form) spells the question's katakana *word*
+    (in its _kana_fold form) some other way: in hiragana or another katakana variant (たばこ, ウィルス,
+    バイオリン), half of it in kanji (玉ねぎ for タマネギ, じゃが芋 for ジャガイモ), or as a common alias (PC)."""
+    if len(word) >= 3 and word in folded:
+        return True
+    alias = _KANA_ALIASES.get(word)
+    if alias and alias.search(text):
+        return True
+    n = len(word)
+    if n < 4:
+        return False
+    return bool(_kana_halves(word).search(folded))
+
+
+@functools.lru_cache(maxsize=64)
+def _kana_halves(word: str) -> "re.Pattern[str]":
+    """A pattern for *word* (4+ characters) written half in kana, half in kanji: its beginning in kana starting
+    a word, then kanji (じゃが芋), or kanji, then its end in kana followed by a particle or no kana (玉ねぎ)."""
+    half = max(2, (len(word) + 1) // 2)
+    han = f"[{_HAN}]"
+    heads = "|".join(re.escape(word[:k]) for k in range(len(word) - 1, half - 1, -1))
+    tails = "|".join(re.escape(word[k:]) for k in range(1, len(word) - half + 1))
+    return re.compile(f"(?<![ァ-ヺ])(?:{heads}){han}|{han}(?:{tails})(?:(?![ァ-ヺ])|[{_KANA_PARTICLE}])")
 
 
 def on_topic(coverage: float) -> bool:
