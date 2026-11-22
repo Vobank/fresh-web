@@ -3,13 +3,52 @@
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import Dict, FrozenSet, List, Tuple
 from urllib.parse import quote, urlencode
 
 from ..dates import parse_date
 from ..feeds import strip_tags
 from ..sanitize import clean, collapse_ws, truncate
 from .base import Backend, BackendError, SearchResult
+
+
+# Non-Latin scripts and the Wikipedia that a query written in them should go to; the configured language
+# is kept when it is written in the same script (FRESH_WEB_WIKI_LANG=be or bg for a Cyrillic query).
+_SCRIPTS: Tuple[Tuple[str, "re.Pattern[str]", str, FrozenSet[str]], ...] = tuple(
+    (name, re.compile(chars), lang, frozenset(same.split()))
+    for name, chars, lang, same in (
+        ("kana", "[぀-ヿㇰ-ㇿｦ-ﾟ]", "ja", "ja"),
+        ("hangul", "[ᄀ-ᇿ㄰-㆏가-힯]", "ko", "ko"),
+        ("han", "[㐀-䶿一-鿿豈-﫿]", "zh", "zh ja zh-yue zh-classical wuu gan"),
+        ("cyrillic", "[Ѐ-ӿ]", "ru", "ru uk be be-tarask bg sr mk kk ky tg tt ba cv ce mn sah os"),
+        ("arabic", "[؀-ۿݐ-ݿ]", "ar", "ar fa ur ps ckb arz azb sd ug"),
+        ("hebrew", "[֐-׿]", "he", "he yi"),
+        ("greek", "[Ͱ-Ͽἀ-῿]", "el", "el"),
+        ("devanagari", "[ऀ-ॿ]", "hi", "hi mr ne sa"),
+        ("thai", "[฀-๿]", "th", "th"),
+    )
+)
+_UKRAINIAN = re.compile("[іїєґІЇЄҐ]")  # і ї є ґ
+_PERSIAN = re.compile("[پچژگ]")  # پ چ ژ گ
+
+
+def lang_for_query(query: str, configured: str) -> str:
+    """The Wikipedia language for *query*: the configured one for Latin-script queries (and for queries
+    in the configured language's script), otherwise the main language of the query's script, so
+    "Население Токио" searches ru.wikipedia.org and "東京の人口" ja.wikipedia.org."""
+    counts: Dict[str, int] = {name: len(pattern.findall(query)) for name, pattern, _, _ in _SCRIPTS}
+    if counts["kana"]:  # Japanese mixes kana with Han characters
+        counts["kana"] += counts.pop("han")
+    name, n = max(counts.items(), key=lambda item: item[1])
+    if n < 2:  # a stray symbol ("π", "€") does not make a query Greek or Arabic
+        return configured
+    _, _, lang, same = next(entry for entry in _SCRIPTS if entry[0] == name)
+    # Letters Russian and Arabic lack: і ї є ґ are Ukrainian, پ چ ژ گ Persian.
+    if name == "cyrillic" and _UKRAINIAN.search(query) and configured not in ("uk", "be", "be-tarask"):
+        return "uk"
+    if name == "arabic" and _PERSIAN.search(query) and configured not in ("fa", "ur", "ps", "ckb", "azb", "sd", "ug"):
+        return "fa"
+    return configured if configured in same else lang
 
 
 class Wikipedia(Backend):
@@ -25,7 +64,8 @@ class Wikipedia(Backend):
             "action": "query", "list": "search", "srsearch": query, "format": "json",
             "srlimit": str(min(limit, 10)), "srprop": "snippet|timestamp", "utf8": "1",
         }
-        data = self._json(f"https://{self.lang}.wikipedia.org/w/api.php?" + urlencode(params))
+        lang = lang_for_query(query, self.lang)
+        data = self._json(f"https://{lang}.wikipedia.org/w/api.php?" + urlencode(params))
         try:
             hits = data["query"]["search"]
         except (KeyError, TypeError):
@@ -35,7 +75,7 @@ class Wikipedia(Backend):
             title = collapse_ws(clean(str(hit.get("title") or "")))
             if not title:
                 continue
-            url = f"https://{self.lang}.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="()_,'-.:")
+            url = f"https://{lang}.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="()_,'-.:")
             results.append(
                 SearchResult(
                     title=title, url=url, snippet=truncate(strip_tags(str(hit.get("snippet") or "")), 300),

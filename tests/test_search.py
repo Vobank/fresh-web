@@ -9,7 +9,7 @@ from fresh_web.search.engine import SearchEngine, rank
 from fresh_web.search.hn import HackerNews
 from fresh_web.search.keyed import Brave, SearXNG, Tavily
 from fresh_web.search.news import BingNews, GoogleNews, bing_target
-from fresh_web.search.wikipedia import Wikipedia
+from fresh_web.search.wikipedia import Wikipedia, lang_for_query
 
 from .helpers import FakeFetcher, fixture_bytes, fixture_text, test_config
 
@@ -121,6 +121,22 @@ class ApiBackendTests(unittest.TestCase):
         self.assertEqual(results[0].snippet, "A transformer is a deep learning architecture based on attention")
         self.assertTrue(results[0].extra["date_is_last_edit"])
         self.assertEqual(Wikipedia(fetcher, lang="evil.com/x").lang, "en")
+
+    def test_wikipedia_language_follows_the_query_script(self):
+        for query, configured, lang in (("transformer", "en", "en"), ("Transformer Architektur", "de", "de"),
+                                        ("Население Токио", "en", "ru"), ("Населення Києва", "en", "uk"),
+                                        ("Населення Києва", "ru", "uk"), ("Население Минска", "be", "be"),
+                                        ("東京の人口", "en", "ja"), ("北京人口", "en", "zh"), ("東京都", "ja", "ja"),
+                                        ("서울 인구", "en", "ko"), ("عدد سكان القاهرة", "en", "ar"),
+                                        ("جمعیت تهران چقدر است", "en", "fa"), ("ירושלים", "en", "he"),
+                                        ("Αθήνα πληθυσμός", "en", "el"), ("दिल्ली की जनसंख्या", "en", "hi"),
+                                        ("กรุงเทพ", "en", "th"), ("value of π in math", "en", "en"),
+                                        ("Python 3.15 что нового", "en", "ru")):
+            self.assertEqual(lang_for_query(query, configured), lang, query)
+        fetcher = FakeFetcher({"https://ru.wikipedia.org/w/api.php": (200, JSON, fixture_bytes("wikipedia_search.json"))})
+        results = Wikipedia(fetcher, lang="en").search("Население Токио", "any", 5)
+        self.assertTrue(fetcher.calls[0][0].startswith("https://ru.wikipedia.org/w/api.php?"))
+        self.assertTrue(results[0].url.startswith("https://ru.wikipedia.org/wiki/"))
 
     def test_bad_json_and_http_errors(self):
         for route, needle in [((200, JSON, b"not json"), "not JSON"), ((429, JSON, b"{}"), "429"), ((403, JSON, b"{}"), "denied"),
