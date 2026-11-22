@@ -45,21 +45,29 @@ def _codec(name: Optional[str]) -> Optional[str]:
         return None
 
 
+def _wide(codec_name: str) -> bool:
+    return codec_name.startswith(("utf-16", "utf-32"))
+
+
 def decode_body(body: bytes, header_charset: Optional[str]) -> str:
     """Decode bytes using BOM > HTTP charset > <meta>/<?xml?> > UTF-8 > windows-1252."""
     for bom, enc in ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")):
         if body.startswith(bom):
             return body[len(bom):].decode(enc, errors="replace")
     candidates: List[str] = []
-    for name in (header_charset,):
-        enc = _codec(name)
-        if enc:
-            candidates.append(enc)
     head = body[:4096]
+    enc = _codec(header_charset)
+    if enc and not (_wide(enc) and b"\x00" not in head):
+        # A UTF-16/32 label on bytes without a single NUL is wrong (markup would be full of them).
+        candidates.append(enc)
     for rx in (_META_CHARSET, _XML_ENCODING):
         m = rx.search(head)
         if m:
             enc = _codec(m.group(1).decode("ascii", "ignore"))
+            if enc and _wide(enc):
+                # WHATWG: a UTF-16 label found by an ASCII prescan means UTF-8 (a real UTF-16
+                # document starts with a BOM, handled above, and its label isn't readable as ASCII).
+                enc = "utf-8"
             if enc and enc not in candidates:
                 candidates.append(enc)
     for enc in candidates:

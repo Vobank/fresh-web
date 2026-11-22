@@ -1,3 +1,4 @@
+import codecs
 import json
 import time
 import unittest
@@ -36,6 +37,18 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(decode_body(b"\xff\xfeh\x00i\x00", None), "hi")
         self.assertEqual(decode_body("ok".encode(), "no-such-charset"), "ok")
         self.assertEqual(decode_body('<?xml version="1.0" encoding="windows-1251"?>'.encode() + "Да".encode("cp1251"), None)[-2:], "Да")
+
+    def test_utf16_labels_without_a_bom(self):
+        page = '<html><head><meta charset="utf-16"></head><body><p>héllo wörld</p></body></html>'.encode("utf-8")
+        page += b" " * (len(page) % 2)
+        self.assertIn("héllo wörld", decode_body(page, None))  # WHATWG: meta utf-16 means utf-8
+        xml = '<?xml version="1.0" encoding="UTF-16"?><rss>ünï</rss>'.encode("utf-8")
+        self.assertIn("ünï", decode_body(xml, None))
+        self.assertEqual(decode_body(b"<html><body>hi there</body></html>", "utf-16"),
+                         "<html><body>hi there</body></html>")  # no NUL byte: the label is wrong
+        real = "<p>hi</p>".encode("utf-16-le")
+        self.assertEqual(decode_body(real, "utf-16le"), "<p>hi</p>")  # a real UTF-16 body still decodes
+        self.assertEqual(decode_body(codecs.BOM_UTF16_BE + "<p>ok</p>".encode("utf-16-be"), None), "<p>ok</p>")
 
     def test_wrong_header_charset_falls_back(self):
         # Header claims UTF-8 but bytes are cp1252: strict decode fails, meta/utf-8 fail, replacement used.
