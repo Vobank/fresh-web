@@ -1,0 +1,45 @@
+{
+  "lang": "es",
+  "questions": [
+    {
+      "id": "es-mercadolibre",
+      "question": "¿Quién fundó Mercado Libre?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://es-mercadolibre-0.example/page0",
+          "title": "Historia de Mercado Libre",
+          "on_topic": true,
+          "text": "La empresa es hoy el mayor marketplace de América Latina y opera también Mercado Pago.\n\nMercado Libre fue fundado en 1999 por Marcos Galperin, que redactó el plan de negocios mientras estudiaba un MBA en Stanford.\n\nSalió a bolsa en el Nasdaq en 2007.",
+          "golden": "Mercado Libre fue fundado en 1999 por Marcos Galperin, que redactó el plan de negocios mientras estudiaba un MBA en Stanford."
+        },
+        {
+          "url": "https://es-mercadolibre-1.example/page1",
+          "title": "¿Quién fundó Rappi?",
+          "on_topic": false,
+          "text": "Rappi fue fundada en 2015 en Bogotá por Simón Borrero, Sebastián Mejía y Felipe Villamarin.\n\nLa aplicación de entregas se convirtió en el primer unicornio colombiano.\n\nOpera en nueve países de la región.\n\nOpera en nueve países de la región."
+        }
+      ]
+    },
+    {
+      "id": "es-metro-madrid",
+      "question": "cuanto cuesta el metro de madrid",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://es-metro-madrid-0.example/page0",
+          "title": "Tarifas del Metro de Madrid 2025",
+          "on_topic": true,
+          "text": "El Consorcio Regional de Transportes mantiene los descuentos en el abono transporte.\n\nUn billete sencillo de Metro de Madrid cuesta entre 1,50 y 2 euros según el número de estaciones, y el metrobús de 10 viajes cuesta 12,20 euros.\n\nEl suplemento del aeropuerto es de 3 euros.",
+          "golden": "Un billete sencillo de Metro de Madrid cuesta entre 1,50 y 2 euros según el número de estaciones, y el metrobús de 10 viajes cuesta 12,20 euros."
+        },
+        {
+          "url": "https://es-metro-madrid-1.example/page1",
+          "title": "Precio del metro cuadrado en Madrid",
+          "on_topic": false,
+          "text": "El precio medio de la vivienda en Madrid alcanzó 5.100 euros por metro cuadrado en octubre.\n\nSalamanca es el barrio más caro, con más de 8.000 euros el metro cuadrado.\n\nEl alquiler subió un 12 % en un año.\n\nEl alquiler subió un 12 % en un año."
+        }
+      ]
+    }
+  ]
+}

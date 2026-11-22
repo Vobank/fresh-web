@@ -1,0 +1,25 @@
+{
+  "lang": "tr",
+  "questions": [
+    {
+      "id": "tr-dag",
+      "question": "Türkiye'nin en yüksek dağı hangisi?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://tr-dag-0.example/page0",
+          "title": "Ağrı Dağı",
+          "on_topic": true,
+          "text": "Ağrı Dağı, İran ve Ermenistan sınırına yakın bir volkandir.\n\nTürkiye'nin en yüksek dağı 5.137 metre ile Ağrı Dağı'dır; zirvesi yıl boyunca karla kaplıdır.\n\nTırmanmak için izin gerekir.\n\nDağın eteklerinde yapılan tırmanışlar genellikle temmuz ve ağustos aylarında düzenlenir ve beş gün sürer.",
+          "golden": "Türkiye'nin en yüksek dağı 5.137 metre ile Ağrı Dağı'dır; zirvesi yıl boyunca karla kaplıdır."
+        },
+        {
+          "url": "https://tr-dag-1.example/page1",
+          "title": "Dünyanın en yüksek dağları",
+          "on_topic": false,
+          "text": "Dünyanın en yüksek dağı 8.849 metre ile Everest'tir.\n\nİkinci sırada 8.611 metrelik K2 yer alır.\n\nEn yüksek 14 zirvenin hepsi Himalaya ve Karakurum'dadır.\n\nBu dağlara tırmanmak için uzun bir hazırlık ve yüksek irtifa deneyimi gerekir; her yıl yüzlerce dağcı zirveye ulaşır."
+        }
+      ]
+    }
+  ]
+}

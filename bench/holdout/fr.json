@@ -1,0 +1,45 @@
+{
+  "lang": "fr",
+  "questions": [
+    {
+      "id": "fr-guyane-capitale",
+      "question": "Quelle est la capitale de la Guyane ?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://fr-guyane-capitale-0.example/page0",
+          "title": "Cayenne, préfecture de la Guyane",
+          "on_topic": true,
+          "text": "La Guyane est une collectivité territoriale française située en Amérique du Sud, entre le Suriname et le Brésil.\n\nCayenne est la capitale de la Guyane et sa ville la plus peuplée de l'agglomération, avec environ 63 000 habitants ; elle est le chef-lieu et la préfecture du territoire.\n\nLe centre spatial de Kourou se trouve à une soixantaine de kilomètres.",
+          "golden": "Cayenne est la capitale de la Guyane et sa ville la plus peuplée de l'agglomération, avec environ 63 000 habitants ; elle est le chef-lieu et la préfecture du territoire."
+        },
+        {
+          "url": "https://fr-guyane-capitale-1.example/page1",
+          "title": "Georgetown, capitale du Guyana",
+          "on_topic": false,
+          "text": "Georgetown est la capitale du Guyana, ancienne colonie britannique et seul pays anglophone d'Amérique du Sud.\n\nLa ville, construite sous le niveau de la mer, est protégée par une digue.\n\nLe pétrole découvert au large a fait du Guyana l'économie à la croissance la plus rapide du monde."
+        }
+      ]
+    },
+    {
+      "id": "fr-retraite",
+      "question": "à quel âge part-on à la retraite en france",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://fr-retraite-0.example/page0",
+          "title": "Âge légal de départ à la retraite en France",
+          "on_topic": true,
+          "text": "La réforme de 2023 relève progressivement l'âge légal.\n\nEn France, l'âge légal de départ à la retraite passe de 62 à 64 ans pour les personnes nées à partir de 1968 ; il est de 62 ans et 9 mois pour la génération 1963.\n\nUne carrière longue permet de partir plus tôt.",
+          "golden": "En France, l'âge légal de départ à la retraite passe de 62 à 64 ans pour les personnes nées à partir de 1968 ; il est de 62 ans et 9 mois pour la génération 1963."
+        },
+        {
+          "url": "https://fr-retraite-1.example/page1",
+          "title": "Retraite en Belgique : âge et montant",
+          "on_topic": false,
+          "text": "En Belgique, l'âge de la pension est de 65 ans et passera à 66 ans en 2025 puis 67 ans en 2030.\n\nLe montant dépend du nombre d'années travaillées.\n\nLa pension anticipée est possible dès 60 ans avec une longue carrière."
+        }
+      ]
+    }
+  ]
+}

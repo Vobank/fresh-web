@@ -1,18 +1,26 @@
 """Offline research-relevance benchmark: ``python -m fresh_web.bench``.
 
 Runs the real ``run_research`` pipeline (candidate picking, off-topic filter, BM25 passage scoring and
-selection) on recorded questions and pages from ``bench/relevance/*.json``, with a fake search engine and
-reader instead of the network, and prints:
+selection) on recorded questions and pages, with a fake search engine and reader instead of the network.
+Two sets are evaluated:
+
+- the benchmark, ``bench/relevance/*.json``: the cases the relevance rules were developed on;
+- the held-out set, ``bench/holdout/*.json``: questions written by a reviewer and never used to tune the
+  rules, so a rule that only fits the benchmark shows up as a gap between the two.
+
+For each set it prints:
 
 - off-topic filter precision and recall (the positive class is "page dropped as off-topic"),
 - golden recall@3: the share of the answer passages labelled for each question that are among the three
   best-scored passages of the brief, and hit@1 (the best passage contains an answer),
 - the same per language and per hard-case tag, and the total time.
 
-    python -m fresh_web.bench            # summary tables
-    python -m fresh_web.bench -v         # also every miss: wrongly filtered pages, golden passages not in the top 3
-    python -m fresh_web.bench --json     # machine-readable result
-    python -m fresh_web.bench --lang ru  # one language
+    python -m fresh_web.bench                  # summary tables of both sets
+    python -m fresh_web.bench -v               # also every miss: wrongly filtered pages, golden passages not in the top 3
+    python -m fresh_web.bench --json           # machine-readable result
+    python -m fresh_web.bench --lang ru        # one language
+    python -m fresh_web.bench --set held-out   # one set
+    python -m fresh_web.bench --data DIR       # another directory of <lang>.json files
 """
 
 from __future__ import annotations
@@ -32,6 +40,8 @@ from .reader import Page
 from .search import SearchOutcome, SearchResult
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "bench" / "relevance"
+HOLDOUT_DIR = Path(__file__).resolve().parent.parent / "bench" / "holdout"
+SETS = {"benchmark": DATA_DIR, "held-out": HOLDOUT_DIR}
 TOP_K = 3
 
 
@@ -200,7 +210,8 @@ def _table(title: str, groups: Dict[str, List[QuestionResult]]) -> List[str]:
     return lines
 
 
-def report(summary: Dict[str, float], rows: Sequence[QuestionResult], verbose: bool = False) -> str:
+def report(summary: Dict[str, float], rows: Sequence[QuestionResult], verbose: bool = False,
+           title: str = "benchmark") -> str:
     by_lang: Dict[str, List[QuestionResult]] = {}
     by_tag: Dict[str, List[QuestionResult]] = {}
     for r in rows:
@@ -208,7 +219,7 @@ def report(summary: Dict[str, float], rows: Sequence[QuestionResult], verbose: b
         for t in r.tags:
             by_tag.setdefault(t, []).append(r)
     lines = [
-        f"fresh-web research relevance benchmark: {summary['questions']} questions, {summary['pages']} pages, "
+        f"fresh-web research relevance, {title}: {summary['questions']} questions, {summary['pages']} pages, "
         f"{len(by_lang)} languages",
         f"  off-topic filter precision  {summary['filter_precision']:.1%}  (dropped pages that really were off-topic)",
         f"  off-topic filter recall     {summary['filter_recall']:.1%}  (off-topic pages that were dropped)",
@@ -219,8 +230,9 @@ def report(summary: Dict[str, float], rows: Sequence[QuestionResult], verbose: b
         "",
     ]
     lines += _table("language", dict(sorted(by_lang.items())))
-    lines.append("")
-    lines += _table("hard case", dict(sorted(by_tag.items())))
+    if by_tag:
+        lines.append("")
+        lines += _table("hard case", dict(sorted(by_tag.items())))
     if verbose:
         lines.append("")
         for r in rows:
@@ -234,14 +246,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("-v", "--verbose", action="store_true", help="list every miss")
     ap.add_argument("--json", action="store_true", help="print the summary and per-question results as JSON")
     ap.add_argument("--lang", action="append", default=[], help="only this language (repeatable)")
-    ap.add_argument("--data", type=Path, default=DATA_DIR, help="directory of <lang>.json files")
+    ap.add_argument("--set", choices=list(SETS), action="append", default=[], dest="sets",
+                    help="only this set (repeatable; default: all)")
+    ap.add_argument("--data", type=Path, help="evaluate this directory of <lang>.json files instead of the sets")
     args = ap.parse_args(argv)
-    summary, rows = run(args.data, args.lang)
-    if args.json:
-        text = json.dumps({"summary": summary, "questions": [dict(vars(r), recall_at_3=r.recall_at_k) for r in rows]},
-                          ensure_ascii=False, indent=2)
+    if args.data:
+        chosen = {args.data.name: args.data}
     else:
-        text = report(summary, rows, args.verbose)
+        chosen = {name: SETS[name] for name in (args.sets or SETS)}
+    results = {name: run(path, args.lang) for name, path in chosen.items()}
+    if args.json:
+        text = json.dumps({name: {"summary": summary,
+                                  "questions": [dict(vars(r), recall_at_3=r.recall_at_k) for r in rows]}
+                           for name, (summary, rows) in results.items()}, ensure_ascii=False, indent=2)
+    else:
+        text = "\n\n".join(report(summary, rows, args.verbose, name) for name, (summary, rows) in results.items())
     sys.stdout.buffer.write((text + "\n").encode("utf-8", errors="replace"))
     return 0
 

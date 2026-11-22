@@ -1,0 +1,25 @@
+{
+  "lang": "pt",
+  "questions": [
+    {
+      "id": "pt-passaporte",
+      "question": "Quanto custa o passaporte brasileiro?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://pt-passaporte-0.example/page0",
+          "title": "Passaporte: valor da taxa em 2025",
+          "on_topic": true,
+          "text": "O pedido é feito no site da Polícia Federal, com agendamento.\n\nA taxa do passaporte comum brasileiro custa R$ 257,25, paga por GRU antes do atendimento; o documento vale dez anos.\n\nEm caso de perda, a nova emissão custa o dobro.",
+          "golden": "A taxa do passaporte comum brasileiro custa R$ 257,25, paga por GRU antes do atendimento; o documento vale dez anos."
+        },
+        {
+          "url": "https://pt-passaporte-1.example/page1",
+          "title": "Quanto custa tirar o passaporte português",
+          "on_topic": false,
+          "text": "O passaporte português custa 65 euros no regime normal e 85 euros no regime urgente.\n\nO pedido é feito numa loja do cidadão.\n\nA validade é de cinco anos.\n\nPara menores é necessária a autorização dos pais, e o documento fica pronto em cerca de cinco dias úteis."
+        }
+      ]
+    }
+  ]
+}

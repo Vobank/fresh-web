@@ -1,0 +1,25 @@
+{
+  "lang": "pl",
+  "questions": [
+    {
+      "id": "pl-zakopane",
+      "question": "Ile kosztuje bilet do Zakopanego?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://pl-zakopane-0.example/page0",
+          "title": "Pociąg do Zakopanego: ceny biletów",
+          "on_topic": true,
+          "text": "Do Zakopanego dojeżdżają pociągi PKP Intercity z Krakowa, Warszawy i Gdańska.\n\nBilet do Zakopanego z Krakowa kosztuje od 20 zł w pociągu regionalnym, a z Warszawy od 69 zł w pociągu Intercity.\n\nW sezonie zimowym warto kupić bilet wcześniej.",
+          "golden": "Bilet do Zakopanego z Krakowa kosztuje od 20 zł w pociągu regionalnym, a z Warszawy od 69 zł w pociągu Intercity."
+        },
+        {
+          "url": "https://pl-zakopane-1.example/page1",
+          "title": "Bilet do Morskiego Oka: ile kosztuje wstęp?",
+          "on_topic": false,
+          "text": "Wstęp do Tatrzańskiego Parku Narodowego kosztuje 10 zł, bilet ulgowy 5 zł.\n\nBilet można kupić online lub w kasie przy wejściu.\n\nParking na Palenicy trzeba zarezerwować przez internet.\n\nDo Morskiego Oka prowadzi asfaltowa droga o długości dziewięciu kilometrów, a przejście zajmuje około dwóch godzin."
+        }
+      ]
+    }
+  ]
+}

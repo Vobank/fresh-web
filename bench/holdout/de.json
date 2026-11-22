@@ -1,0 +1,145 @@
+{
+  "lang": "de",
+  "questions": [
+    {
+      "id": "de-eauto-kosten",
+      "question": "Wie viel kostet ein Elektroauto in Deutschland?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://de-eauto-kosten-0.example/page0",
+          "title": "Was kostet ein E-Auto? Preise 2025 im Überblick",
+          "on_topic": true,
+          "text": "Die Auswahl an Stromern ist so groß wie nie, und mit dem Wegfall des Umweltbonus haben viele Hersteller ihre Preise gesenkt.\n\nEin neues E-Auto kostet in Deutschland im Durchschnitt rund 45.000 Euro; Kleinwagen wie der Dacia Spring sind ab etwa 17.000 Euro zu haben.\n\nHinzu kommen die Kosten für eine Wallbox von 1.000 bis 2.000 Euro.",
+          "golden": "Ein neues E-Auto kostet in Deutschland im Durchschnitt rund 45.000 Euro; Kleinwagen wie der Dacia Spring sind ab etwa 17.000 Euro zu haben."
+        },
+        {
+          "url": "https://de-eauto-kosten-1.example/page1",
+          "title": "Elektroauto laden: Was kostet eine Kilowattstunde?",
+          "on_topic": false,
+          "text": "An öffentlichen Ladesäulen kostet die Kilowattstunde meist zwischen 49 und 79 Cent.\n\nZu Hause laden ist mit Haushaltsstrom für etwa 35 Cent pro Kilowattstunde deutlich günstiger.\n\nEin dynamischer Stromtarif kann die Kosten weiter senken."
+        }
+      ]
+    },
+    {
+      "id": "de-krankenkasse-bayern",
+      "question": "Welche Krankenkasse ist die günstigste in Bayern?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://de-krankenkasse-bayern-0.example/page0",
+          "title": "Günstige Krankenkassen in Bayern 2025",
+          "on_topic": true,
+          "text": "Seit Januar haben fast alle Kassen ihren Zusatzbeitrag erhöht.\n\nDie günstigste für Bayern geöffnete Krankenkasse ist 2025 die BKK firmus mit einem Zusatzbeitrag von 2,18 Prozent, gefolgt von der hkk.\n\nEin Wechsel ist nach zwölf Monaten Mitgliedschaft möglich.",
+          "golden": "Die günstigste für Bayern geöffnete Krankenkasse ist 2025 die BKK firmus mit einem Zusatzbeitrag von 2,18 Prozent, gefolgt von der hkk."
+        },
+        {
+          "url": "https://de-krankenkasse-bayern-1.example/page1",
+          "title": "Krankenkasse wechseln: So geht's",
+          "on_topic": false,
+          "text": "Wer die Krankenkasse wechseln will, muss nur bei der neuen Kasse einen Antrag stellen; die Kündigung erledigt diese.\n\nDie Mindestbindung beträgt zwölf Monate, bei einer Erhöhung des Zusatzbeitrags gilt ein Sonderkündigungsrecht.\n\nDer Arbeitgeber wird automatisch informiert."
+        }
+      ]
+    },
+    {
+      "id": "de-alg-dauer",
+      "question": "Wie lange bekommt man Arbeitslosengeld?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://de-alg-dauer-0.example/page0",
+          "title": "Arbeitslosengeld I: Anspruchsdauer",
+          "on_topic": true,
+          "text": "Wer seinen Job verliert, sollte sich spätestens am ersten Tag der Arbeitslosigkeit bei der Agentur für Arbeit melden.\n\nArbeitslosengeld bekommt man in der Regel 6 bis 12 Monate, abhängig von der Beitragszeit; ab 50 Jahren verlängert sich die Bezugsdauer schrittweise auf bis zu 24 Monate.\n\nDie Höhe beträgt 60 Prozent des Nettolohns, mit Kind 67 Prozent.",
+          "golden": "Arbeitslosengeld bekommt man in der Regel 6 bis 12 Monate, abhängig von der Beitragszeit; ab 50 Jahren verlängert sich die Bezugsdauer schrittweise auf bis zu 24 Monate."
+        },
+        {
+          "url": "https://de-alg-dauer-1.example/page1",
+          "title": "Bürgergeld 2025: Regelsätze",
+          "on_topic": false,
+          "text": "Der Regelsatz im Bürgergeld bleibt 2025 bei 563 Euro für Alleinstehende.\n\nHinzu kommen die Kosten für Miete und Heizung, soweit sie angemessen sind.\n\nWie lange man Bürgergeld bekommt, ist nicht begrenzt.\n\nWie lange man Bürgergeld bekommt, ist nicht begrenzt."
+        }
+      ]
+    },
+    {
+      "id": "de-mieten-muenchen",
+      "question": "Warum steigen die Mieten in München?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://de-mieten-muenchen-0.example/page0",
+          "title": "Wohnungsmarkt München: Mieten klettern weiter",
+          "on_topic": true,
+          "text": "München ist seit Jahren die teuerste Großstadt Deutschlands.\n\nDie Mieten in München steigen, weil jedes Jahr Tausende neue Einwohner zuziehen, aber zu wenig gebaut wird; hohe Baukosten und Zinsen bremsen den Neubau zusätzlich.\n\nIm Schnitt zahlen Neumieter inzwischen über 22 Euro pro Quadratmeter.",
+          "golden": "Die Mieten in München steigen, weil jedes Jahr Tausende neue Einwohner zuziehen, aber zu wenig gebaut wird; hohe Baukosten und Zinsen bremsen den Neubau zusätzlich."
+        },
+        {
+          "url": "https://de-mieten-muenchen-1.example/page1",
+          "title": "Berlin: Mieten steigen trotz Mietpreisbremse",
+          "on_topic": false,
+          "text": "Auch in Berlin steigen die Mieten weiter, bei Neuvermietungen um rund 8 Prozent im Jahr.\n\nDie Mietpreisbremse wird häufig umgangen, etwa durch möblierte Wohnungen auf Zeit.\n\nDer Senat plant ein neues Wohnungsbaugesetz."
+        }
+      ]
+    },
+    {
+      "id": "de-fliegen-schwanger",
+      "question": "Ab wann darf man in der Schwangerschaft nicht mehr fliegen?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://de-fliegen-schwanger-0.example/page0",
+          "title": "Fliegen in der Schwangerschaft: Was Airlines erlauben",
+          "on_topic": true,
+          "text": "Grundsätzlich spricht bei einer unkomplizierten Schwangerschaft nichts gegen eine Flugreise.\n\nDie meisten Airlines lassen Schwangere bis zur 36. Woche fliegen, ab der 28. Woche wird oft ein ärztliches Attest verlangt; bei Zwillingen endet die Grenze früher.\n\nKompressionsstrümpfe senken das Thromboserisiko auf Langstrecken.",
+          "golden": "Die meisten Airlines lassen Schwangere bis zur 36. Woche fliegen, ab der 28. Woche wird oft ein ärztliches Attest verlangt; bei Zwillingen endet die Grenze früher."
+        },
+        {
+          "url": "https://de-fliegen-schwanger-1.example/page1",
+          "title": "Flugangst überwinden: Tipps",
+          "on_topic": false,
+          "text": "Jeder sechste Deutsche hat Angst vor dem Fliegen.\n\nSeminare der Airlines erklären, wie ein Flugzeug fliegt, und üben Atemtechniken.\n\nAb wann ein Seminar sinnvoll ist, hängt vom Leidensdruck ab.\n\nManche Betroffene profitieren auch von einer kurzen Verhaltenstherapie oder von Virtual-Reality-Trainings, die einen Flug simulieren."
+        }
+      ]
+    },
+    {
+      "id": "de-inflation-at",
+      "question": "Wie hoch ist die Inflationsrate in Österreich?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://de-inflation-at-0.example/page0",
+          "title": "Teuerung in Österreich: Inflation im Oktober bei 4,0 Prozent",
+          "on_topic": true,
+          "text": "Die Statistik Austria hat am Mittwoch die endgültigen Zahlen veröffentlicht.\n\nDie Inflationsrate in Österreich lag im Oktober bei 4,0 Prozent, nach 4,0 Prozent im September; Preistreiber waren Energie und Dienstleistungen.\n\nIn der Eurozone lag die Teuerung bei 2,1 Prozent.",
+          "golden": "Die Inflationsrate in Österreich lag im Oktober bei 4,0 Prozent, nach 4,0 Prozent im September; Preistreiber waren Energie und Dienstleistungen."
+        },
+        {
+          "url": "https://de-inflation-at-1.example/page1",
+          "title": "Inflationsrate Deutschland aktuell",
+          "on_topic": false,
+          "text": "Die Inflationsrate in Deutschland lag im Oktober bei 2,3 Prozent.\n\nNahrungsmittel verteuerten sich um 1,3 Prozent, Dienstleistungen um 3,5 Prozent.\n\nDie EZB strebt mittelfristig 2 Prozent an.\n\nIm Vorjahresmonat hatte die Rate noch bei 3,8 Prozent gelegen; Ökonomen rechnen für das kommende Jahr mit einer weiteren Abschwächung."
+        }
+      ]
+    },
+    {
+      "id": "de-hausarzt",
+      "question": "Was verdient ein Hausarzt in der Schweiz?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://de-hausarzt-0.example/page0",
+          "title": "Lohn Hausarzt Schweiz",
+          "on_topic": true,
+          "text": "Hausarztpraxen auf dem Land suchen händeringend Nachwuchs.\n\nEin angestellter Hausarzt in der Schweiz verdient im Schnitt rund 200.000 Franken brutto im Jahr; selbstständige Hausärzte kommen oft auf 250.000 Franken.\n\nDie Abrechnung erfolgt über den Tarif TARMED.",
+          "golden": "Ein angestellter Hausarzt in der Schweiz verdient im Schnitt rund 200.000 Franken brutto im Jahr; selbstständige Hausärzte kommen oft auf 250.000 Franken."
+        },
+        {
+          "url": "https://de-hausarzt-1.example/page1",
+          "title": "Was verdient ein Hausarzt in Deutschland?",
+          "on_topic": false,
+          "text": "Ein niedergelassener Hausarzt in Deutschland erzielt einen Reinertrag von etwa 180.000 Euro im Jahr.\n\nAngestellte Ärzte in Praxen verdienen nach Tarif zwischen 5.000 und 8.000 Euro im Monat.\n\nDie Einnahmen hängen stark von der Zahl der Kassenpatienten ab."
+        }
+      ]
+    }
+  ]
+}

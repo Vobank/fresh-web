@@ -1,0 +1,25 @@
+{
+  "lang": "it",
+  "questions": [
+    {
+      "id": "it-sanremo",
+      "question": "Chi ha vinto Sanremo 2025?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://it-sanremo-0.example/page0",
+          "title": "Sanremo 2025, vince Olly con Balorda nostalgia",
+          "on_topic": true,
+          "text": "Si è chiusa sabato sera la 75ª edizione del Festival.\n\nOlly ha vinto il Festival di Sanremo 2025 con la canzone Balorda nostalgia, davanti a Lucio Corsi e Brunori Sas.\n\nIl cantante genovese ha 23 anni.\n\nIl cantante genovese ha 23 anni.",
+          "golden": "Olly ha vinto il Festival di Sanremo 2025 con la canzone Balorda nostalgia, davanti a Lucio Corsi e Brunori Sas."
+        },
+        {
+          "url": "https://it-sanremo-1.example/page1",
+          "title": "Sanremo 2025: date e biglietti",
+          "on_topic": false,
+          "text": "Il Festival di Sanremo 2025 si terrà dall'11 al 15 febbraio al Teatro Ariston.\n\nI biglietti per le serate costano da 100 a 670 euro.\n\nConduce Carlo Conti.\n\nLe prevendite si aprono a dicembre sul sito ufficiale e molti posti vanno esauriti in poche ore, soprattutto per la serata finale del sabato."
+        }
+      ]
+    }
+  ]
+}

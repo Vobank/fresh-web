@@ -1,0 +1,619 @@
+{
+  "lang": "en",
+  "questions": [
+    {
+      "id": "en-weeknd",
+      "question": "What is The Weeknd's real name?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-weeknd-0.example/page0",
+          "title": "The Weeknd: biography, early life and career",
+          "on_topic": true,
+          "text": "The Weeknd is one of the best-selling artists of the streaming era, with chart records for Blinding Lights and a Super Bowl halftime show in 2021.\n\nThe Weeknd's real name is Abel Makkonen Tesfaye. He was born on 16 February 1990 in Toronto to Ethiopian immigrant parents and grew up in Scarborough.\n\nHe began uploading songs to YouTube anonymously in 2010 and released three mixtapes in 2011 before signing with Republic Records.",
+          "golden": "The Weeknd's real name is Abel Makkonen Tesfaye. He was born on 16 February 1990 in Toronto to Ethiopian immigrant parents and grew up in Scarborough."
+        },
+        {
+          "url": "https://en-weeknd-1.example/page1",
+          "title": "Real names of famous musicians you probably didn't know",
+          "on_topic": false,
+          "text": "Many artists perform under a stage name. Lady Gaga's real name is Stefani Germanotta, and Bruno Mars was born Peter Gene Hernandez in Honolulu.\n\nElton John was born Reginald Dwight, while Freddie Mercury's birth name was Farrokh Bulsara. A stage name can protect privacy or simply sound better on a poster.\n\nSome singers later change their name legally, others keep it only for the stage."
+        }
+      ]
+    },
+    {
+      "id": "en-python-java",
+      "question": "Is Python faster than Java?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-python-java-0.example/page0",
+          "title": "Python vs Java performance: benchmarks compared",
+          "on_topic": true,
+          "text": "Developers often pick between Python and Java for back-end services, data pipelines and teaching.\n\nIn most CPU-bound benchmarks Java is several times faster than CPython, because the JVM compiles hot code to machine code with its JIT compiler, while CPython interprets bytecode.\n\nPython closes the gap when the heavy lifting happens in C extensions such as NumPy, and PyPy can run pure Python code much faster than CPython.",
+          "golden": "In most CPU-bound benchmarks Java is several times faster than CPython, because the JVM compiles hot code to machine code with its JIT compiler, while CPython interprets bytecode."
+        },
+        {
+          "url": "https://en-python-java-1.example/page1",
+          "title": "10 ways to make your Python code run faster",
+          "on_topic": false,
+          "text": "Slow scripts are rarely slow everywhere. Profile first with cProfile to find the functions that actually take the time.\n\nUse built-in functions and list comprehensions, avoid repeated attribute lookups in tight loops, and cache results with functools.lru_cache to make Python code faster.\n\nFor numeric work, vectorise with NumPy; for long-running services, consider PyPy."
+        }
+      ]
+    },
+    {
+      "id": "en-spacex",
+      "question": "Who founded SpaceX?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-spacex-0.example/page0",
+          "title": "SpaceX: history of the company",
+          "on_topic": true,
+          "text": "Space Exploration Technologies Corp. builds the Falcon 9 rocket, the Dragon capsule and the Starlink satellite network.\n\nSpaceX was founded in 2002 by Elon Musk, who wanted to cut the cost of reaching orbit; he put about 100 million dollars of his own money into the company.\n\nAfter three failed launches, Falcon 1 reached orbit in September 2008, and NASA soon signed a resupply contract.",
+          "golden": "SpaceX was founded in 2002 by Elon Musk, who wanted to cut the cost of reaching orbit; he put about 100 million dollars of his own money into the company."
+        },
+        {
+          "url": "https://en-spacex-1.example/page1",
+          "title": "Who founded Blue Origin, and what does it build?",
+          "on_topic": false,
+          "text": "Blue Origin was founded in 2000 by Jeff Bezos, the founder of Amazon, and is based in Kent, Washington.\n\nThe company flies the suborbital New Shepard for space tourism and is developing the heavy New Glenn rocket and the Blue Moon lander.\n\nIts motto, Gradatim Ferociter, means step by step, ferociously."
+        }
+      ]
+    },
+    {
+      "id": "en-godfather",
+      "question": "When did The Godfather come out?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-godfather-0.example/page0",
+          "title": "The Godfather (1972 film)",
+          "on_topic": true,
+          "text": "The Godfather is an American crime film directed by Francis Ford Coppola, based on Mario Puzo's novel.\n\nThe Godfather premiered in New York on 14 March 1972 and was released across the United States on 24 March 1972 by Paramount Pictures.\n\nIt won three Academy Awards, including Best Picture, and is often ranked among the greatest films ever made.",
+          "golden": "The Godfather premiered in New York on 14 March 1972 and was released across the United States on 24 March 1972 by Paramount Pictures."
+        },
+        {
+          "url": "https://en-godfather-1.example/page1",
+          "title": "James Brown: the Godfather of Soul",
+          "on_topic": false,
+          "text": "James Brown, nicknamed the Godfather of Soul, shaped funk with records such as Papa's Got a Brand New Bag and Get Up (I Feel Like Being a) Sex Machine.\n\nBorn in South Carolina in 1933, he rose from poverty to become one of the most sampled artists in hip hop.\n\nHis live album Live at the Apollo stayed on the charts for over a year."
+        }
+      ]
+    },
+    {
+      "id": "en-capital-indiana",
+      "question": "What is the capital of Indiana?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-capital-indiana-0.example/page0",
+          "title": "Indianapolis - Indiana's capital city",
+          "on_topic": true,
+          "text": "Indianapolis sits near the geographic centre of the state and is best known for the Indianapolis 500 motor race.\n\nIndianapolis is the capital and largest city of Indiana. It became the state capital in 1825, replacing Corydon, and has about 880,000 residents.\n\nThe city hosts the Indiana Statehouse, completed in 1888, on Capitol Avenue.",
+          "golden": "Indianapolis is the capital and largest city of Indiana. It became the state capital in 1825, replacing Corydon, and has about 880,000 residents."
+        },
+        {
+          "url": "https://en-capital-indiana-1.example/page1",
+          "title": "New Delhi: the capital of India",
+          "on_topic": false,
+          "text": "New Delhi is the capital of India and the seat of all three branches of the Indian government, including the Parliament and the Supreme Court.\n\nThe city was designed by the British architects Edwin Lutyens and Herbert Baker and was inaugurated in 1931.\n\nToday the Indian capital forms part of the National Capital Territory of Delhi, home to more than 30 million people."
+        }
+      ]
+    },
+    {
+      "id": "en-capital-virginia",
+      "question": "What is the capital of Virginia?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-capital-virginia-0.example/page0",
+          "title": "Richmond, Virginia: history of the capital",
+          "on_topic": true,
+          "text": "Richmond lies at the fall line of the James River, about 100 miles south of Washington, D.C.\n\nRichmond has been the capital of Virginia since 1780, when the government moved there from Williamsburg; the Capitol building was designed by Thomas Jefferson.\n\nDuring the Civil War the city also served as the capital of the Confederacy.",
+          "golden": "Richmond has been the capital of Virginia since 1780, when the government moved there from Williamsburg; the Capitol building was designed by Thomas Jefferson."
+        },
+        {
+          "url": "https://en-capital-virginia-1.example/page1",
+          "title": "U.S. Virgin Islands travel guide: Charlotte Amalie",
+          "on_topic": false,
+          "text": "Charlotte Amalie, on St. Thomas, is the capital of the U.S. Virgin Islands and one of the busiest cruise ports in the Caribbean.\n\nVisitors come for duty-free shopping, the 99 Steps and the views from Paradise Point.\n\nThe Virgin Islands were bought from Denmark in 1917 for 25 million dollars in gold."
+        }
+      ]
+    },
+    {
+      "id": "en-capital-somalia",
+      "question": "What is the capital of Somalia?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-capital-somalia-0.example/page0",
+          "title": "Mogadishu",
+          "on_topic": true,
+          "text": "Mogadishu is a port city on the Indian Ocean coast of the Horn of Africa with a history that goes back to medieval trading networks.\n\nMogadishu is the capital and most populous city of Somalia, with an estimated 2.6 million inhabitants; it is the seat of the Federal Government.\n\nThe city was badly damaged during the civil war that began in 1991 and has been rebuilding since the 2010s.",
+          "golden": "Mogadishu is the capital and most populous city of Somalia, with an estimated 2.6 million inhabitants; it is the seat of the Federal Government."
+        },
+        {
+          "url": "https://en-capital-somalia-1.example/page1",
+          "title": "Hargeisa: the capital of self-declared Somaliland",
+          "on_topic": false,
+          "text": "Hargeisa is the capital of Somaliland, a region in the north that declared independence in 1991 but is not recognised by any UN member state.\n\nThe city has its own currency, the Somaliland shilling, and a busy livestock market.\n\nHargeisa's airport was expanded in 2023 with funding from the United Arab Emirates."
+        }
+      ]
+    },
+    {
+      "id": "en-capital-luxembourg",
+      "question": "What is the capital of Luxembourg?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-capital-luxembourg-0.example/page0",
+          "title": "Luxembourg City travel guide",
+          "on_topic": true,
+          "text": "Luxembourg City is built on cliffs above the Alzette and Pétrusse valleys, and its old quarters are a UNESCO World Heritage site.\n\nLuxembourg City is the capital of the Grand Duchy of Luxembourg and seat of several EU institutions, including the Court of Justice of the European Union.\n\nPublic transport in the whole country has been free of charge since March 2020.",
+          "golden": "Luxembourg City is the capital of the Grand Duchy of Luxembourg and seat of several EU institutions, including the Court of Justice of the European Union."
+        },
+        {
+          "url": "https://en-capital-luxembourg-1.example/page1",
+          "title": "Why is Luxembourg so rich?",
+          "on_topic": false,
+          "text": "Luxembourg has the highest GDP per capita in the European Union, more than double the EU average.\n\nMuch of that comes from financial services: the country is the largest fund centre in Europe, and many cross-border workers from France, Belgium and Germany add to output without being counted as residents.\n\nLow corporate taxes for holding companies have also drawn multinationals."
+        }
+      ]
+    },
+    {
+      "id": "en-universe-age",
+      "question": "How old is the universe?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-universe-age-0.example/page0",
+          "title": "The age of the universe",
+          "on_topic": true,
+          "text": "Astronomers estimate the age of the cosmos from the expansion rate and the cosmic microwave background.\n\nThe universe is about 13.8 billion years old, according to the Planck satellite's measurements of the cosmic microwave background released in 2018.\n\nSome measurements of the Hubble constant give a slightly younger age, a disagreement known as the Hubble tension.",
+          "golden": "The universe is about 13.8 billion years old, according to the Planck satellite's measurements of the cosmic microwave background released in 2018."
+        },
+        {
+          "url": "https://en-universe-age-1.example/page1",
+          "title": "How old is Oxford University?",
+          "on_topic": false,
+          "text": "There is no clear date of foundation, but teaching existed at Oxford in some form in 1096 and developed rapidly from 1167.\n\nThat makes Oxford the oldest university in the English-speaking world and the world's second-oldest university in continuous operation.\n\nToday the university has 39 colleges and more than 26,000 students."
+        }
+      ]
+    },
+    {
+      "id": "en-gpt5-context",
+      "question": "What is the context window of GPT-5?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-gpt5-context-0.example/page0",
+          "title": "GPT‑5 for developers: sizes and limits",
+          "on_topic": true,
+          "text": "OpenAI calls GPT‑5 its best model yet for coding and agentic tasks, available in the API in three sizes: gpt-5, gpt-5-mini and gpt-5-nano.\n\nIn the API, GPT‑5 accepts up to 272,000 input tokens and can emit up to 128,000 reasoning and output tokens, for a total context length of 400,000 tokens.\n\nPricing starts at $1.25 per million input tokens.",
+          "golden": "In the API, GPT‑5 accepts up to 272,000 input tokens and can emit up to 128,000 reasoning and output tokens, for a total context length of 400,000 tokens."
+        },
+        {
+          "url": "https://en-gpt5-context-1.example/page1",
+          "title": "GPT-5 context window and limits explained",
+          "on_topic": true,
+          "text": "OpenAI released GPT-5 in August 2025 as the default model in ChatGPT.\n\nThe GPT-5 API has a 400K context window: 272K tokens of input and 128K tokens of output. In ChatGPT the window is smaller and depends on the plan.\n\nLong prompts cost more, so trimming context still pays off.",
+          "golden": "The GPT-5 API has a 400K context window: 272K tokens of input and 128K tokens of output. In ChatGPT the window is smaller and depends on the plan."
+        },
+        {
+          "url": "https://en-gpt5-context-2.example/page2",
+          "title": "Context windows of Claude models",
+          "on_topic": false,
+          "text": "Claude models offer a 200K-token context window by default, and some models support up to 1 million tokens in beta.\n\nA larger context window lets the model read whole codebases or long contracts, but cost grows with the number of input tokens.\n\nPrompt caching can reduce the cost of repeated long prefixes."
+        }
+      ]
+    },
+    {
+      "id": "en-wifi7",
+      "question": "What is the maximum speed of Wi-Fi 7?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-wifi7-0.example/page0",
+          "title": "WiFi 7 explained: speeds, channels and MLO",
+          "on_topic": true,
+          "text": "WiFi 7, also called 802.11be or Extremely High Throughput, is the successor to WiFi 6E.\n\nWiFi 7 has a theoretical maximum speed of 46 Gbps, thanks to 320 MHz channels, 4096-QAM and up to 16 spatial streams; real-world speeds are far lower.\n\nMulti-Link Operation lets a device use several bands at once for lower latency.",
+          "golden": "WiFi 7 has a theoretical maximum speed of 46 Gbps, thanks to 320 MHz channels, 4096-QAM and up to 16 spatial streams; real-world speeds are far lower."
+        },
+        {
+          "url": "https://en-wifi7-1.example/page1",
+          "title": "Wi-Fi 7: what you need to know",
+          "on_topic": true,
+          "text": "The Wi-Fi Alliance started certifying Wi-Fi 7 devices in January 2024.\n\nThe maximum data rate of Wi-Fi 7 is about 46 gigabits per second, nearly five times the 9.6 Gbps of Wi-Fi 6.\n\nYou need both a Wi-Fi 7 router and a Wi-Fi 7 client to benefit.",
+          "golden": "The maximum data rate of Wi-Fi 7 is about 46 gigabits per second, nearly five times the 9.6 Gbps of Wi-Fi 6."
+        },
+        {
+          "url": "https://en-wifi7-2.example/page2",
+          "title": "5G speed: how fast is 5G really?",
+          "on_topic": false,
+          "text": "The maximum speed of 5G is 20 Gbps in theory, under the IMT-2020 requirements.\n\nIn practice, users on mid-band 5G see 150 to 400 Mbps, and millimetre-wave connections can exceed 1 Gbps in dense city centres.\n\nSpeeds depend on spectrum, distance to the mast and network load."
+        }
+      ]
+    },
+    {
+      "id": "en-iphone16pro-uk",
+      "question": "How much does the iPhone 16 Pro cost in the UK?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-iphone16pro-uk-0.example/page0",
+          "title": "iPhone 16 Pro UK price and release date",
+          "on_topic": true,
+          "text": "Apple announced the iPhone 16 Pro and iPhone 16 Pro Max at its September 2024 event.\n\nIn the UK the iPhone 16 Pro costs from £999 for the 128GB model, while the 1TB version is £1,599; the Pro Max starts at £1,199.\n\nPre-orders opened on 13 September and the phones went on sale on 20 September.",
+          "golden": "In the UK the iPhone 16 Pro costs from £999 for the 128GB model, while the 1TB version is £1,599; the Pro Max starts at £1,199."
+        },
+        {
+          "url": "https://en-iphone16pro-uk-1.example/page1",
+          "title": "iPhone 15 Pro price drops in the UK",
+          "on_topic": false,
+          "text": "After the new models launched, retailers cut the price of the iPhone 15 Pro in the UK to around £799.\n\nApple no longer sells the 15 Pro itself, so the deals come from carriers and refurbished stores.\n\nThe 15 Pro still gets iOS updates and supports Apple Intelligence."
+        }
+      ]
+    },
+    {
+      "id": "en-nato-art5",
+      "question": "What does NATO Article 5 say?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-nato-art5-0.example/page0",
+          "title": "Collective defence and Article 5",
+          "on_topic": true,
+          "text": "The principle of collective defence is at the very heart of NATO's founding treaty, signed in Washington in 1949.\n\nArticle 5 says that an armed attack against one or more Allies in Europe or North America shall be considered an attack against them all, and each Ally will take such action as it deems necessary, including the use of armed force.\n\nNATO invoked Article 5 for the first and only time after the 11 September 2001 attacks.",
+          "golden": "Article 5 says that an armed attack against one or more Allies in Europe or North America shall be considered an attack against them all, and each Ally will take such action as it deems necessary, including the use of armed force."
+        },
+        {
+          "url": "https://en-nato-art5-1.example/page1",
+          "title": "Article 5 of the U.S. Constitution",
+          "on_topic": false,
+          "text": "Article Five of the United States Constitution describes the procedure for amending the Constitution.\n\nAn amendment may be proposed by two-thirds of both houses of Congress or by a convention called by two-thirds of the state legislatures, and must be ratified by three-quarters of the states.\n\nTwenty-seven amendments have been ratified so far."
+        }
+      ]
+    },
+    {
+      "id": "en-dark-matter",
+      "question": "what is dark matter made of",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-dark-matter-0.example/page0",
+          "title": "Dark matter: what we know",
+          "on_topic": true,
+          "text": "Galaxies rotate too fast for the visible matter they contain, which is the main evidence for an unseen mass.\n\nNobody knows yet what dark matter is made of. Leading candidates are weakly interacting massive particles (WIMPs), axions and sterile neutrinos; primordial black holes are another option.\n\nUnderground detectors such as LZ and XENONnT search for rare collisions with ordinary nuclei.",
+          "golden": "Nobody knows yet what dark matter is made of. Leading candidates are weakly interacting massive particles (WIMPs), axions and sterile neutrinos; primordial black holes are another option."
+        },
+        {
+          "url": "https://en-dark-matter-1.example/page1",
+          "title": "How dark chocolate is made",
+          "on_topic": false,
+          "text": "Dark chocolate is made from cocoa beans that are fermented, dried, roasted and ground into cocoa liquor.\n\nMakers add sugar and cocoa butter, then conch the mixture for hours to make it smooth, and finally temper it so it snaps cleanly.\n\nGood dark chocolate contains at least 70 percent cocoa solids."
+        }
+      ]
+    },
+    {
+      "id": "en-router-light",
+      "question": "what does the green light on my router mean",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-router-light-0.example/page0",
+          "title": "Router lights explained",
+          "on_topic": true,
+          "text": "Most routers have a row of status LEDs for power, internet, Wi-Fi and the Ethernet ports.\n\nA solid green internet light on your router usually means the connection is up and working; a blinking green light means data is being sent, and orange or red means there is no connection.\n\nIf the lights look wrong, restart the router and check the cable to the modem.",
+          "golden": "A solid green internet light on your router usually means the connection is up and working; a blinking green light means data is being sent, and orange or red means there is no connection."
+        },
+        {
+          "url": "https://en-router-light-1.example/page1",
+          "title": "Green light therapy: benefits and risks",
+          "on_topic": false,
+          "text": "Green light therapy exposes the eyes to a narrow band of green light, and small studies suggest it may reduce migraine frequency.\n\nSessions usually last one to two hours a day using a special lamp or LED strip.\n\nResearchers say larger trials are needed before doctors can recommend it."
+        }
+      ]
+    },
+    {
+      "id": "en-national-parks-usa",
+      "question": "How many national parks are in the USA?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-national-parks-usa-0.example/page0",
+          "title": "How many national parks are there in the US?",
+          "on_topic": true,
+          "text": "The National Park Service manages more than 430 sites, but only some of them carry the title of national park.\n\nThere are 63 national parks in the United States, spread across 30 states and two territories; California has the most with nine.\n\nThe newest, New River Gorge in West Virginia, was redesignated in 2020.",
+          "golden": "There are 63 national parks in the United States, spread across 30 states and two territories; California has the most with nine."
+        },
+        {
+          "url": "https://en-national-parks-usa-1.example/page1",
+          "title": "Canada's national parks: how many are there?",
+          "on_topic": false,
+          "text": "Parks Canada manages 48 national parks and national park reserves, from Pacific Rim to Gros Morne.\n\nBanff, created in 1885, is the oldest national park in Canada and the most visited.\n\nA Discovery Pass gives a year of entry to all of them."
+        }
+      ]
+    },
+    {
+      "id": "en-used-cars-berlin",
+      "question": "where to buy used cars in berlin",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-used-cars-berlin-0.example/page0",
+          "title": "Buying a used car in Berlin: dealers and tips",
+          "on_topic": true,
+          "text": "Berlin has a big second-hand car market, with hundreds of dealers in Lichtenberg, Marzahn and Spandau.\n\nTo buy a used car in Berlin, most people browse mobile.de and AutoScout24, then visit the dealer for a test drive; certified used cars from brand dealers come with a warranty.\n\nCheck the TÜV report and the service book before you pay.",
+          "golden": "To buy a used car in Berlin, most people browse mobile.de and AutoScout24, then visit the dealer for a test drive; certified used cars from brand dealers come with a warranty."
+        },
+        {
+          "url": "https://en-used-cars-berlin-1.example/page1",
+          "title": "Car rental in Berlin: compare prices",
+          "on_topic": false,
+          "text": "Compare car rental deals at Berlin Brandenburg Airport and in the city centre from all major companies.\n\nA small car costs from about 35 euros a day; drivers under 25 pay a young driver surcharge.\n\nYou need a low-emission sticker to drive inside the ring railway."
+        }
+      ]
+    },
+    {
+      "id": "en-physics-nobel-2024",
+      "question": "Who won the Nobel Prize in Physics in 2024?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-physics-nobel-2024-0.example/page0",
+          "title": "The Nobel Prize in Physics 2024",
+          "on_topic": true,
+          "text": "The Royal Swedish Academy of Sciences announced the award in Stockholm on 8 October 2024.\n\nThe Nobel Prize in Physics 2024 was awarded to John J. Hopfield and Geoffrey Hinton for foundational discoveries and inventions that enable machine learning with artificial neural networks.\n\nHopfield built an associative memory; Hinton invented the Boltzmann machine.",
+          "golden": "The Nobel Prize in Physics 2024 was awarded to John J. Hopfield and Geoffrey Hinton for foundational discoveries and inventions that enable machine learning with artificial neural networks."
+        },
+        {
+          "url": "https://en-physics-nobel-2024-1.example/page1",
+          "title": "Nobel Prize in Physiology or Medicine 2024: microRNA",
+          "on_topic": false,
+          "text": "Victor Ambros and Gary Ruvkun won the 2024 Nobel Prize in Physiology or Medicine for the discovery of microRNA and its role in gene regulation.\n\nTheir work in the roundworm C. elegans in the 1990s revealed a new principle of how genes are switched on and off.\n\nThe prize was announced on 7 October 2024."
+        }
+      ]
+    },
+    {
+      "id": "en-colombia-currency",
+      "question": "What currency does Colombia use?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-colombia-currency-0.example/page0",
+          "title": "Colombian peso: money guide for travellers",
+          "on_topic": true,
+          "text": "Cash is still king in small towns, though cards are widely accepted in Bogotá and Medellín.\n\nColombia uses the Colombian peso (COP) as its currency. Notes come in 2,000 to 100,000 pesos, and one US dollar buys roughly 4,000 pesos.\n\nATMs charge a fee of about 20,000 pesos per withdrawal.",
+          "golden": "Colombia uses the Colombian peso (COP) as its currency. Notes come in 2,000 to 100,000 pesos, and one US dollar buys roughly 4,000 pesos."
+        },
+        {
+          "url": "https://en-colombia-currency-1.example/page1",
+          "title": "Sri Lankan rupee: currency tips for Colombo",
+          "on_topic": false,
+          "text": "Sri Lanka's currency is the Sri Lankan rupee (LKR). In Colombo you can change money at the airport, banks and licensed money changers.\n\nAfter the 2022 crisis the rupee lost almost half its value against the dollar.\n\nTuk-tuk drivers in Colombo usually want cash in rupees."
+        }
+      ]
+    },
+    {
+      "id": "en-columbia-univ",
+      "question": "Where is Columbia University?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-columbia-univ-0.example/page0",
+          "title": "Columbia University: campus and location",
+          "on_topic": true,
+          "text": "Columbia is a private Ivy League research university founded in 1754 as King's College.\n\nColumbia University is located in the Morningside Heights neighbourhood of Upper Manhattan, New York City, with its main campus between 114th and 120th Streets.\n\nThe medical centre is further north in Washington Heights.",
+          "golden": "Columbia University is located in the Morningside Heights neighbourhood of Upper Manhattan, New York City, with its main campus between 114th and 120th Streets."
+        },
+        {
+          "url": "https://en-columbia-univ-1.example/page1",
+          "title": "Columbus State University: about us",
+          "on_topic": false,
+          "text": "Columbus State University is a public university in Columbus, Georgia, founded in 1958.\n\nThe university enrols about 8,000 students and is known for its music school and its Coca-Cola Space Science Center.\n\nIts RiverPark campus sits along the Chattahoochee River."
+        }
+      ]
+    },
+    {
+      "id": "en-romania-pop",
+      "question": "What is the population of Romania?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-romania-pop-0.example/page0",
+          "title": "Romania census 2021: population falls",
+          "on_topic": true,
+          "text": "The National Institute of Statistics published the final census results in 2023.\n\nRomania had a population of 19,053,815 on 1 December 2021, down by about 1.1 million compared with the 2011 census, mainly because of emigration.\n\nBucharest remains the largest city with 1.7 million residents.",
+          "golden": "Romania had a population of 19,053,815 on 1 December 2021, down by about 1.1 million compared with the 2011 census, mainly because of emigration."
+        },
+        {
+          "url": "https://en-romania-pop-1.example/page1",
+          "title": "The Romani people in Europe",
+          "on_topic": false,
+          "text": "The Romani are Europe's largest ethnic minority, with an estimated population of 10 to 12 million across the continent.\n\nTheir ancestors left northern India about 1,500 years ago; the Romani language is related to Hindi and Punjabi.\n\nLarge communities live in Spain, Hungary, Slovakia and Turkey."
+        }
+      ]
+    },
+    {
+      "id": "en-boil-egg",
+      "question": "how long should you boil an egg",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-boil-egg-0.example/page0",
+          "title": "How long to boil an egg",
+          "on_topic": true,
+          "text": "Start with eggs at room temperature so the shells crack less.\n\nBoil an egg for 6 minutes for a soft, jammy yolk, 8 minutes for medium and 10 to 12 minutes for a hard-boiled egg, then cool it in ice water.\n\nOlder eggs are easier to peel.",
+          "golden": "Boil an egg for 6 minutes for a soft, jammy yolk, 8 minutes for medium and 10 to 12 minutes for a hard-boiled egg, then cool it in ice water."
+        },
+        {
+          "url": "https://en-boil-egg-1.example/page1",
+          "title": "How long to boil potatoes",
+          "on_topic": false,
+          "text": "Cut potatoes into even chunks and start them in cold salted water.\n\nBoil small new potatoes for 15 to 20 minutes and large chunks for 20 to 25 minutes, until a knife slides in easily.\n\nDrain well and let them steam dry before mashing."
+        }
+      ]
+    },
+    {
+      "id": "en-cats-purr",
+      "question": "why do cats purr",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-cats-purr-0.example/page0",
+          "title": "Why do cats purr?",
+          "on_topic": true,
+          "text": "Purring is produced by rapid twitching of the muscles of the larynx, 25 to 150 times a second.\n\nCats purr when they are content, but also when they are stressed, hurt or giving birth; scientists think purring calms them and the vibrations may even help bones heal.\n\nKittens purr while nursing so their mother knows they are fine.",
+          "golden": "Cats purr when they are content, but also when they are stressed, hurt or giving birth; scientists think purring calms them and the vibrations may even help bones heal."
+        },
+        {
+          "url": "https://en-cats-purr-1.example/page1",
+          "title": "Why do dogs bark?",
+          "on_topic": false,
+          "text": "Dogs bark to warn, to greet, to ask for attention or out of boredom.\n\nA dog that barks all day while its owner is out may have separation anxiety and needs training rather than punishment.\n\nSome breeds, such as beagles, are simply more vocal."
+        }
+      ]
+    },
+    {
+      "id": "en-naturalization-canada",
+      "question": "requirements for naturalization in Canada",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-naturalization-canada-0.example/page0",
+          "title": "Canadian citizenship: who can apply",
+          "on_topic": true,
+          "text": "Permanent residents can apply for citizenship online through IRCC.\n\nTo become a naturalized Canadian citizen you must have been physically present in Canada for at least 1,095 days in the last five years, file your taxes, pass the citizenship test and prove English or French skills if you are 18 to 54.\n\nSuccessful applicants take the oath at a citizenship ceremony.",
+          "golden": "To become a naturalized Canadian citizen you must have been physically present in Canada for at least 1,095 days in the last five years, file your taxes, pass the citizenship test and prove English or French skills if you are 18 to 54."
+        },
+        {
+          "url": "https://en-naturalization-canada-1.example/page1",
+          "title": "Naturalization requirements in the United States",
+          "on_topic": false,
+          "text": "To apply for naturalization in the U.S. you must be at least 18 and a green card holder for five years, or three years if married to a U.S. citizen.\n\nApplicants take an English and civics test at their USCIS interview.\n\nThe filing fee for Form N-400 is 760 dollars."
+        }
+      ]
+    },
+    {
+      "id": "en-wto-founded",
+      "question": "When was the WTO founded?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-wto-founded-0.example/page0",
+          "title": "The World Trade Organization: history",
+          "on_topic": true,
+          "text": "The WTO deals with the global rules of trade between nations and has 166 members.\n\nThe WTO was founded on 1 January 1995 under the Marrakesh Agreement, replacing the General Agreement on Tariffs and Trade (GATT) that had been in place since 1948.\n\nIts headquarters are in Geneva.",
+          "golden": "The WTO was founded on 1 January 1995 under the Marrakesh Agreement, replacing the General Agreement on Tariffs and Trade (GATT) that had been in place since 1948."
+        },
+        {
+          "url": "https://en-wto-founded-1.example/page1",
+          "title": "History of the World Health Organization",
+          "on_topic": false,
+          "text": "The World Health Organization was founded on 7 April 1948, a date now celebrated as World Health Day.\n\nIts first big success was the eradication of smallpox, declared in 1980.\n\nWHO has its headquarters in Geneva and six regional offices."
+        }
+      ]
+    },
+    {
+      "id": "en-www-inventor",
+      "question": "Who invented the World Wide Web?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-www-inventor-0.example/page0",
+          "title": "Tim Berners-Lee and the birth of the web",
+          "on_topic": true,
+          "text": "In March 1989 a British scientist at CERN wrote a proposal titled Information Management.\n\nTim Berners-Lee invented the World Wide Web in 1989 while working at CERN; by the end of 1990 he had written the first web server, browser and HTML pages.\n\nCERN put the web software in the public domain in April 1993.",
+          "golden": "Tim Berners-Lee invented the World Wide Web in 1989 while working at CERN; by the end of 1990 he had written the first web server, browser and HTML pages."
+        },
+        {
+          "url": "https://en-www-inventor-1.example/page1",
+          "title": "Who invented the internet?",
+          "on_topic": false,
+          "text": "No single person invented the internet. Vint Cerf and Bob Kahn designed the TCP/IP protocols in the 1970s, which is why they are often called the fathers of the internet.\n\nARPANET, the precursor network, sent its first message in 1969.\n\nThe switch of ARPANET to TCP/IP on 1 January 1983 is seen as the internet's birthday."
+        }
+      ]
+    },
+    {
+      "id": "en-eeaao-director",
+      "question": "Who directed Everything Everywhere All at Once?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-eeaao-director-0.example/page0",
+          "title": "Everything Everywhere All at Once (2022)",
+          "on_topic": true,
+          "text": "The film stars Michelle Yeoh as Evelyn Wang, a laundromat owner pulled into a multiverse adventure.\n\nEverything Everywhere All at Once was written and directed by Daniel Kwan and Daniel Scheinert, known together as Daniels; it won seven Oscars including Best Director.\n\nIt was produced by A24 on a budget of about 14 million dollars.",
+          "golden": "Everything Everywhere All at Once was written and directed by Daniel Kwan and Daniel Scheinert, known together as Daniels; it won seven Oscars including Best Director."
+        },
+        {
+          "url": "https://en-eeaao-director-1.example/page1",
+          "title": "Oppenheimer: who directed it?",
+          "on_topic": false,
+          "text": "Oppenheimer was written and directed by Christopher Nolan and released in July 2023.\n\nCillian Murphy plays J. Robert Oppenheimer, and the film won seven Academy Awards.\n\nNolan shot it on IMAX 65 mm film, including black-and-white IMAX stock made for the film."
+        }
+      ]
+    },
+    {
+      "id": "en-oxygen",
+      "question": "Was oxygen discovered before hydrogen?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-oxygen-0.example/page0",
+          "title": "Who discovered oxygen?",
+          "on_topic": true,
+          "text": "Oxygen was discovered independently by Carl Wilhelm Scheele in Uppsala and Joseph Priestley in England in the 1770s.\n\nPriestley published his discovery of oxygen in 1774, after Henry Cavendish had already identified hydrogen as a distinct substance in 1766, so hydrogen was recognised first.\n\nAntoine Lavoisier named both elements.",
+          "golden": "Priestley published his discovery of oxygen in 1774, after Henry Cavendish had already identified hydrogen as a distinct substance in 1766, so hydrogen was recognised first."
+        },
+        {
+          "url": "https://en-oxygen-1.example/page1",
+          "title": "Henry Cavendish and the discovery of hydrogen",
+          "on_topic": false,
+          "text": "In 1766 Henry Cavendish discovered hydrogen, which he called inflammable air, by reacting metals with acids.\n\nHe measured its density and showed that it burns to form water.\n\nCavendish was famously shy and rarely spoke to anyone."
+        }
+      ]
+    },
+    {
+      "id": "en-ps5-pro-eu",
+      "question": "PS5 Pro release date Europe",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-ps5-pro-eu-0.example/page0",
+          "title": "PS5 Pro: release date and price in Europe",
+          "on_topic": true,
+          "text": "Sony unveiled the PlayStation 5 Pro in a short technical presentation in September 2024.\n\nThe PS5 Pro was released in Europe on 7 November 2024 at a price of 799.99 euros, without a disc drive.\n\nIt has a larger GPU and PlayStation Spectral Super Resolution upscaling.",
+          "golden": "The PS5 Pro was released in Europe on 7 November 2024 at a price of 799.99 euros, without a disc drive."
+        },
+        {
+          "url": "https://en-ps5-pro-eu-1.example/page1",
+          "title": "PS5 Slim review",
+          "on_topic": false,
+          "text": "The PS5 Slim is about 30 percent smaller than the launch model and has a detachable disc drive.\n\nPerformance is identical to the original PS5, and storage grows to 1TB.\n\nIt replaced the original model in Europe in late 2023."
+        }
+      ]
+    },
+    {
+      "id": "en-rtx5090",
+      "question": "Is the RTX 5090 worth it?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://en-rtx5090-0.example/page0",
+          "title": "GeForce RTX 5090 review: worth the money?",
+          "on_topic": true,
+          "text": "Nvidia's flagship Blackwell card launched in January 2025 at 1,999 dollars.\n\nThe RTX 5090 is about 30 percent faster than the RTX 4090 at 4K, so it is worth it only if you game at 4K with path tracing or run large AI models locally.\n\nIt draws up to 575 watts, so check your power supply.",
+          "golden": "The RTX 5090 is about 30 percent faster than the RTX 4090 at 4K, so it is worth it only if you game at 4K with path tracing or run large AI models locally."
+        },
+        {
+          "url": "https://en-rtx5090-1.example/page1",
+          "title": "RTX 4090 review",
+          "on_topic": false,
+          "text": "The RTX 4090 was the fastest gaming card of 2022, with 24GB of memory and DLSS 3 frame generation.\n\nAt 4K it beat the RTX 3090 Ti by more than 50 percent in our tests.\n\nIs it worth it? For most players the RTX 4080 is the better deal."
+        }
+      ]
+    }
+  ]
+}
