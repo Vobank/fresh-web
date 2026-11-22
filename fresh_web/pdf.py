@@ -16,6 +16,7 @@ import re
 import time
 import zlib
 from bisect import bisect_right
+from itertools import islice
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -170,10 +171,12 @@ def _stream_dict(data: bytes, kw: int) -> Optional[bytes]:
 
 _OBJ_TAIL = re.compile(rb"(?<![0-9])(\d{1,10})\s+\d{1,5}\s+obj$")
 _OBJ_HEAD = re.compile(rb"(?<![0-9])(\d{1,10})\s+\d{1,5}\s+obj\b")
+_NUM = re.compile(rb"\d{1,10}")
 _REF = re.compile(rb"(\d{1,10})\s+\d{1,5}\s+R\b")
 _MAX_OBJECT = 262_144  # bytes of one non-stream object we look at (a /Kids array of ~20,000 pages)
 _MAX_PAGES = 20_000
 _MAX_OBJSTM_OUT = 16_000_000  # decompressed object-stream bytes, all streams together
+_MAX_PACKED = 100_000  # objects indexed inside object streams, all streams together
 
 
 @dataclass
@@ -199,7 +202,6 @@ class _Objects:
     def __init__(self, data: bytes, streams: List[_Stream], deadline: float) -> None:
         self.data = data
         self.offsets: Dict[int, int] = {}
-        self.packed: Dict[int, bytes] = {}
         self.stream_of: Dict[int, _Stream] = {}
         starts = [s.start for s in streams]
         for s in streams:
@@ -212,31 +214,46 @@ class _Objects:
             if i >= 0 and m.start() < streams[i].end:
                 continue  # "12 0 obj" inside compressed stream bytes is not an object
             self.offsets[int(m.group(1))] = m.end()
+        # Objects inside /ObjStm streams are remembered as (stream, start, end) and sliced only when
+        # asked for: copying each one up front let a 34 KB file whose index points every entry at the
+        # same 256 KiB region allocate gigabytes. The decompressed streams count against one budget.
+        self.packed: Dict[int, Tuple[bytes, int, int]] = {}
         budget = _MAX_OBJSTM_OUT
+        entries = 0
         for s in streams:
-            if budget <= 0 or time.monotonic() > deadline:
+            if budget <= 0 or entries >= _MAX_PACKED or time.monotonic() > deadline:
                 break
             if not re.search(rb"/Type\s*/ObjStm\b", s.header):
+                continue
+            first = re.search(rb"/First\s+(\d{1,9})", s.header)
+            if not first:
                 continue
             raw = _decode(data[s.start:s.end], s.header, budget)
             if raw is None:
                 continue
             budget -= len(raw)
-            first = re.search(rb"/First\s+(\d{1,9})", s.header)
-            if not first:
-                continue
             base = int(first.group(1))
-            nums = [int(x) for x in re.findall(rb"\d+", raw[:base])]
+            if base > len(raw):
+                continue
+            count = re.search(rb"/N\s+(\d{1,9})", s.header)
+            limit = min(int(count.group(1)) if count else _MAX_PACKED, _MAX_PACKED - entries)
+            nums = [int(m.group(0)) for m in islice(_NUM.finditer(raw, 0, base), 2 * limit)]
             pairs = list(zip(nums[0::2], nums[1::2]))
+            entries += len(pairs)
             for k, (num, off) in enumerate(pairs):
+                if k & 0x3FF == 0 and time.monotonic() > deadline:
+                    break
                 nxt = pairs[k + 1][1] if k + 1 < len(pairs) else len(raw) - base
-                if num not in self.offsets:
-                    self.packed.setdefault(num, raw[base + off:base + min(nxt, off + _MAX_OBJECT)])
+                if num not in self.offsets and num not in self.packed:
+                    start = base + off
+                    self.packed[num] = (raw, start, max(start, base + min(nxt, off + _MAX_OBJECT)))
 
     def body(self, num: int) -> bytes:
         """The object's text up to ``endobj``/``stream`` (bounded), or b"" if unknown."""
-        if num in self.packed:
-            return self.packed[num]
+        packed = self.packed.get(num)
+        if packed is not None:
+            raw, start, end = packed
+            return raw[start:end]
         off = self.offsets.get(num)
         if off is None:
             return b""

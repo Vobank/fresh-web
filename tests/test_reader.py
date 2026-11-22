@@ -320,6 +320,40 @@ class PdfTests(unittest.TestCase):
         pdf = b"%PDF-1.4\n" + b"<<" * 50000 + b"\n" + make_pdf([words], compress=True)[8:]
         self.assertIn(words.decode(), extract_pdf_text(pdf) or "")
 
+    def test_object_stream_index_cannot_multiply_memory(self):
+        # Every index entry points at the same 256 KiB region of a 512 KiB stream: copying each entry
+        # up front made a 34 KB file allocate gigabytes. Entries are now sliced lazily and capped.
+        import tracemalloc
+
+        pairs = 20000
+        header = b" ".join(b"%d 0 %d 262144" % (2 * i + 10, 2 * i + 11) for i in range(pairs)) + b" "
+        comp = zlib.compress(header + b" " * 262144 * 2, 9)
+        pdf = (b"%PDF-1.7\n1 0 obj\n<< /Type /ObjStm /N " + str(pairs * 2).encode() + b" /First " + str(len(header)).encode()
+               + b" /Filter /FlateDecode /Length " + str(len(comp)).encode() + b" >>\nstream\n" + comp
+               + b"\nendstream\nendobj\ntrailer << /Root 3 0 R >>\n%%EOF\n")
+        self.assertLess(len(pdf), 200_000)
+        tracemalloc.start()
+        started = time.monotonic()
+        try:
+            extract_pdf(pdf)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 64_000_000)  # was about 5 GB for this file
+        self.assertLess(time.monotonic() - started, 3.0)
+
+    def test_object_stream_entries_are_capped_by_n(self):
+        from fresh_web.pdf import _Objects, _Stream
+
+        index = b"1 0 2 4 3 8 "
+        raw = index + b"<<a>>" * 3
+        data = b"%PDF-1.5\n7 0 obj\n<< /Type /ObjStm /N 2 /First " + str(len(index)).encode() + b" >>\nstream\n"
+        start = len(data)
+        data += raw + b"\nendstream\nendobj\n"
+        objs = _Objects(data, [_Stream(start, start + len(raw), data[16:start - 8], 7)], time.monotonic() + 5)
+        self.assertEqual(sorted(objs.packed), [1, 2])  # /N 2: the third entry is not indexed
+        self.assertEqual(objs.body(1), b"<<a>")
+
 
 if __name__ == "__main__":
     unittest.main()
