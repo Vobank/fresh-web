@@ -33,13 +33,15 @@ MINIMUM = {
 # recall 70.2 %, on-topic kept 96.6 %, recall@3 96.5 %, hit@1 94.7 %; each floor allows one more miss. With the
 # four review #24 probes (61 questions) and the frame-word rules of that review: 95.6 / 70.5 / 96.8 / 96.7 / 96.7 %.
 # With the four review #25 probes (65 questions; before its rules 93.6 / 67.7 / 95.5 / 95.4 / 95.4 %) and the
-# katakana-name and Polish name rules of that review: 95.9 / 72.3 / 97.0 / 96.9 / 96.9 %.
+# katakana-name and Polish name rules of that review: 95.9 / 72.3 / 97.0 / 96.9 / 96.9 %. With the thirteen review
+# #26 probes (78 questions; before its rules 88.1 / 75.6 / 90.0 / 89.7 / 89.7 %) and its katakana spelling and
+# Polish case-ending rules: 95.2 / 76.9 / 96.2 / 96.2 / 96.2 %.
 MINIMUM_HOLDOUT = {
-    "filter_precision": 0.94,
-    "filter_recall": 0.70,
+    "filter_precision": 0.93,
+    "filter_recall": 0.75,
     "on_topic_kept": 0.95,
-    "recall_at_3": 0.95,
-    "hit_at_1": 0.95,
+    "recall_at_3": 0.94,
+    "hit_at_1": 0.94,
 }
 
 

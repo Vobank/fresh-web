@@ -40,6 +40,66 @@
           "text": "Warszawa pozostaje największym miastem w Polsce.\n\nPopulacja stolicy w 2024 roku wynosiła około 1,86 miliona osób według danych GUS.\n\nLiczba mieszkańców rośnie od kilku lat, głównie dzięki migracji z innych regionów.\n\nNajwięcej osób mieszka na Mokotowie, a najszybciej rozwijają się Białołęka i Wilanów."
         }
       ]
+    },
+    {
+      "id": "pl-krakow",
+      "question": "Ile mieszkańców ma Kraków?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://pl-krakow-0.example/page0",
+          "title": "Ludność Krakowa",
+          "on_topic": true,
+          "text": "Według GUS w Krakowie mieszka około 800 tysięcy osób. To drugie co do wielkości miasto w Polsce. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu.",
+          "golden": "Według GUS w Krakowie mieszka około 800 tysięcy osób."
+        },
+        {
+          "url": "https://pl-krakow-1.example/page1",
+          "title": "Ludność Wrocławia",
+          "on_topic": false,
+          "text": "Według GUS we Wrocławiu mieszka około 670 tysięcy osób. Liczba mieszkańców rośnie od lat. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu."
+        }
+      ]
+    },
+    {
+      "id": "pl-colombia",
+      "question": "Kiedy Kolumbia uzyskała niepodległość?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://pl-colombia-0.example/page0",
+          "title": "Historia Kolumbii",
+          "on_topic": true,
+          "text": "Kolumbia uzyskała niepodległość od Hiszpanii 20 lipca 1810 roku, choć walki trwały do 1819 roku. Simón Bolívar odegrał kluczową rolę. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu.",
+          "golden": "Kolumbia uzyskała niepodległość od Hiszpanii 20 lipca 1810 roku"
+        },
+        {
+          "url": "https://pl-colombia-1.example/page1",
+          "title": "Wyprawy Krzysztofa Kolumba",
+          "on_topic": false,
+          "text": "Krzysztof Kolumb wyruszył w 1492 roku. Razem z Kolumbem płynęło około 90 marynarzy. Kiedy hiszpańskie kolonie uzyskała niepodległość, pamięć o nim przetrwała. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu."
+        }
+      ]
+    },
+    {
+      "id": "pl-warsaw",
+      "question": "Jaka jest powierzchnia Warszawy?",
+      "tags": [],
+      "pages": [
+        {
+          "url": "https://pl-warsaw-0.example/page0",
+          "title": "Warszawa w liczbach",
+          "on_topic": true,
+          "text": "Powierzchnia Warszawa wynosi 517 kilometrów kwadratowych. Miasto dzieli się na 18 dzielnic. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu.",
+          "golden": "Powierzchnia Warszawa wynosi 517 kilometrów kwadratowych."
+        },
+        {
+          "url": "https://pl-warsaw-1.example/page1",
+          "title": "Powierzchnia Łodzi",
+          "on_topic": false,
+          "text": "Powierzchnia Łodzi wynosi 293 kilometry kwadratowe. Łódź jest trzecim miastem w Polsce. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu. Dane pochodzą z Głównego Urzędu Statystycznego i są aktualizowane co roku. Więcej informacji można znaleźć na stronie urzędu."
+        }
+      ]
     }
   ]
 }
