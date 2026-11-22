@@ -7,7 +7,9 @@ A domain matches itself and its subdomains ("python.org" matches "docs.python.or
 
 from __future__ import annotations
 
+import ipaddress
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
@@ -18,15 +20,46 @@ MAX_DOMAINS = 10
 SITE_QUERY_BUDGET = 3
 
 _LABEL = re.compile(r"(?!-)[a-z0-9-]{1,63}(?<!-)")
+# Dotted IPv4 (also shortened or with an all-numeric last label, which no real top-level domain has).
+_IP_LITERAL = re.compile(r"[0-9.]+|.*\.[0-9]+")
+
+
+def _is_ipv6(value: str) -> bool:
+    try:
+        ipaddress.IPv6Address(value.strip("[]").partition("%")[0])
+    except ValueError:
+        return False
+    return True
+
+
+# Full stops that browsers read as a dot in host names (ideographic, full-width, half-width).
+_DOTS = str.maketrans({"。": ".", "．": ".", "｡": "."})
+
+
+def _idn_to_ascii(host: str) -> str:
+    """ASCII form of a lower-cased host as IDNA2008 writes it: each non-ASCII label NFC-normalised and
+    punycoded as it is, so "straße.de" stays apart from "strasse.de" and Greek final "ς" from "σ" (Python's
+    "idna" codec is IDNA2003, which maps them together). Raises UnicodeError for a label with characters a
+    host name cannot have, among them the invisible joiners ZWJ and ZWNJ, which IDNA2003 silently deleted."""
+    host = unicodedata.normalize("NFC", host.translate(_DOTS))
+    labels = []
+    for label in host.split("."):
+        if not label.isascii():
+            if not all(c == "-" or unicodedata.category(c)[0] in "LM" or unicodedata.category(c) == "Nd"
+                       for c in label):
+                raise UnicodeError(f"invalid character in host label {label!r}")
+            label = "xn--" + label.encode("punycode").decode("ascii")
+        labels.append(label)
+    return ".".join(labels)
 
 
 def to_ascii(host: str) -> str:
     """Lower-case ASCII (punycode) form of a host name; the input unchanged in lower case when it is not
-    valid IDNA. A trailing dot is dropped."""
+    a valid internationalised name. A trailing dot is dropped."""
     host = (host or "").strip().lower()
     if not host.isascii():
         try:
-            host = host.encode("idna").decode("ascii").lower()
+            host = _idn_to_ascii(host)
         except UnicodeError:
             pass
     return host.rstrip(".")
@@ -44,14 +77,22 @@ def normalize_domain(value: Any, name: str = "domain") -> str:
         raise ValueError(f"'{name}' entry '{shown}' must be a plain hostname like python.org, without a scheme")
     if "*" in raw:
         raise ValueError(f"'{name}' entry '{shown}': no wildcards needed, a domain already matches its subdomains")
+    ip = f"'{name}' entry '{shown}' is an IP address; domain scoping takes hostnames like python.org"
+    if ":" in raw and _is_ipv6(raw):
+        raise ValueError(ip)
     if any(c in raw for c in "/?#@:") or any(c.isspace() for c in raw):
         raise ValueError(f"'{name}' entry '{shown}' must be a plain hostname like python.org (no path, port or spaces)")
-    host = raw.lower().rstrip(".")
+    host = raw.lower()
     if not host.isascii():
         try:
-            host = host.encode("idna").decode("ascii").lower()
+            host = _idn_to_ascii(host)
         except UnicodeError:
-            raise ValueError(f"'{name}' entry '{shown}' is not a valid hostname") from None
+            visible = "".join(c if unicodedata.category(c)[0] not in "CZ" else f"\\u{ord(c):04x}" for c in shown)
+            raise ValueError(f"'{name}' entry '{visible}' is not a valid hostname (it has characters a hostname "
+                             "cannot contain, such as invisible joiners)") from None
+    host = host.rstrip(".")
+    if _IP_LITERAL.fullmatch(host):
+        raise ValueError(ip)
     if host.startswith("www.") and host.count(".") >= 2:
         host = host[4:]  # the same site; results from www.example.com still match example.com
     labels = host.split(".")

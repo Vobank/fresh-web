@@ -69,6 +69,34 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(normalize_domain("BÜCHER。de"), "xn--bcher-kva.de")  # ideographic full stop
         self.assertEqual(to_ascii("bücher.de."), "xn--bcher-kva.de")
         self.assertEqual(to_ascii("XN--BCHER-KVA.DE"), "xn--bcher-kva.de")
+        self.assertEqual(normalize_domain("Bücher.de"), "xn--bcher-kva.de")  # decomposed: NFC first
+
+    def test_idna2008_keeps_sharp_s_and_final_sigma(self):
+        # IDNA2003 (Python's "idna" codec) turned straße.de into strasse.de and ς into σ: other sites.
+        self.assertEqual(normalize_domain("straße.de"), "xn--strae-oqa.de")
+        self.assertEqual(to_ascii("Straße.de"), "xn--strae-oqa.de")
+        self.assertFalse(host_matches("strasse.de", normalize_domain("straße.de")))
+        self.assertEqual(to_ascii("σοφίας.gr"), "xn--kxae4bobt.gr")
+        self.assertNotEqual(to_ascii("σοφίας.gr"), to_ascii("σοφίασ.gr"))
+        # an excluded punycode domain still catches the Unicode host, and the other way round
+        scope = DomainScope.of(exclude=["xn--strae-oqa.de"])
+        self.assertFalse(scope.allows("https://straße.de/x"))
+        self.assertTrue(scope.allows("https://strasse.de/x"))
+        self.assertFalse(DomainScope.of(exclude=["straße.de"]).allows("https://www.xn--strae-oqa.de/"))
+
+    def test_invisible_joiners_and_ip_literals_are_rejected(self):
+        for bad in ("bü‍cher.de", "a‌b.de", "x☃.de", "bü­cher.de"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "not a valid hostname"):
+                normalize_domain(bad, "include_domains")
+        with self.assertRaisesRegex(ValueError, r"'bü\\u200dcher\.de'"):  # the invisible character is shown
+            normalize_domain("bü‍cher.de", "include_domains")
+        # A host with a joiner is not the domain without it (IDNA2003 deleted the joiner silently).
+        self.assertFalse(host_matches("bü‍cher.de", "xn--bcher-kva.de"))
+        for bad in ("127.0.0.1", "10.1", "192.168.0.1.", "[::1]", "::1", "2001:db8::1", "[fe80::1%eth0]"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "is an IP address"):
+                normalize_domain(bad, "exclude_domains")
+        self.assertEqual(normalize_domain("1password.com"), "1password.com")
+        self.assertEqual(normalize_domain("123.example.org"), "123.example.org")
 
 
 class MatchingTests(unittest.TestCase):
