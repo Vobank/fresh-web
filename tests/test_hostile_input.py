@@ -433,3 +433,27 @@ class Review4Tests(unittest.TestCase):
         html = "<html><body>" + "<div>" * 150 + "x</q>" * 200_000 + "</body></html>"
         _doc, took = timed(lambda: parse_html(html))
         self.assertLess(took, 6.0)
+
+
+class Review8Tests(unittest.TestCase):
+    def test_short_foreign_questions_match_pages_in_that_language(self):
+        from fresh_web.research import tokenize, _key_terms
+        cases = (
+            ("Que es Kubernetes", "Kubernetes es una plataforma de código abierto para la orquestación de contenedores."),
+            ("Comment fonctionne la photosynthèse ?", "La photosynthèse est le processus par lequel les plantes… Comment fonctionne la photosynthèse"),
+            ("Quanto custa um iPhone em Portugal?", "Quanto custa um iPhone em Portugal em 2026: preços oficiais."),
+        )
+        for question, page in cases:
+            terms = set(_key_terms(tokenize(question, query=True)))
+            found = terms & set(tokenize(page))
+            self.assertGreater(len(found) / max(1, len(terms)), 0.5, (question, terms, found))
+
+    def test_english_acronyms_are_kept(self):
+        from fresh_web.research import tokenize
+        for question, word in (("TEM vs SEM microscopy", "tem"), ("DEM file format", "dem"), ("ONT vs router", "ont"),
+                               ("CES 2026 highlights", "ces"), ("FOI request UK", "foi"), ("Elle magazine", "elle")):
+            self.assertIn(word, tokenize(question, query=True), question)
+
+    def test_unfiltered_cmap_is_capped(self):
+        from fresh_web import pdf
+        self.assertEqual(len(pdf._decode(b"x" * 1000, b"<< /Length 1000 >>", 100)), 100)

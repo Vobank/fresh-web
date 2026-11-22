@@ -51,19 +51,19 @@ STOPWORDS |= set(
 _LANG_WORDS: Dict[str, Tuple[str, str]] = {
     "es": ("""cuál cuáles cual cuales qué quién quiénes cómo como cuándo cuando dónde donde cuánto cuánta cuántos
            cuántas cuanto cuanta cuantos cuantas quien quienes por una unos unas sus más último última hoy tiene
-           tienen está están esta este esto estos estas muy pero también fue ser entre""",
-           "la los las el del su son con para dime actual es en se hay al lo un mi"),
-    "fr": ("""quel quelle quels quelles qui que quoi quand où pourquoi combien sont une ou avec dans cette ces
-           actuel actuelle dernier dernière aujourd'hui est-ce a-t-il y-a-t-il ils elle elles nous vous je ont été
+           tienen está están esta este esto estos estas muy pero también fue  entre""",
+           "la los las el del su son con para dime actual es en se hay al lo un mi ser que"),
+    "fr": ("""quel quelle quels quelles qui que quoi quand où pourquoi combien sont une ou avec dans cette 
+           actuel actuelle dernier dernière aujourd'hui est-ce a-t-il y-a-t-il ils  elles nous vous je  été
            était ses leur leurs""",
-           "comment pour des est aux le les du au ce sur la en se et il un ma ne mon sa son mes"),
-    "pt": ("""qual quais quem quando onde quantos quantas porque são uma nos das atual hoje tem têm há está estão
-           foi ao aos pela pelos pelas seu sua seus suas mais isso isto também muito""",
-           "os em na nas dos com para quanto quanta da um pelo"),
+           "comment pour des est aux le les du au ce sur la en se et il un ma ne mon sa son mes ont elle ces"),
+    "pt": ("""qual quais quem quando onde quantos quantas porque são uma nos das atual hoje  têm há está estão
+            ao aos pela pelos pelas seu sua seus suas mais isso isto também muito""",
+           "os em na nas dos com para quanto quanta da um pelo tem foi que"),
     "de": ("""welche welcher welches welchen welchem wer wie wo wann warum wieviel wieviele ist sind der das ein
            eine einen einem einer und oder zu für auf bei nach aktuelle aktuellen neueste neuesten heute bitte gibt
-           viele viel vielen dem nicht ich sie auch noch wird werden wurde wurden kann können über""",
-           "im aus die war hat mit des von es den"),
+           viele viel vielen  nicht ich sie auch noch wird werden wurde wurden kann können über""",
+           "im aus die war hat mit des von es den dem"),
 }
 # Letters that mark a text as the language ("población", "l'été", "população", "Größe").
 _LANG_LETTERS = {"es": "ñáéíóú¿¡", "fr": "àâçèéêëîïôûùœ", "pt": "ãõçáâêéíóôú", "de": "äöüß"}
@@ -140,7 +140,12 @@ def _han_tokens(run: str, out: List[str]) -> None:
                 out.append(part[i:i + 2])
 
 
-def tokenize(text: str) -> List[str]:
+def tokenize(text: str, query: bool = False) -> List[str]:
+    """Topic terms of *text*. With *query* (the user's question), a foreign function word that is also
+    an English word ("es", "la", "comment") is dropped when the question reads as that language. Pages
+    and titles keep such words: dropping them there too made short questions ("Que es Kubernetes") miss
+    pages long enough to be recognised as Spanish.
+    """
     out: List[str] = []
     if "教" in text or "知" in text:
         text = _JA_REQUEST.sub(" ", text)
@@ -177,7 +182,7 @@ def tokenize(text: str) -> List[str]:
         if langs:
             held.append((len(out), w))
         out.append(_stem(w))
-    if held:
+    if held and query:
         foreign = _foreign_languages(text, plain, ambiguous)
         drop = {i for i, w in held if any(amb and lang in foreign for lang, amb in _LANG_OF[w])}
         if drop:
@@ -187,11 +192,11 @@ def tokenize(text: str) -> List[str]:
 
 def _foreign_languages(text: str, plain: Dict[str, int], ambiguous: Dict[str, int]) -> Set[str]:
     """Languages the (lower-cased) text reads as: two of the language's unambiguous function words
-    ("cuántos … tiene", "wie viele"), or one together with the language's letters ("quel" + "é") or with two
-    of its ambiguous words ("quelle est la"); "¿" or "¡" alone marks Spanish."""
+    ("cuántos … tiene", "wie viele"), or one together with the language's letters ("quel" + "é") or with one
+    of its ambiguous words ("quantos … tem"); "¿" or "¡" alone marks Spanish."""
     found = {"es"} if ("¿" in text or "¡" in text) else set()
     for lang, n in plain.items():
-        if n >= 2 or n + ambiguous.get(lang, 0) >= 3 or any(c in text for c in _LANG_LETTERS[lang]):
+        if n >= 2 or (n >= 1 and n + ambiguous.get(lang, 0) >= 2) or any(c in text for c in _LANG_LETTERS[lang]):
             found.add(lang)
     return found
 
@@ -302,7 +307,7 @@ class BM25:
 
 
 def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, List[str]]) -> None:
-    q_terms = tokenize(question)
+    q_terms = tokenize(question, query=True)
     q_bigrams = set(zip(q_terms, q_terms[1:]))
     wants_numbers = bool(_QUESTION_NUMERIC.search(question) or _QUESTION_NUMERIC_CJK.search(question))
     all_docs: List[List[str]] = []
@@ -357,7 +362,7 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     and a stray sidebar link can add the topic word somewhere else on the page; their best passages
     still score > 0, so relevance needs the terms close together, not merely somewhere in the page.
     """
-    q_terms = _key_terms(tokenize(question))
+    q_terms = _key_terms(tokenize(question, query=True))
     out: Dict[int, float] = {}
     for s in sources:
         if not q_terms:
@@ -425,7 +430,7 @@ def pick_candidates(results: List[SearchResult], limit: int, question: str = "")
     ties), not simply to its first result: "What's new in Python 3.15" beats the docs' "What's new"
     index that happened to rank higher. A host's other results follow after every host had one.
     """
-    terms = set(tokenize(question))
+    terms = set(tokenize(question, query=True))
     seen_urls: Set[str] = set()
     by_host: Dict[str, List[SearchResult]] = {}
     for r in results:

@@ -315,7 +315,7 @@ def _decode(raw: bytes, header: bytes, limit: int = _MAX_OUT) -> Optional[bytes]
             return None
     if b"/Filter" in header:
         return None  # other filters (DCT, LZW, ...) are not text we can use
-    return raw
+    return raw[:limit]  # an unfiltered stream obeys the same cap as a decompressed one
 
 
 def _refs_value(objs: _Objects, body: bytes, key: bytes) -> List[int]:

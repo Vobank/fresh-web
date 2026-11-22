@@ -70,12 +70,12 @@ class TextTests(unittest.TestCase):
 
         for question, terms in (("Какова численность населения Токио", ["численность", "населения", "токио"]),
                                 ("¿Cuál es la población de Tokio?", ["población", "tokio"]),
-                                ("Welche Einwohnerzahl hat Tokio?", ["einwohnerzahl", "hat", "tokio"]),
+                                ("Welche Einwohnerzahl hat Tokio?", ["einwohnerzahl", "tokio"]),
                                 ("Quelle est la population de Tokyo ?", ["population", "tokyo"]),
                                 ("Qual é a população de Tóquio?", ["população", "tóquio"]),
                                 ("Яка чисельність населення Токіо?", ["чисельність", "населення", "токіо"]),
                                 ("ما هو عدد سكان طوكيو", ["عدد", "سكان", "طوكيو"])):
-            self.assertEqual(_key_terms(tokenize(question)), terms, question)
+            self.assertEqual(_key_terms(tokenize(question, query=True)), terms, question)
         # ru.wikipedia "Большой Токио": other case endings than the question's
         tokyo = ("Большой Токио — крупнейшая городская агломерация мира. Население агломерации составляет около "
                  "37 миллионов человек; по численности жителей она опережает Джакарту и Дели.")
@@ -103,16 +103,16 @@ class TextTests(unittest.TestCase):
                                ("pour over coffee ratio", "pour"), ("actual size of the moon", "actual"),
                                ("COM port Windows 11", "com"), ("AUX input not working", "aux"),
                                ("von Neumann architecture", "von"), ("Smith et al. 2020", "et")):
-            self.assertIn(term, tokenize(question), question)
+            self.assertIn(term, tokenize(question, query=True), question)
         # ...dropped where the question reads as that language.
-        self.assertEqual(tokenize("¿Cuál es la población de Madrid?"), ["población", "madrid"])
-        self.assertEqual(tokenize("cual es la poblacion de madrid"), ["poblacion", "madrid"])
-        self.assertEqual(tokenize("Quelle est la population de Tokyo ?"), ["population", "tokyo"])
-        self.assertEqual(tokenize("Comment installer Python sur Windows avec pip ?"), ["installer", "python", "window", "pip"])
-        self.assertEqual(tokenize("Qual é a população dos Estados Unidos?"), ["população", "estado", "unido"])
-        self.assertEqual(tokenize("Wann war die Wiedervereinigung?"), ["wiedervereinigung"])
+        self.assertEqual(tokenize("¿Cuál es la población de Madrid?", query=True), ["población", "madrid"])
+        self.assertEqual(tokenize("cual es la poblacion de madrid", query=True), ["poblacion", "madrid"])
+        self.assertEqual(tokenize("Quelle est la population de Tokyo ?", query=True), ["population", "tokyo"])
+        self.assertEqual(tokenize("Comment installer Python sur Windows avec pip ?", query=True), ["installer", "python", "window", "pip"])
+        self.assertEqual(tokenize("Qual é a população dos Estados Unidos?", query=True), ["população", "estado", "unido"])
+        self.assertEqual(tokenize("Wann war die Wiedervereinigung?", query=True), ["wiedervereinigung"])
         # One unambiguous word is not enough: German "hat" stays in "Welche Einwohnerzahl hat Tokio?".
-        self.assertEqual(tokenize("Welche Einwohnerzahl hat Tokio?"), ["einwohnerzahl", "hat", "tokio"])
+        self.assertEqual(tokenize("Welche Einwohnerzahl hat Tokio?", query=True), ["einwohnerzahl", "tokio"])
 
     def test_how_many_question_words(self):
         def coverage(question, title, text):
@@ -130,7 +130,7 @@ class TextTests(unittest.TestCase):
                                 ("Сколько жителей в Москве?", ["жителей", "москве"]),
                                 ("Скільки жителів має Київ?", ["жителів", "київ"]), ("Что такое GIL?", ["gil"]),
                                 ("Що таке квантовий комп'ютер?", ["квантовий", "комп'ютер"])):
-            self.assertEqual(_key_terms(tokenize(question)), terms, question)
+            self.assertEqual(_key_terms(tokenize(question, query=True)), terms, question)
         berlin = ("Am 30. Juni 2026 waren in Berlin 3 921 000 Einwohnerinnen und Einwohner gemeldet. Der "
                   "Einwohnerbestand stieg gegenüber dem Vorjahr um 0,4 Prozent.")
         self.assertGreaterEqual(coverage("Wie viele Einwohner hat Berlin?", "Einwohnerbestand Berlin - Grunddaten", berlin), 0.67)
