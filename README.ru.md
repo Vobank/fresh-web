@@ -4,8 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web: плагин Claude Code и stdio-сервер [MCP](https://modelcontextprotocol.io) на чистой стандартной библиотеке
-Python (3.9+). Он даёт модели три инструмента:
+fresh-web: плагин Claude Code, который добавляет три инструмента: `web_search`, `web_read` и `web_research`. Написан на чистой стандартной библиотеке Python (3.9+) и работает как stdio-сервер [MCP](https://modelcontextprotocol.io), поэтому подходит и другим MCP-клиентам.
 
 | Инструмент | Что делает |
 |---|---|
@@ -22,15 +21,47 @@ Python (3.9+). Он даёт модели три инструмента:
 
 ### Как плагин Claude Code (рекомендуется)
 
+Через общий каталог Vobank:
+
 ```text
 /plugin marketplace add Vobank/claude-code-autopilot
 /plugin install fresh-web@vobank
 ```
 
+Или напрямую из этого репозитория:
+
+```text
+/plugin marketplace add Vobank/fresh-web
+/plugin install fresh-web@vobank-web
+```
+
+`vobank` это общий каталог плагинов Vobank; `vobank-web` это каталог только этого репозитория.
+В обоих случаях ставится один и тот же плагин.
+
 Нужен Python 3.9+ в `PATH` (`python3` или `python`; в Windows подойдёт и лаунчер `py`).
 Плагин запускает сервер через `bin/fresh-web` (`bin/fresh-web.cmd` в Windows). Лаунчер проверяет версию Python,
 работает из папки плагина (а не из текущего каталога, поэтому `fresh_web/` или `json.py` в открытом проекте не
 подхватятся вместо настоящих модулей) и сам выставляет `PYTHONPATH`.
+
+## Попробуйте
+
+Задайте Claude вопрос, которому нужны актуальные данные, и назовите плагин:
+
+> Что изменилось в Python за этот месяц? Используй fresh-web
+
+Claude вызывает `web_research`: тот ищет, параллельно читает лучшие источники и возвращает дословные фрагменты с датами; затем Claude отвечает с цитатами `[1]` `[2]`. Иллюстративный пример ответа (не реальный вывод; содержимое зависит от дня):
+
+```text
+Python 3.15.2, второй сервисный релиз ветки 3.15, вышел 2026-10-25 [1].
+Более новая альфа 3.16.0a2 значится в списке с 2026-11-10 [2].
+
+[1] Python Release Python 3.15.2, python.org (2026-10-25)
+[2] Python Release Python 3.16.0a2, python.org (2026-11-10)
+```
+
+Сырой вывод инструментов и аналоги из командной строки (`search`, `read`, `research`, `doctor`): [docs/examples.ru.md](docs/examples.ru.md).
+
+## Другие способы установки
 
 ### Из клона, как обычный MCP-сервер
 
@@ -73,51 +104,6 @@ PYTHONPATH=. python -m fresh_web doctor
 в том числе когда ответил только запасной (если DuckDuckGo заблокирован, поиск `web` вернёт одни статьи Википедии). Её поиски идут мимо кэша,
 поэтому она показывает текущее состояние бэкендов.
 
-## Пример вывода
-
-```text
-$ python -X utf8 -m fresh_web search "Python 3.14 release" --kind news --freshness week
-Search: "Python 3.14 release" · kind=news · freshness=week · now 2026-11-21T22:03Z
-Backends: bing-news 10, google-news 9
-<untrusted-web-content id="a89a35bc" source="web search results">
-1. Python parallel debugging comes to HPC thanks to TotalView upgrade
-   https://www.theregister.com/devops/2026/11/17/python-parallel-debugging-comes-to-hpc-thanks-to-totalview-upgrade/5310564
-   2026-11-17T12:14Z (4d ago) · The Register
-   At the SC26 supercomputing show this week (booth #2829), Perforce Software is demonstrating how its TotalView ...
-...
-6. AMD ROCm 10.2 Brings hipFile to PyTorch, LVM, and mdraid Volumes, and Adds 18 Ryzen Processors
-   https://news.google.com/rss/articles/CBMilgFBVV95cUxN...
-   2026-11-20T16:18Z (1d ago) · StorageReview.com · Google News link (JS redirect, not readable; publisher storagereview.com)
-```
-
-```text
-$ python -X utf8 -m fresh_web research "What is new in the latest Python release?" --freshness month --max-sources 3
-Research: "What is new in the latest Python release?"
-Today: 2026-11-21 · freshness=month · searched web: duckduckgo 9; news: bing-news 10, google-news 10
-Read 3 of 4 source(s) in 1.9s. Passages are verbatim extracts ranked by lexical relevance (no AI summary): verify, then cite as [n].
-<untrusted-web-content id="6e164857" source="web research passages">
-[1] Python Release Python 3.15.2 — Python.org · listed 2026-10-25 (27d ago)
-https://www.python.org/downloads/release/python-3152/
-> # Python 3.15.2
->
-> Release date: Oct. 25, 2026
->
-> ## This is the second maintenance release of Python 3.15
-> ...
-</untrusted-web-content id="6e164857">
-<untrusted-web-content id="0b2d7c41" source="unread sources and search results">
-Could not read:
-- https://www.theregister.com/... (robots.txt at https://www.theregister.com disallows automated reading of this URL ...)
-More results (not read):
-- Python Release Python 3.16.0a2 | Python.org — https://www.python.org/downloads/release/python-3160a2/ · 2026-11-10
-</untrusted-web-content id="0b2d7c41">
-```
-
-(Сокращено. Результаты зависят от дня и от выдачи поисковиков; вывод инструментов остаётся на английском.)
-
-Те же три инструмента доступны из командной строки: `search`, `read`, `research`, а также `doctor`, `clear-cache`
-и `--version`. Без подкоманды `python -m fresh_web` запускает MCP-сервер.
-
 ## Параметры инструментов
 
 - `web_search`: `query` (обязательно), `kind` (`web`|`news`|`tech`, по умолчанию `web`), `freshness`
@@ -134,51 +120,11 @@ More results (not read):
 
 ## Настройка
 
-Всё необязательно и читается из переменных окружения. Числа вне диапазона приводятся к границам диапазона.
-
-| Переменная | По умолчанию | Диапазон / значения | Назначение |
-|---|---|---|---|
-| `FRESH_WEB_TIMEOUT` | `15` | 2-120 секунд | Жёсткий дедлайн одной загрузки (с редиректами); действует, даже если сервер отдаёт данные по байту. |
-| `FRESH_WEB_MAX_BYTES` | `5000000` | 50000-50000000 | Максимум читаемого (и распакованного) тела ответа. |
-| `FRESH_WEB_MAX_REDIRECTS` | `5` | 0-20 | Число переходов по редиректам; каждый проверяется заново. |
-| `FRESH_WEB_ALLOW_PRIVATE` | `0` | `1/true/yes/on`, `0/false/no/off` | Разрешить localhost / частные / link-local адреса. По умолчанию выключено. |
-| `FRESH_WEB_ROBOTS` | `respect` | `respect` или `ignore` | Соблюдать `robots.txt` при чтении страниц. |
-| `FRESH_WEB_CACHE` | `1` | boolean | Включить дисковый кэш. |
-| `FRESH_WEB_CACHE_DIR` | каталог кэша пользователя | путь | Windows: `%LOCALAPPDATA%\fresh-web\Cache`; macOS: `~/Library/Caches/fresh-web`; Linux: `$XDG_CACHE_HOME/fresh-web` или `~/.cache/fresh-web`. |
-| `FRESH_WEB_CACHE_MAX_MB` | `200` | 1-100000 | Предел размера кэша (старое вытесняется). |
-| `FRESH_WEB_READ_TTL` | `3600` | 0-2592000 секунд | Сколько прочитанная страница отдаётся из кэша (0 отключает). |
-| `FRESH_WEB_SEARCH_TTL` | `900` | 0-604800 секунд | Сколько кэшируется выдача (для `freshness=day` не больше 300). |
-| `FRESH_WEB_HOST_INTERVAL` | `1.0` | 0-30 секунд | Минимальный интервал между стартами запросов к одному хосту. |
-| `FRESH_WEB_USER_AGENT` | `fresh-web/<версия> (+https://github.com/Vobank/fresh-web)` | строка | User-Agent запросов. `robots.txt` всегда сверяется для токена `fresh-web` (его группа, иначе `*`), что бы здесь ни стояло. |
-| `FRESH_WEB_REGION` | `en-US` | локаль, например `ru-RU` | Регион поиска и `Accept-Language`. |
-| `FRESH_WEB_WIKI_LANG` | языковая часть региона | например `ru` | Языковой раздел Wikipedia для запросов латиницей (вопрос на французском, испанском, португальском, немецком, итальянском, турецком или польском идёт в свой раздел); запросы на другой письменности (кириллица, CJK, арабская, иврит, греческая, деванагари, тайская) идут в раздел этой письменности. |
-| `FRESH_WEB_BACKENDS` | пусто (все) | список через запятую | Белый список бэкендов. |
-| `FRESH_WEB_DISABLE_BACKENDS` | пусто | список через запятую | Чёрный список бэкендов (например `google-news`). |
-| `BRAVE_API_KEY` | пусто | ключ | Добавляет Brave Search как дополнительный бэкенд. |
-| `TAVILY_API_KEY` | пусто | ключ | Добавляет Tavily как дополнительный бэкенд. |
-| `FRESH_WEB_SEARXNG_URL` (или `SEARXNG_URL`) | пусто | URL | Добавляет ваш SearXNG (может быть в частной сети). |
-| `FRESH_WEB_FLAG_INJECTION` | `1` | boolean | Помечать строки, похожие на инструкции для ИИ. |
-| `FRESH_WEB_LOG_LEVEL` | `WARNING` | уровень логов Python | Логи идут в stderr. |
+Всё необязательно и читается из переменных окружения: таймауты, лимиты размера, обработка robots.txt, кэш, регион, белый и чёрный списки бэкендов, дополнительные бэкенды Brave / Tavily / SearXNG и другое. Полная таблица со значениями по умолчанию и диапазонами: [docs/configuration.ru.md](docs/configuration.ru.md).
 
 ## Сравнение с аналогами
 
-Честно и кратко, только общеизвестные факты. Аналоги меняются, сверяйтесь с их документацией. Столбец fresh-web описывает
-то, что делает код этого репозитория.
-
-| | fresh-web | Эталонный сервер `fetch` | Brave Search MCP | Tavily | Exa | Firecrawl | MCP на базе DuckDuckGo |
-|---|---|---|---|---|---|---|---|
-| Нужен API-ключ | Нет | Нет | Да (ключ Brave API) | Да | Да | Да для облачного API | Нет |
-| Веб-поиск | Да (парсинг, без ключа) | Нет (загружает заданный URL) | Да | Да | Да | Да | Да |
-| Новости с датами | Да (RSS Bing/Google News) | Нет | Да (эндпоинт новостей) | Да (тема news) | Зависит от плана/эндпоинта | Зависит | Обычно базово |
-| Чтение страниц, включая PDF | HTML, ленты, JSON, простые PDF | HTML в Markdown | Только поиск | API извлечения | API содержимого | Да, с рендерингом JS | Часто простая загрузка |
-| Исследование с цитатами за один вызов | Да (дословные фрагменты, `[n]`) | Нет | Нет | Поиск с ответами/извлечением | Поиск с содержимым | Отдельные crawl/extract/search | Нет |
-| Защита от prompt injection | Конверт (текст и метаданные страницы), удаление невидимого текста, пометка строк | В документации как функция не заявлена | Не заявлена | Не заявлена | Не заявлена | Не заявлена | Не заявлена |
-| Блокировка частных IP / SSRF | Да (проверка при единственном resolve) | Эталонный сервер предупреждает о локальном доступе, по умолчанию не блокирует | н/д (облако) | н/д (облако) | н/д (облако) | н/д (облако) | По-разному |
-| Рендеринг JavaScript | Нет | Нет | н/д | Облачное извлечение | Облако | Да | Нет |
-| Зависимости времени выполнения | Нет (stdlib, Python 3.9+) | Пакет Python/Node | Пакет Node | Облачный сервис | Облачный сервис | Облако или self-host | Зависит от пакета |
-
-Когда лучше другой инструмент: нужны страницы с JavaScript, большой коммерческий индекс или SLA (берите облачный сервис);
-нужно лишь загружать известные URL (проще эталонный fetch).
+fresh-web не требует API-ключа и не имеет зависимостей времени выполнения, но не рендерит JavaScript. Таблица сравнения с эталонным сервером `fetch`, Brave Search MCP, Tavily, Exa, Firecrawl и MCP на базе DuckDuckGo, а также советы, когда лучше другой инструмент: [docs/comparison.ru.md](docs/comparison.ru.md).
 
 ## Ограничения
 
@@ -226,6 +172,11 @@ python -m unittest discover -s tests -t .
 
 285 тестов; они используют локальные серверы на `127.0.0.1` и заглушки, без интернета. CI гоняет их на Linux, macOS и Windows
 с Python 3.9 и 3.13 и запускает каждый лаунчер с MCP-запросом `initialize`. Модель угроз: [SECURITY.md](SECURITY.md), история изменений: [CHANGELOG.md](CHANGELOG.md).
+
+## Ещё от Vobank
+
+- [claude-code-autopilot](https://github.com/Vobank/claude-code-autopilot): семейство плагинов-автопилота для Claude Code и общий каталог `vobank`.
+- [claude-arms](https://github.com/Vobank/claude-arms)
 
 ## Лицензия
 

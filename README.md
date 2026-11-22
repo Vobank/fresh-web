@@ -4,8 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web is a Claude Code plugin and a stdio [MCP](https://modelcontextprotocol.io) server written in pure Python
-standard library (3.9+). It gives the model three tools:
+fresh-web is a Claude Code plugin that adds three tools: `web_search`, `web_read` and `web_research`. It is written in pure Python standard library (3.9+) and runs as a stdio [MCP](https://modelcontextprotocol.io) server, so it also works in other MCP clients.
 
 | Tool | What it does |
 |---|---|
@@ -22,15 +21,47 @@ characters are stripped, URLs are printed percent-encoded, and lines that look l
 
 ### As a Claude Code plugin (recommended)
 
+Via the shared Vobank catalog:
+
 ```text
 /plugin marketplace add Vobank/claude-code-autopilot
 /plugin install fresh-web@vobank
 ```
 
+Or directly from this repository:
+
+```text
+/plugin marketplace add Vobank/fresh-web
+/plugin install fresh-web@vobank-web
+```
+
+`vobank` is the shared catalog of Vobank plugins; `vobank-web` is the catalog of this repository alone.
+Either way you get the same plugin.
+
 Requirement: Python 3.9+ on `PATH` (`python3` or `python`; on Windows the `py` launcher also works).
 The plugin starts the server through `bin/fresh-web` (`bin/fresh-web.cmd` on Windows). The launcher checks the
 Python version, runs from the plugin folder (never from your current directory, so a `fresh_web/` or `json.py` in a
 project you opened cannot be imported instead) and sets `PYTHONPATH` itself.
+
+## Try it
+
+Ask Claude something that needs current information and name the plugin:
+
+> What changed in Python this month? Use fresh-web
+
+Claude calls `web_research`, which searches, reads the top sources in parallel and returns dated verbatim passages; Claude then answers with `[1]` `[2]` citations. Illustrative example of the answer (not real output; the content depends on the day):
+
+```text
+Python 3.15.2, the second maintenance release of 3.15, came out on 2026-10-25 [1].
+A newer alpha, 3.16.0a2, was listed on 2026-11-10 [2].
+
+[1] Python Release Python 3.15.2, python.org (2026-10-25)
+[2] Python Release Python 3.16.0a2, python.org (2026-11-10)
+```
+
+Raw tool output and the command-line equivalents (`search`, `read`, `research`, `doctor`): [docs/examples.md](docs/examples.md).
+
+## Other ways to install
 
 ### From a clone, as a plain MCP server
 
@@ -73,51 +104,6 @@ It exits with code 1 and lists the problems when a search kind has no working pr
 a fallback answered (with DuckDuckGo blocked, `web` searches would return Wikipedia articles alone).
 Its searches bypass the cache, so it shows the backends' current state.
 
-## Example output
-
-```text
-$ python -X utf8 -m fresh_web search "Python 3.14 release" --kind news --freshness week
-Search: "Python 3.14 release" · kind=news · freshness=week · now 2026-11-21T22:03Z
-Backends: bing-news 10, google-news 9
-<untrusted-web-content id="a89a35bc" source="web search results">
-1. Python parallel debugging comes to HPC thanks to TotalView upgrade
-   https://www.theregister.com/devops/2026/11/17/python-parallel-debugging-comes-to-hpc-thanks-to-totalview-upgrade/5310564
-   2026-11-17T12:14Z (4d ago) · The Register
-   At the SC26 supercomputing show this week (booth #2829), Perforce Software is demonstrating how its TotalView ...
-...
-6. AMD ROCm 10.2 Brings hipFile to PyTorch, LVM, and mdraid Volumes, and Adds 18 Ryzen Processors
-   https://news.google.com/rss/articles/CBMilgFBVV95cUxN...
-   2026-11-20T16:18Z (1d ago) · StorageReview.com · Google News link (JS redirect, not readable; publisher storagereview.com)
-```
-
-```text
-$ python -X utf8 -m fresh_web research "What is new in the latest Python release?" --freshness month --max-sources 3
-Research: "What is new in the latest Python release?"
-Today: 2026-11-21 · freshness=month · searched web: duckduckgo 9; news: bing-news 10, google-news 10
-Read 3 of 4 source(s) in 1.9s. Passages are verbatim extracts ranked by lexical relevance (no AI summary): verify, then cite as [n].
-<untrusted-web-content id="6e164857" source="web research passages">
-[1] Python Release Python 3.15.2 — Python.org · listed 2026-10-25 (27d ago)
-https://www.python.org/downloads/release/python-3152/
-> # Python 3.15.2
->
-> Release date: Oct. 25, 2026
->
-> ## This is the second maintenance release of Python 3.15
-> ...
-</untrusted-web-content id="6e164857">
-<untrusted-web-content id="0b2d7c41" source="unread sources and search results">
-Could not read:
-- https://www.theregister.com/... (robots.txt at https://www.theregister.com disallows automated reading of this URL ...)
-More results (not read):
-- Python Release Python 3.16.0a2 | Python.org — https://www.python.org/downloads/release/python-3160a2/ · 2026-11-10
-</untrusted-web-content id="0b2d7c41">
-```
-
-(Trimmed. Results depend on the day and on what the search engines return.)
-
-The same three commands exist on the command line: `search`, `read`, `research`, plus `doctor`, `clear-cache`
-and `--version`. With no subcommand, `python -m fresh_web` runs the MCP server.
-
 ## Tool parameters
 
 - `web_search`: `query` (required), `kind` (`web`|`news`|`tech`, default `web`), `freshness`
@@ -134,51 +120,11 @@ Optional, only if you configure them: Brave Search API, Tavily API, or your own 
 
 ## Configuration
 
-Everything is optional and read from environment variables. Out-of-range numbers are clamped to the range shown.
-
-| Variable | Default | Range / values | Meaning |
-|---|---|---|---|
-| `FRESH_WEB_TIMEOUT` | `15` | 2-120 seconds | Hard deadline for one fetch (including redirects); enforced even if a server trickles bytes. |
-| `FRESH_WEB_MAX_BYTES` | `5000000` | 50000-50000000 | Maximum response body read (and decompressed) per fetch. |
-| `FRESH_WEB_MAX_REDIRECTS` | `5` | 0-20 | Redirect hops followed; each hop is re-validated. |
-| `FRESH_WEB_ALLOW_PRIVATE` | `0` | `1/true/yes/on`, `0/false/no/off` | Allow localhost / private / link-local addresses. Off by default. |
-| `FRESH_WEB_ROBOTS` | `respect` | `respect` or `ignore` | Honour `robots.txt` when reading pages. |
-| `FRESH_WEB_CACHE` | `1` | boolean | Enable the on-disk cache. |
-| `FRESH_WEB_CACHE_DIR` | per-user cache dir | path | Windows: `%LOCALAPPDATA%\fresh-web\Cache`; macOS: `~/Library/Caches/fresh-web`; Linux: `$XDG_CACHE_HOME/fresh-web` or `~/.cache/fresh-web`. |
-| `FRESH_WEB_CACHE_MAX_MB` | `200` | 1-100000 | Cache size bound (old entries are pruned). |
-| `FRESH_WEB_READ_TTL` | `3600` | 0-2592000 seconds | How long a read page is served from cache (0 disables). |
-| `FRESH_WEB_SEARCH_TTL` | `900` | 0-604800 seconds | How long search results are cached (`freshness=day` is capped at 300). |
-| `FRESH_WEB_HOST_INTERVAL` | `1.0` | 0-30 seconds | Minimum gap between request starts to the same host. |
-| `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | string | User-Agent sent with requests. `robots.txt` is always matched for the product token `fresh-web` (its own group, else `*`), whatever this is set to. |
-| `FRESH_WEB_REGION` | `en-US` | locale such as `de-DE` | Search region and `Accept-Language`. |
-| `FRESH_WEB_WIKI_LANG` | language part of region | e.g. `de` | Wikipedia language edition for Latin-script queries (a question that reads as French, Spanish, Portuguese, German, Italian, Turkish or Polish goes to that edition); queries in another script (Cyrillic, CJK, Arabic, Hebrew, Greek, Devanagari, Thai) go to that script's edition. |
-| `FRESH_WEB_BACKENDS` | empty (all) | comma list | Allow-list of backend names. |
-| `FRESH_WEB_DISABLE_BACKENDS` | empty | comma list | Deny-list of backend names (e.g. `google-news`). |
-| `BRAVE_API_KEY` | empty | key | Adds Brave Search as an extra backend. |
-| `TAVILY_API_KEY` | empty | key | Adds Tavily as an extra backend. |
-| `FRESH_WEB_SEARXNG_URL` (or `SEARXNG_URL`) | empty | URL | Adds your SearXNG instance (may be on a private address). |
-| `FRESH_WEB_FLAG_INJECTION` | `1` | boolean | Flag instruction-like lines in output. |
-| `FRESH_WEB_LOG_LEVEL` | `WARNING` | Python log level | Logs go to stderr. |
+Everything is optional and read from environment variables: timeouts, size limits, robots.txt handling, cache, region, backend allow/deny lists, optional Brave / Tavily / SearXNG backends and more. Full table with defaults and ranges: [docs/configuration.md](docs/configuration.md).
 
 ## How it compares
 
-Honest, short, and limited to what is widely known. Alternatives change; check their docs. "fresh-web" cells describe
-what this repository's code does.
-
-| | fresh-web | Reference `fetch` MCP server | Brave Search MCP | Tavily | Exa | Firecrawl | DuckDuckGo MCP servers |
-|---|---|---|---|---|---|---|---|
-| Needs an API key | No | No | Yes (Brave API key) | Yes | Yes | Yes for the hosted API | No |
-| Web search | Yes (scraped, keyless) | No (fetches a given URL) | Yes | Yes | Yes | Yes | Yes |
-| News with dates | Yes (Bing/Google News RSS) | No | Yes (news endpoint) | Yes (news topic) | Varies by plan/endpoint | Varies | Usually basic |
-| Page reading, incl. PDF | HTML, feeds, JSON, simple PDF | HTML to Markdown | Search only | Extraction API | Contents API | Yes, including JS rendering | Often a basic page fetch |
-| Cited multi-source research in one call | Yes (verbatim passages, `[n]`) | No | No | Search with answers/extract | Search with contents | Separate crawl/extract/search | No |
-| Prompt-injection defenses | Envelope (text and page metadata), invisible-text stripping, line flagging | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature |
-| Private-IP / SSRF blocking | Yes (resolve-once guard) | The reference server warns about local access; it is not blocked by default | n/a (hosted API) | n/a (hosted API) | n/a (hosted API) | n/a (hosted API) | Varies |
-| JavaScript rendering | No | No | n/a | Hosted extraction | Hosted | Yes | No |
-| Runtime dependencies | None (stdlib, Python 3.9+) | Python/Node package | Node package | Hosted service | Hosted service | Hosted service or self-host | Package-dependent |
-
-When another tool is the better pick: you need JavaScript-rendered pages, a large commercial index, or SLAs
-(use a hosted service); you only need to fetch known URLs (the reference fetch server is simpler).
+fresh-web needs no API key and has no runtime dependencies, but it does not render JavaScript. A table against the reference `fetch` MCP server, Brave Search MCP, Tavily, Exa, Firecrawl and DuckDuckGo MCP servers, with advice on when another tool is the better pick: [docs/comparison.md](docs/comparison.md).
 
 ## Limitations
 
@@ -226,6 +172,11 @@ python -m unittest discover -s tests -t .
 
 285 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
+
+## Also by Vobank
+
+- [claude-code-autopilot](https://github.com/Vobank/claude-code-autopilot): autopilot plugin family for Claude Code, and the shared `vobank` catalog.
+- [claude-arms](https://github.com/Vobank/claude-arms)
 
 ## License
 
