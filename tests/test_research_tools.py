@@ -170,11 +170,11 @@ class TextTests(unittest.TestCase):
         for typed, native in (("Lodz", "Łódź"), ("Wroclaw", "Wrocław"), ("Tromso", "Tromsø"), ("Istanbul", "İstanbul"),
                               ("ISTANBUL", "İSTANBUL"), ("Ha Noi", "Hà Nội"), ("isik", "Işık"), ("ışık", "IŞIK"),
                               ("Strasse", "Straße"), ("Aeroe", "Ærøe"), ("Da Nang", "Đà Nẵng"), ("oeuvre", "œuvre"),
-                              ("Jurgen", "Jürgen"), ("Jürgen", "Jürgen"), ("Istanbul", "i̇stanbul"),
+                              ("Jurgen", "Ju\u0308rgen"), ("Jürgen", "Ju\u0308rgen"), ("Istanbul", "i\u0307stanbul"),
                               ("елка", "ёлка"), ("Хрущев", "Хрущёв"), ("ΑΘΗΝΑ", "Αθήνα"), ("finance", "ﬁnance")):
             self.assertEqual(tokenize(typed), tokenize(native), (typed, native))
         self.assertEqual(tokenize("İstanbul'da"), tokenize("istanbul'da"))
-        self.assertEqual(len(tokenize("İstanbul")), 1)  # not split at the combining dot of "i̇"
+        self.assertEqual(len(tokenize("İstanbul")), 1)  # not split at the combining dot of "i\u0307"
         self.assertNotEqual(tokenize("йод"), tokenize("иод"))  # й is a letter of its own, not и with a mark
         for question, title, text in (
                 ("Lodz population", "Łódź - Wikipedia", "Łódź is a city in central Poland. Its population was 655,279 in 2022."),

@@ -107,7 +107,7 @@ _HANGUL = "ᄀ-ᇿ㄰-㆏가-힯"
 _CJK = _HAN + _HIRAGANA + _KATAKANA + _HANGUL
 _TOKEN = re.compile(
     rf"(?P<han>[{_HAN}]+)|(?P<kana>[{_HIRAGANA}]+|[{_KATAKANA}]+)|(?P<hangul>[{_HANGUL}]+)"
-    rf"|(?P<word>[^\W_{_CJK}](?:[^\W{_CJK}]|[̀-ͯ'+#.-])*)",
+    rf"|(?P<word>[^\W_{_CJK}](?:[^\W{_CJK}]|[\u0300-\u036f'+#.-])*)",
     re.UNICODE,
 )
 # Function characters that end a Han word: split the run there instead of bridging them with a bigram.
@@ -165,10 +165,10 @@ def tokenize(text: str, query: bool = False) -> List[str]:
     if "’" in text or "ʼ" in text:  # typographic apostrophes: "Tokyo’s", "l’Australie"
         text = text.replace("’", "'").replace("ʼ", "'")
     if not text.isascii():
-        # Decomposed input ("Jürgen") is composed first. Turkish dotted capital I lowers to "i" plus a
+        # Decomposed input ("Ju\u0308rgen") is composed first. Turkish dotted capital I lowers to "i" plus a
         # combining dot, which would split "İstanbul" in two: it becomes a plain "i".
         text = unicodedata.normalize("NFC", text).replace("İ", "i")
-        text = text.lower().replace("i̇", "i")
+        text = text.lower().replace("i\u0307", "i")
     else:
         text = text.lower()
     plain: Dict[str, int] = {}  # language -> how many of its always-dropped words the text has
