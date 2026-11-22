@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
 import zlib
 from bisect import bisect_right
 from itertools import islice
@@ -82,16 +83,29 @@ _TOKEN_RE = re.compile(
     rb"|<[0-9A-Fa-f\s]*>"  # hex string
     rb"|\[|\]"
     rb"|-?\d*\.?\d+"
+    rb"|/[^\s/\[\]()<>{}%]*"  # a name: font resource (/F1), marked-content tag
     rb"|[A-Za-z'\"*]+",
     re.DOTALL,
 )
 
+FontTable = Dict[int, str]  # character code -> text, for codes that Latin-1 would decode wrongly
 
-def _content_text(stream: bytes, deadline: float = float("inf")) -> str:
+
+def _content_text(stream: bytes, deadline: float = float("inf"), fonts: Optional[Dict[bytes, FontTable]] = None,
+                  font: Optional[List[Optional[FontTable]]] = None) -> str:
+    """Text drawn by a content stream. *fonts* maps the page's font resource names to their tables;
+    *font* holds the current font's table, carried from one content stream of a page to the next."""
     out: List[str] = []
     operands: List[object] = []
     in_array: Optional[List[object]] = None
     in_text = False
+    state = font if font is not None else [None]
+    table = state[0]
+    saved: List[Optional[FontTable]] = []  # q/Q graphics-state stack (the font is part of it)
+
+    def show(s: str) -> str:
+        return s.translate(table) if table else s
+
     for count, m in enumerate(_TOKEN_RE.finditer(stream)):
         if count & 0x3FF == 0 and time.monotonic() > deadline:
             break
@@ -101,6 +115,8 @@ def _content_text(stream: bytes, deadline: float = float("inf")) -> str:
             val: object = _unescape_literal(tok[1:-1])
         elif first == b"<":
             val = _hex_string(tok[1:-1])
+        elif first == b"/":
+            val = tok  # names stay bytes; strings are str
         elif tok == b"[":
             in_array = []
             continue
@@ -120,14 +136,20 @@ def _content_text(stream: bytes, deadline: float = float("inf")) -> str:
             elif op == b"ET":
                 in_text = False
                 out.append("\n")
+            elif op == b"Tf" and fonts and len(operands) >= 2 and isinstance(operands[-2], bytes):
+                table = fonts.get(operands[-2][1:])  # type: ignore[index]
+            elif op == b"q" and len(saved) < 64:
+                saved.append(table)
+            elif op == b"Q" and saved:
+                table = saved.pop()
             elif in_text and op == b"Tj" and operands and isinstance(operands[-1], str):
-                out.append(operands[-1])  # type: ignore[arg-type]
+                out.append(show(operands[-1]))  # type: ignore[arg-type]
             elif in_text and op in (b"'", b'"') and operands and isinstance(operands[-1], str):
-                out.append("\n" + operands[-1])  # type: ignore[operator]
+                out.append("\n" + show(operands[-1]))  # type: ignore[arg-type]
             elif in_text and op == b"TJ" and operands and isinstance(operands[-1], list):
                 for part in operands[-1]:  # type: ignore[union-attr]
                     if isinstance(part, str):
-                        out.append(part)
+                        out.append(show(part))
                     elif isinstance(part, float) and part < -180:
                         out.append(" ")
             elif in_text and op in (b"Td", b"TD") and len(operands) >= 2:
@@ -146,6 +168,7 @@ def _content_text(stream: bytes, deadline: float = float("inf")) -> str:
             operands.append(val)
             if len(operands) > 16:
                 operands = operands[-16:]
+    state[0] = table
     return "".join(out)
 
 
@@ -294,35 +317,261 @@ def _refs_value(objs: _Objects, body: bytes, key: bytes) -> List[int]:
     return []
 
 
-def _page_streams(objs: _Objects, deadline: float) -> List[_Stream]:
-    """Content streams in page order, following /Root → /Pages → /Kids → /Contents."""
+# Glyph names a font's /Encoding /Differences puts at codes that Latin-1 cannot decode (TeX fonts put
+# the fi/fl ligatures at 2 and 3, Ł at 6, ı at 17): "signi\x02cantly" → "significantly".
+_GLYPHS: Dict[str, str] = {
+    "fi": "fi", "fl": "fl", "ff": "ff", "ffi": "ffi", "ffl": "ffl", "Lslash": "Ł", "lslash": "ł", "dotlessi": "ı",
+    "dotlessj": "ȷ", "quoteright": "’", "quoteleft": "‘", "quotedblleft": "“", "quotedblright": "”",
+    "quotesinglbase": "‚", "quotedblbase": "„", "guilsinglleft": "‹", "guilsinglright": "›", "guillemotleft": "«",
+    "guillemotright": "»", "endash": "–", "emdash": "—", "bullet": "•", "dagger": "†", "daggerdbl": "‡",
+    "ellipsis": "…", "trademark": "™", "perthousand": "‰", "OE": "Œ", "oe": "œ", "AE": "Æ", "ae": "æ", "Oslash": "Ø",
+    "oslash": "ø", "germandbls": "ß", "Euro": "€", "minus": "−", "multiply": "×", "divide": "÷", "fraction": "⁄",
+    "periodcentered": "·", "degree": "°", "section": "§", "paragraph": "¶", "copyright": "©", "registered": "®",
+    "florin": "ƒ", "space": " ", "exclamdown": "¡", "questiondown": "¿", "Eth": "Ð", "eth": "ð", "Thorn": "Þ",
+    "thorn": "þ", "sterling": "£", "yen": "¥", "cent": "¢", "mu": "µ", "plusminus": "±", "logicalnot": "¬",
+    "hyphen": "-", "quotesingle": "'", "quotedbl": '"',
+}
+_GLYPHS.update(zip("zero one two three four five six seven eight nine".split(), "0123456789"))
+_ACCENTS = {"acute": "́", "grave": "̀", "circumflex": "̂", "dieresis": "̈", "tilde": "̃",
+            "ring": "̊", "cedilla": "̧", "caron": "̌", "ogonek": "̨", "dotaccent": "̇",
+            "breve": "̆", "macron": "̄", "hungarumlaut": "̋"}
+_NAME_REF = re.compile(rb"/([^\s/\[\]()<>{}%]{1,127})\s*(\d{1,10})\s+\d{1,5}\s+R")
+_DICT_DELIM = re.compile(rb"<<|>>")
+_MAX_FONTS = 4096  # distinct font objects examined per document
+_MAX_CMAP = 262_144  # decompressed bytes of one /ToUnicode CMap
+_MAX_CMAP_CODES = 4096  # codes looked at in one CMap
+_BFCHAR = re.compile(rb"<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f]{1,64})>")
+_BFRANGE = re.compile(rb"<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f]{2})>\s*(<[0-9A-Fa-f]{1,64}>|\[[^\]]{0,8192}\])")
+
+
+def _glyph_text(name: str) -> Optional[str]:
+    text = _GLYPHS.get(name)
+    if text:
+        return text
+    m = re.fullmatch(r"uni([0-9A-Fa-f]{4})|u([0-9A-Fa-f]{4,6})", name)
+    if m:
+        cp = int(m.group(1) or m.group(2), 16)
+        return chr(cp) if 0x20 <= cp < 0x110000 and not 0x7F <= cp < 0xA0 and not 0xD800 <= cp < 0xE000 else None
+    if len(name) == 1 and name.isascii() and name.isalpha():
+        return name
+    if len(name) > 1 and name[0].isascii() and name[0].isalpha() and name[1:] in _ACCENTS:
+        return unicodedata.normalize("NFC", name[0] + _ACCENTS[name[1:]])
+    return None
+
+
+_DIFFERENCES = re.compile(rb"/Differences\s*\[")
+
+
+def _differences(enc: bytes, start: int = 0) -> Tuple[FontTable, int]:
+    """Codes below 0x20 or from 0x7F mapped by the first /Differences array at or after *start* to known
+    glyph names, and where the array ends (len(enc) when there is none)."""
+    out: FontTable = {}
+    m = _DIFFERENCES.search(enc, start)
+    if not m:
+        return out, len(enc)
+    end = enc.find(b"]", m.end(), m.end() + 65536)
+    if end < 0:
+        return out, m.end() + 65536
+    code: Optional[int] = None
+    for tok in re.findall(rb"\d{1,3}|/[^\s/\[\]()<>{}%]{1,127}", enc[m.end():end]):
+        if tok[:1] != b"/":
+            code = int(tok)
+            continue
+        if code is None:
+            continue
+        if code < 0x20 or 0x7F <= code <= 0xFF:
+            text = _glyph_text(tok[1:].decode("latin-1"))
+            if text:
+                out[code] = text
+        code += 1
+    return out, end
+
+
+def _unicode_hex(digits: bytes) -> Optional[str]:
+    if len(digits) % 4:
+        return None
+    text = bytes.fromhex(digits.decode("ascii")).decode("utf-16-be", errors="replace")
+    if not text or "�" in text or any(ord(c) < 0x20 for c in text):
+        return None
+    if any("ﬀ" <= c <= "ﬆ" for c in text):  # the ﬁ ligature character: plain "fi" is searchable
+        text = unicodedata.normalize("NFKC", text)
+    return text
+
+
+def _cmap_blocks(cmap: bytes, kind: bytes) -> List[bytes]:
+    """The bodies of ``begin<kind> ... end<kind>`` sections, found in one linear pass."""
+    out: List[bytes] = []
+    pos = 0
+    while len(out) < 256:
+        start = cmap.find(b"begin" + kind, pos)
+        if start < 0:
+            break
+        end = cmap.find(b"end" + kind, start)
+        if end < 0:
+            break
+        out.append(cmap[start + 5 + len(kind):end])
+        pos = end
+    return out
+
+
+def _to_unicode(cmap: bytes) -> FontTable:
+    """Single-byte codes of a /ToUnicode CMap (``bfchar`` and ``bfrange`` entries)."""
+    out: FontTable = {}
+    work = 0  # codes looked at: a real single-byte CMap has at most 256; a crafted one gets a few thousand
+    for block in _cmap_blocks(cmap, b"bfchar"):
+        for m in _BFCHAR.finditer(block):
+            work += 1
+            if work > _MAX_CMAP_CODES:
+                return out
+            text = _unicode_hex(m.group(2))
+            if text:
+                out[int(m.group(1), 16)] = text
+    for block in _cmap_blocks(cmap, b"bfrange"):
+        for m in _BFRANGE.finditer(block):
+            lo, hi = int(m.group(1), 16), int(m.group(2), 16)
+            count = max(0, hi - lo + 1)
+            work += count + 1
+            if work > _MAX_CMAP_CODES:
+                return out
+            dst = m.group(3)
+            if dst[:1] == b"[":
+                for i, item in enumerate(islice(re.finditer(rb"<([0-9A-Fa-f]{1,64})>", dst), count)):
+                    text = _unicode_hex(item.group(1))
+                    if text:
+                        out[lo + i] = text
+                continue
+            base = _unicode_hex(dst[1:-1])
+            if not base:
+                continue
+            for i in range(count):
+                cp = ord(base[-1]) + i
+                if cp < 0x110000 and not 0xD800 <= cp < 0xE000:
+                    out[lo + i] = base[:-1] + chr(cp)
+    return out
+
+
+def _dict_at(body: bytes, pos: int) -> bytes:
+    """The ``<< ... >>`` dictionary starting at *pos*, nested dictionaries included (bounded)."""
+    depth = 0
+    for m in _DICT_DELIM.finditer(body, pos, pos + _MAX_OBJECT):
+        depth += 1 if m.group() == b"<<" else -1
+        if depth == 0:
+            return body[pos:m.end()]
+    return body[pos:pos + _MAX_OBJECT]
+
+
+def _dict_value(objs: "_Objects", body: bytes, key: bytes) -> bytes:
+    """The dictionary under *key*: written inline (``/Key << ... >>``) or referenced (``/Key 7 0 R``)."""
+    m = re.search(rb"/" + key + rb"\s*(?:(<<)|(\d{1,10})\s+\d{1,5}\s+R)", body)
+    if not m:
+        return b""
+    if m.group(2):
+        return objs.body(int(m.group(2)))
+    return _dict_at(body, m.start(1))
+
+
+class _Fonts:
+    """Font tables of one document by object number, with a budget for parsing /ToUnicode CMaps."""
+
+    def __init__(self, objs: "_Objects", deadline: float) -> None:
+        self.objs = objs
+        self.deadline = deadline
+        self.tables: Dict[int, FontTable] = {}
+        self.cmaps: Dict[int, FontTable] = {}  # by stream object number (fonts often share one)
+        self.cmap_budget = 4 * _MAX_CMAP  # decompressed CMap bytes parsed, all fonts together
+
+    def table(self, num: int) -> FontTable:
+        table = self.tables.get(num)
+        if table is None:
+            if len(self.tables) >= _MAX_FONTS or time.monotonic() > self.deadline:
+                return {}
+            table = self.tables[num] = self._build(num)
+        return table
+
+    def _build(self, num: int) -> FontTable:
+        """How the font's codes decode where Latin-1 would be wrong: /Differences glyph names for codes below
+        0x20 or from 0x7F, overridden by the font's /ToUnicode CMap (the producer's own mapping)."""
+        objs = self.objs
+        body = objs.body(num)
+        table = _differences(_dict_value(objs, body, b"Encoding"))[0]
+        ref = re.search(rb"/ToUnicode\s*(\d{1,10})\s+\d{1,5}\s+R", body)
+        if ref:
+            ref_num = int(ref.group(1))
+            cmap = self.cmaps.get(ref_num)
+            stream = objs.stream_of.get(ref_num)
+            if cmap is None and stream is not None and self.cmap_budget > 0:
+                raw = _decode(objs.data[stream.start:stream.end], stream.header, min(_MAX_CMAP, self.cmap_budget))
+                self.cmap_budget -= len(raw or b"") + 1024
+                cmap = self.cmaps[ref_num] = _to_unicode(raw) if raw and b"begincmap" in raw else {}
+            table.update(cmap or {})
+        return {code: text for code, text in table.items() if code > 0xFF or text != chr(code)}
+
+    def page(self, resources: bytes) -> Dict[bytes, FontTable]:
+        """The page's font resource names (``/F1``) and their tables."""
+        out: Dict[bytes, FontTable] = {}
+        if not resources:
+            return out
+        for name, ref in _NAME_REF.findall(_dict_value(self.objs, resources, b"Font"))[:256]:
+            table = self.table(int(ref))
+            if table:
+                out[name] = table
+        return out
+
+
+def _shared_table(objs: "_Objects", fonts: _Fonts) -> FontTable:
+    """For text read without page resources (file order): the code mappings that all fonts agree on."""
+    tables = list(fonts.tables.values())
+    if not tables:  # no page tree: /Differences arrays anywhere in the file or its object streams
+        buffers = [objs.data] + list({id(raw): raw for raw, _, _ in objs.packed.values()}.values())
+        for buf in buffers:
+            pos = 0
+            for _ in range(_MAX_FONTS):
+                if pos >= len(buf) or time.monotonic() > fonts.deadline:
+                    break
+                table, pos = _differences(buf, pos)
+                if table:
+                    tables.append(table)
+    merged: FontTable = {}
+    conflicts: Set[int] = set()
+    for table in tables:
+        for code, text in table.items():
+            if merged.setdefault(code, text) != text:
+                conflicts.add(code)
+    return {code: text for code, text in merged.items() if code not in conflicts}
+
+
+def _page_streams(objs: _Objects, deadline: float,
+                  fonts: Optional[_Fonts] = None) -> List[Tuple[_Stream, Dict[bytes, FontTable]]]:
+    """Content streams in page order, following /Root → /Pages → /Kids → /Contents, each with its page's
+    fonts (resources inherited from /Pages nodes); *fonts* collects the font tables."""
     roots = _REF.findall(b"".join(re.findall(rb"/Root\s+\d{1,10}\s+\d{1,5}\s+R", objs.data[-65536:])))
     if not roots:
         roots = _REF.findall(b"".join(re.findall(rb"/Root\s+\d{1,10}\s+\d{1,5}\s+R", objs.data)))
     if not roots:
         return []
     pages = _refs_value(objs, objs.body(int(roots[-1])), b"Pages")
-    out: List[_Stream] = []
+    fonts = fonts or _Fonts(objs, deadline)
+    out: List[Tuple[_Stream, Dict[bytes, FontTable]]] = []
     seen: Set[int] = set()
-    stack = list(reversed(pages[:1]))
+    stack: List[Tuple[int, bytes]] = [(num, b"") for num in reversed(pages[:1])]  # (node, inherited /Resources)
     visited = 0
     while stack and visited < _MAX_PAGES * 2 and len(out) < _MAX_STREAMS:
         if visited & 0x1F == 0 and time.monotonic() > deadline:
             break
-        num = stack.pop()
+        num, inherited = stack.pop()
         if num in seen:
             continue  # a cycle in a hostile page tree
         seen.add(num)
         visited += 1
         body = objs.body(num)
+        resources = _dict_value(objs, body, b"Resources") or inherited
         kids = _refs_value(objs, body, b"Kids")
         if kids and not re.search(rb"/Type\s*/Page\b", body):
-            stack.extend(reversed(kids[:_MAX_PAGES]))
+            stack.extend((kid, resources) for kid in reversed(kids[:_MAX_PAGES]))
             continue
-        for ref in _refs_value(objs, body, b"Contents"):
-            s = objs.stream_of.get(ref)
-            if s is not None:
-                out.append(s)
+        contents = [s for s in (objs.stream_of.get(ref) for ref in _refs_value(objs, body, b"Contents")) if s is not None]
+        page_fonts = fonts.page(resources) if contents else {}
+        out.extend((s, page_fonts) for s in contents)
     return out
 
 
@@ -360,12 +609,18 @@ def _pdf_date(value: str) -> str:
     return out
 
 
-def _collect(data: bytes, candidates: List[_Stream], deadline: float) -> Tuple[str, int]:
-    """Text of the content streams among *candidates*, in that order, and how many streams gave text."""
+def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]]], deadline: float,
+             shared: Optional[FontTable] = None) -> Tuple[str, int]:
+    """Text of the content streams among *candidates* (each with its page's fonts), in that order, and how
+    many streams gave text. *shared* decodes text whose fonts are unknown (file order)."""
     pieces: List[str] = []
     total = 0
     decoded = 0
-    for s in candidates:
+    font: List[Optional[FontTable]] = [None]
+    page_fonts: Optional[Dict[bytes, FontTable]] = None
+    for s, fonts in candidates:
+        if fonts is not page_fonts:  # a new page: no current font yet
+            page_fonts, font = fonts, [None if fonts else shared]
         if total > _MAX_OUT or time.monotonic() > deadline:
             break
         header = s.header
@@ -376,7 +631,7 @@ def _collect(data: bytes, candidates: List[_Stream], deadline: float) -> Tuple[s
         raw = _decode(data[s.start:s.end], header)
         if raw is None or b"BT" not in raw:
             continue
-        text = _content_text(raw, deadline)
+        text = _content_text(raw, deadline, fonts, font)
         if text.strip():
             pieces.append(text)
             total += len(text)
@@ -415,11 +670,13 @@ def extract_pdf(data: bytes) -> Optional[PdfText]:
         streams.append(_Stream(m.end(), end, header, int(num.group(1)) if num else None))
 
     objs = _Objects(data, streams, deadline)
-    ordered = _page_streams(objs, deadline)
+    fonts = _Fonts(objs, deadline)
+    ordered = _page_streams(objs, deadline, fonts)
     joined, decoded = _collect(data, ordered, deadline) if ordered else ("", 0)
     page_order = _readable(joined)
     if not page_order:  # no usable page tree (or its streams are unreadable): every stream in file order
-        joined, decoded = _collect(data, streams, deadline)
+        no_fonts: Dict[bytes, FontTable] = {}
+        joined, decoded = _collect(data, [(s, no_fonts) for s in streams], deadline, _shared_table(objs, fonts))
     if not _readable(joined):
         return None
     result = PdfText(joined, page_order=page_order or decoded <= 1)

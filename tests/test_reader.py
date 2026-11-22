@@ -301,6 +301,21 @@ class PdfTests(unittest.TestCase):
                 b"%d 0 obj << /Type /Pages /Kids [%s] >> endobj" % (i, b" ".join(b"%d 0 R" % k for k in range(2, 10002)))
                 for i in range(2, 42)) + b"\n" + b"9 0 obj [" * 100000 + b"\ntrailer << /Root 1 0 R >>",
         }
+        # Font encodings: 300 fonts with 50 distinct ToUnicode CMaps full of unterminated sections and wide
+        # ranges, an /Encoding with thousands of unterminated /Differences arrays; the same without a page tree.
+        cmap = zlib.compress(b"begincmap beginbfrange " + b"<00> <FF> <0041>\n" * 15000 + b"endbfrange "
+                             + b"beginbfchar " * 20000)
+        fonts = b"".join(b"%d 0 obj << /Type /Font /ToUnicode %d 0 R /Encoding 9 0 R >> endobj\n" % (10 + i, 1000 + i % 50)
+                         for i in range(300))
+        cmaps = b"".join(b"%d 0 obj << /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream endobj\n" % (1000 + j, len(cmap), cmap)
+                         for j in range(50))
+        diffs = b"9 0 obj << /Differences [" + b"/Differences [ 2 /fi " * 20000 + b">> endobj\n"
+        page = (b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj\n"
+                b"3 0 obj << /Type /Page /Resources << /Font << " + b" ".join(b"/F%d %d 0 R" % (i, 10 + i) for i in range(300))
+                + b" >> >> /Contents 4 0 R >> endobj\n4 0 obj << /Length 40 >>\nstream\nBT /F1 1 Tf (some text here) Tj ET\nendstream endobj\n")
+        cases["font encodings"] = b"%PDF-1.4\n" + page + fonts + cmaps + diffs + b"trailer << /Root 1 0 R >>"
+        cases["Differences without a page tree"] = (b"%PDF-1.4\n" + b"/Differences [ 65 /A ] " * 200000 + b"/Differences [ 2 /fi " * 100000
+                                                    + b"\n4 0 obj << /Length 40 >>\nstream\nBT (some text here) Tj ET\nendstream endobj\n")
         for name, data in cases.items():
             with self.subTest(name=name):
                 started = time.monotonic()
@@ -353,6 +368,39 @@ class PdfTests(unittest.TestCase):
         objs = _Objects(data, [_Stream(start, start + len(raw), data[16:start - 8], 7)], time.monotonic() + 5)
         self.assertEqual(sorted(objs.packed), [1, 2])  # /N 2: the third entry is not indexed
         self.assertEqual(objs.body(1), b"<<a>")
+
+    def test_tex_ligatures_from_font_encodings(self):
+        # pdfTeX's Times (ptmr8r) puts fi/fl at codes 2/3 and Ł at 6 via /Encoding /Differences; a math font
+        # on the same page uses code 2 for something else; a third font only has a /ToUnicode CMap.
+        cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n1 begincodespacerange <00> <FF> endcodespacerange\n"
+                b"2 beginbfchar\n<0B> <FB00>\n<11> <0131>\nendbfchar\n1 beginbfrange\n<93> <94> <201C>\nendbfrange\nendcmap")
+        content = (b"BT /F1 10 Tf 72 720 Td (The model requires signi\\002cantly fewer \\003oating) Tj 0 -12 Td "
+                   b"[(point ops and was the \\002rst of its kind, by \\006ukasz and the ) -250 (\\003ow team.)] TJ ET "
+                   b"BT /F2 10 Tf 72 690 Td (a\\002b) Tj ET q BT /F3 10 Tf 72 670 Td <0B65637420939394> Tj ET Q "
+                   b"BT 72 650 Td (\\002ne) Tj ET")
+        objects = [
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>", None),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << /Font << /F1 10 0 R /F2 11 0 R /F3 12 0 R >> >> >>", None),
+            (3, b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>", None),  # resources inherited from the /Pages node
+            (4, b"", content),
+            (10, b"<< /Type /Font /Subtype /Type1 /BaseFont /AECCXO+NimbusRomNo9L-Regu /Encoding 13 0 R >>", None),
+            (11, b"<< /Type /Font /Subtype /Type1 /BaseFont /HPHIWG+CMSY7 >>", None),
+            (12, b"<< /Type /Font /Subtype /Type1 /BaseFont /X+CMR10 /ToUnicode 14 0 R >>", None),
+            (13, b"<< /Type /Encoding /Differences [ 2 /fi /fl 6 /Lslash 34 /quotedbl 39 /quoteright ] >>", None),
+            (14, b"", cmap),
+        ]
+        text = extract_pdf(build_pdf(objects)).text
+        self.assertIn("The model requires significantly fewer floating", text)
+        self.assertIn("point ops and was the first of its kind, by Łukasz and the flow team.", text)
+        self.assertIn("a\x02b", text)  # the math font's code 2 is not "fi"
+        self.assertIn("ffect ““”", text)  # ﬀ from the CMap is plain "ff"; the Q after it ends font F3
+        self.assertIn("\x02ne", text.splitlines()[-1])  # restored by Q: no font set
+        # Without a page tree (file order) the mappings all fonts agree on still apply.
+        no_tree = build_pdf([(4, b"", content), (13, b"<< /Type /Encoding /Differences [ 2 /fi /fl 6 /Lslash ] >>", None)],
+                            trailer=b"")
+        result = extract_pdf(no_tree)
+        self.assertIn("significantly fewer floating", result.text)
+        self.assertIn("Łukasz", result.text)
 
     def test_pdf_dates(self):
         from fresh_web.pdf import _pdf_date
