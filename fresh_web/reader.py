@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import html
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -15,7 +16,7 @@ from .cache import DiskCache
 from .config import Config
 from .dates import iso, parse_date
 from .extract import extract_html
-from .feeds import is_feed, parse_feed
+from .feeds import is_feed, parse_feed, strip_tags
 from .fetcher import FetchError, Fetcher, Response
 from .pdf import extract_pdf
 from .sanitize import clean, collapse_ws, truncate
@@ -189,6 +190,14 @@ def _needs_js(html: str, extracted: str) -> bool:
     return scripts >= 3 or "enable javascript" in low or "requires javascript" in low or 'id="root"></div>' in low or 'id="__next"' in low
 
 
+def _feed_title(raw: str) -> str:
+    """The channel's <title> content as text: XML entities decoded (CDATA is literal), then as HTML,
+    the way item titles are read."""
+    parts = re.split(r"<!\[CDATA\[(.*?)\]\]>", raw, flags=re.DOTALL)
+    text = "".join(part if i % 2 else html.unescape(part) for i, part in enumerate(parts))
+    return strip_tags(text)[:300]
+
+
 def _format_feed(text: str) -> str:
     items = parse_feed(text)
     if not items:
@@ -307,7 +316,7 @@ class Reader:
         elif kind == "feed":
             page.text = _format_feed(text) or clean(text)
             m = re.search(r"<title[^>]*>(.*?)</title>", text[:5000], re.IGNORECASE | re.DOTALL)
-            page.title = collapse_ws(clean(re.sub(r"<!\[CDATA\[|\]\]>", "", m.group(1)))) if m else ""
+            page.title = _feed_title(m.group(1)) if m else ""
         elif kind == "json":
             try:
                 data = json.loads(text)

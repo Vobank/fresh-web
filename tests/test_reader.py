@@ -148,6 +148,15 @@ class ReaderTests(unittest.TestCase):
         self.assertIn("not readable as text", page.notes[-1])
         self.assertEqual(r.read("https://x.test/").kind, "feed")
 
+    def test_feed_channel_title_is_unescaped(self):
+        feed = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>Tom &amp;amp; Jerry&amp;#39;s &lt;b&gt;News&lt;/b&gt;'
+                b'</title><item><title>A &amp; B</title><link>https://e.test/1</link></item></channel></rss>')
+        cdata = b'<rss version="2.0"><channel><title><![CDATA[Caf&eacute; <i>blog</i>]]></title><item><title>T</title></item></channel></rss>'
+        r = self.reader({"https://f.test/a": (200, {"Content-Type": "application/rss+xml"}, feed),
+                         "https://f.test/b": (200, {"Content-Type": "application/rss+xml"}, cdata)})
+        self.assertEqual(r.read("https://f.test/a").title, "Tom & Jerry's News")
+        self.assertEqual(r.read("https://f.test/b").title, "Café blog")
+
     def test_http_errors_and_challenges(self):
         r = self.reader({
             "https://e.test/403": (403, {"Content-Type": "text/html"}, b"<title>Just a moment...</title>"),
