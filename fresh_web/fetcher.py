@@ -99,6 +99,8 @@ def validate_url(url: str) -> Tuple[str, str, int]:
         host = host_to_ascii(host)
     except ValueError as exc:
         raise FetchError("invalid_url", str(exc)) from None
+    if not host:  # "http://./"
+        raise FetchError("invalid_url", "URL has no host")
     if port is None:
         port = 443 if scheme == "https" else 80
     return scheme, host, port

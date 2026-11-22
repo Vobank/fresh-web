@@ -234,12 +234,47 @@ class IdnHostTests(unittest.TestCase):
         self.assertEqual(host_to_ascii("\uff45xample.com"), "example.com")  # full-width e, as browsers map it
         self.assertEqual(host_to_ascii("B\u00fccher.de"), "xn--bcher-kva.de")
         self.assertEqual(host_to_ascii("stra\u00dfe.de"), "xn--strae-oqa.de")  # IDNA2008: not strasse.de
-        self.assertEqual(host_to_ascii("Example.COM."), "example.com.")
-        for bad in ("ex\u00adample.com", "exa\u200dmple.com", "x\u2603.de", "\uff45x\uff0fample.com"):
-            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "not a valid hostname"):
+        # a trailing dot is dropped, as browsers drop it for SNI and the certificate check (review #26)
+        self.assertEqual(host_to_ascii("Example.COM."), "example.com")
+        self.assertEqual(host_to_ascii("B\u00fccher.de."), "xn--bcher-kva.de")
+        for bad, char in (("ex\u00adample.com", "U+00AD (soft hyphen)"), ("exa\u200dmple.com", "U+200D (zero width joiner)"),
+                          ("x\u2603.de", "U+2603 (snowman)"), ("\uff45x\uff0fample.com", "U+002F (solidus)"),
+                          ("pa\u00b7la.cat", "U+00B7 (middle dot)"), ("ab\u30fbcd.jp", "U+30FB (katakana middle dot)")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "not a valid hostname: it has "):
                 host_to_ascii(bad)
+            with self.assertRaises(ValueError) as ctx:
+                host_to_ascii(bad)
+            self.assertIn(char, str(ctx.exception))  # the offending character, by name
+            self.assertNotIn("such as", str(ctx.exception))
         with self.assertRaisesRegex(ValueError, r"'ex\\u00adample\.com'"):  # the invisible character is shown
             host_to_ascii("ex\u00adample.com")
+
+    def test_contexto_marks(self):
+        # IDNA2008 allows some punctuation in context (RFC 5892 appendix A): the Catalan middle dot between two
+        # l's, the katakana middle dot next to kana or kanji, the Greek keraia, the Hebrew geresh (review #26)
+        self.assertEqual(host_to_ascii("il\u00b7lustracio.cat"), "xn--illustracio-6sa.cat")
+        self.assertEqual(host_to_ascii("\u30cf\u30ed\u30fc\u30fb\u30ef\u30fc\u30eb\u30c9.jp"),
+                         "xn--gdkl8fhk5egc.jp")
+        self.assertTrue(host_to_ascii("\u0375\u03b1\u03b2.gr").startswith("xn--"))
+        self.assertTrue(host_to_ascii("\u05d0\u05f3\u05d1.il").startswith("xn--"))
+        self.assertEqual(normalize_domain("il\u00b7lustracio.cat"), "xn--illustracio-6sa.cat")
+        self.assertFalse(DomainScope.of(exclude=["il\u00b7lustracio.cat"]).allows("https://IL\u00b7LUSTRACIO.cat/"))
+        for bad in ("\u00b7la.cat", "l\u00b7.cat", "a\u00b7l.cat", "\u0375ab.gr", "\u05f3\u05d0.il", "ab\u30fb.jp"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "not a valid hostname: it has U\\+"):
+                host_to_ascii(bad)
+        with self.assertRaisesRegex(ValueError, r"U\+00AD \(soft hyphen\), which a hostname cannot contain"):
+            normalize_domain("ex\u00adample.com", "exclude_domains")
+
+    def test_trailing_dot_host_is_fetched_without_it(self):
+        self.assertEqual(validate_url("https://example.com./a")[1], "example.com")
+        guard = _RecordingGuard()
+        fetcher = Fetcher(test_config(), HostRateLimiter(0), guard)
+        with self.assertRaises(FetchError):
+            fetcher.get("https://Example.COM./")
+        self.assertEqual(guard.hosts, ["example.com"])
+        with self.assertRaises(FetchError) as ctx:
+            validate_url("http://./")
+        self.assertEqual(ctx.exception.kind, "invalid_url")
 
     def test_scope_judges_both_spellings(self):
         exclude = DomainScope.of(exclude=["example.com"])

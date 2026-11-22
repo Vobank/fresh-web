@@ -37,7 +37,43 @@ def _is_ipv6(value: str) -> bool:
 _DOTS = str.maketrans({"。": ".", "．": ".", "｡": "."})
 
 
-_ASCII_LABEL_CHARS = re.compile(r"[a-z0-9_-]*")
+_ASCII_LABEL_BAD = re.compile(r"[^a-z0-9_-]")
+
+
+class HostCharError(UnicodeError):
+    """A host label has a character a host name cannot have (*char*)."""
+
+    def __init__(self, char: str) -> None:
+        super().__init__(f"invalid character {char_name(char)} in host name")
+        self.char = char
+
+
+def char_name(c: str) -> str:
+    """A character as an error message names it: "U+00AD (soft hyphen)"."""
+    name = unicodedata.name(c, "")
+    return f"U+{ord(c):04X}" + (f" ({name.lower()})" if name else "")
+
+
+def _kana_or_han(c: str) -> bool:
+    return (("぀" <= c <= "ヿ" and c != "・") or "㐀" <= c <= "䶿" or "一" <= c <= "鿿"
+            or "豈" <= c <= "﫿" or "\U00020000" <= c <= "\U0003ffff")
+
+
+def _contexto(label: str, i: int) -> bool:
+    """Whether label[i], one of the punctuation marks IDNA2008 allows only in context (CONTEXTO, RFC 5892
+    appendix A), is in that context: the middle dot between two l's (Catalan "il·lustració"), the Greek keraia
+    before a Greek letter, the Hebrew geresh and gershayim after a Hebrew letter, the katakana middle dot in a
+    label with kana or kanji ("ハロー・ワールド")."""
+    c = label[i]
+    if c == "·":
+        return 0 < i < len(label) - 1 and label[i - 1] == "l" and label[i + 1] == "l"
+    if c == "͵":
+        return i + 1 < len(label) and unicodedata.name(label[i + 1], "").startswith("GREEK")
+    if c in "׳״":
+        return i > 0 and unicodedata.name(label[i - 1], "").startswith("HEBREW")
+    if c == "・":
+        return any(_kana_or_han(x) for x in label)
+    return False
 
 
 def _idn_to_ascii(host: str) -> str:
@@ -45,19 +81,22 @@ def _idn_to_ascii(host: str) -> str:
     forms are mapped first, as browsers do (full-width "ｅxample.com" is example.com, "ﬁ" is "fi"), then each
     non-ASCII label is lower-cased, NFC-normalised and punycoded as it is, so "straße.de" stays apart from
     "strasse.de" and Greek final "ς" from "σ" (Python's "idna" codec is IDNA2003, which maps them together).
-    Raises UnicodeError for a label with characters a host name cannot have, among them the soft hyphen and
-    the invisible joiners ZWJ and ZWNJ, which IDNA2003 silently deleted."""
+    Raises HostCharError for a label with a character a host name cannot have, among them the soft hyphen and
+    the invisible joiners ZWJ and ZWNJ, which IDNA2003 silently deleted; the middle dots IDNA2008 allows in
+    context are kept (see _contexto)."""
     host = unicodedata.normalize("NFKC", host.translate(_DOTS)).lower()
     host = unicodedata.normalize("NFC", host.translate(_DOTS))
     labels = []
     for label in host.split("."):
         if label.isascii():
-            if not _ASCII_LABEL_CHARS.fullmatch(label):
-                raise UnicodeError(f"invalid character in host label {label!r}")
+            bad = _ASCII_LABEL_BAD.search(label)
+            if bad:
+                raise HostCharError(bad.group())
         else:
-            if not all(c == "-" or unicodedata.category(c)[0] in "LM" or unicodedata.category(c) == "Nd"
-                       for c in label):
-                raise UnicodeError(f"invalid character in host label {label!r}")
+            for i, c in enumerate(label):
+                if not (c == "-" or unicodedata.category(c)[0] in "LM" or unicodedata.category(c) == "Nd"
+                        or _contexto(label, i)):
+                    raise HostCharError(c)
             label = "xn--" + label.encode("punycode").decode("ascii")
         labels.append(label)
     return ".".join(labels)
@@ -69,21 +108,25 @@ def _visible(text: str) -> str:
 
 
 def host_to_ascii(host: str) -> str:
-    """The ASCII host name to connect to for a URL's host (lower case, trailing dot kept): the same form the
-    domain scope compares (see to_ascii), so that the host that was checked is the host that is contacted.
-    Raises ValueError with a message for the model when the host has characters a host name cannot contain
-    (a soft hyphen, an invisible joiner, a symbol) instead of letting Python's IDNA2003 codec delete or map them."""
+    """The ASCII host name to connect to for a URL's host (lower case): the same form the domain scope compares
+    (see to_ascii), so that the host that was checked is the host that is contacted. A trailing dot is dropped,
+    as browsers drop it for SNI and the certificate check: "https://example.com./" is example.com (with the dot,
+    the certificate for example.com does not match). Raises ValueError with a message for the model when the host
+    has a character a host name cannot contain (a soft hyphen, an invisible joiner, a symbol), naming it,
+    instead of letting Python's IDNA2003 codec delete or map it."""
     host = (host or "").strip().lower()
     if host.isascii():
-        return host
+        return host.rstrip(".")
     try:
         out = _idn_to_ascii(host)
-        if len(out) > 253 or not all(len(label) <= 63 for label in out.split(".")):
-            raise UnicodeError("label too long")
+    except HostCharError as exc:
+        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it has {char_name(exc.char)}, "
+                         "which a hostname cannot contain") from None
     except UnicodeError:
-        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname (it has characters a hostname "
-                         "cannot contain, such as a soft hyphen or an invisible joiner)") from None
-    return out
+        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname") from None
+    if len(out) > 253 or not all(len(label) <= 63 for label in out.split(".")):
+        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it is too long")
+    return out.rstrip(".")
 
 
 def _idna2003(host: str) -> Optional[str]:
@@ -141,10 +184,10 @@ def normalize_domain(value: Any, name: str = "domain") -> str:
     if not host.isascii():
         try:
             host = _idn_to_ascii(host)
-        except UnicodeError:
-            visible = "".join(c if unicodedata.category(c)[0] not in "CZ" else f"\\u{ord(c):04x}" for c in shown)
-            raise ValueError(f"'{name}' entry '{visible}' is not a valid hostname (it has characters a hostname "
-                             "cannot contain, such as invisible joiners)") from None
+        except UnicodeError as exc:
+            what = (f": it has {char_name(exc.char)}, which a hostname cannot contain"
+                    if isinstance(exc, HostCharError) else "")
+            raise ValueError(f"'{name}' entry '{_visible(shown)}' is not a valid hostname{what}") from None
     host = host.rstrip(".")
     if _IP_LITERAL.fullmatch(host):
         raise ValueError(ip)
