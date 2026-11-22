@@ -123,12 +123,13 @@ Domain scoping (`web_search` and `web_research`):
 | `include_domains` | up to 10 hostnames, e.g. `["python.org"]` | Only results from these sites. A domain matches itself and its subdomains (`python.org` covers `docs.python.org`, never `evilpython.org`). |
 | `exclude_domains` | up to 10 hostnames | Drop results from these sites and their subdomains. Exclusion wins over inclusion. |
 
-Entries are plain hostnames: no scheme, path, port or wildcard; case and a leading `www.` are ignored, and
-internationalised names match in either spelling (`bücher.de` = `xn--bcher-kva.de`). Engines that understand
+Entries are plain hostnames: no scheme, path, port, wildcard or IP address; case and a leading `www.` are ignored, and
+internationalised names match in either spelling (`bücher.de` = `xn--bcher-kva.de`; as IDNA2008 writes them, so
+`straße.de` is not `strasse.de`, and a name with invisible joiners is rejected). Engines that understand
 `site:` get it in the query (DuckDuckGo one site per query, at most 3 queries; Bing News, Google News and Brave
 `(site:a OR site:b)`; Tavily its own domain parameters); Hacker News and SearXNG do not, and Wikipedia is skipped
 when it cannot match. Every result is filtered again afterwards, and `web_research` filters its candidates before
-reading them. If the scope leaves nothing, the output says so and how many results were filtered out.
+reading them; a page that redirects outside the scope is listed as unread, not cited. If the scope leaves nothing, the output says so and how many results were filtered out.
 
 Search backends: DuckDuckGo (web, tech), Bing News RSS and Google News RSS (news; `web` with `day`/`week` freshness
 also mixes in Bing News), Hacker News via Algolia (tech), Wikipedia (encyclopedic queries and as a fallback).
@@ -151,20 +152,25 @@ accents, "how does X work", Chinese and Japanese without spaces, Arabic articles
 and names made of common words (La Liga, Die Hard). The real pipeline runs on them with a fake search engine and reader.
 
 The relevance rules were developed on that benchmark, so it alone would flatter them. A second, **held-out set**
-(57 questions in the same 14 languages, 116 pages) was written by a reviewer to catch rules that only fit the
-benchmark's cases: names that look like other names or words (Indiana / India, Colombia / Colombo), titles made of
-common words, hyphenated names (Wi-Fi, GPT-5). It is **not used for tuning**: rules are changed for reasons that hold in
-general, and the held-out set only checks the result.
+(now 61 questions in the same 14 languages, 124 pages) was written by a reviewer after the first round of tuning, to
+catch rules that only fit the benchmark's cases: names that look like other names or words (Indiana / India,
+Colombia / Colombo), titles made of common words, hyphenated names (Wi-Fi, GPT-5). **It is not untouched:** its first
+measurement showed overfitting, and four rules were then narrowed with it in view (no stem rule for names, the German
+frame word only in German questions, "used / matter / mean" only as verbs, names without hyphens). A later review added
+four probe questions (USA vs India, dark matter, the mean in Excel, a volleyball serve), and the frame-word rules were
+changed again to handle them. Every change was made for a reason that holds in general, but the held-out figures are
+therefore somewhat optimistic too; the first measurement below is the one taken before the set influenced any rule.
 
-| Measure | Benchmark (143 pages) | Held-out (116 pages) |
-|---|---|---|
-| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % | 95.2 % |
-| Off-topic filter recall (off-topic pages dropped) | 87.3 % | 70.2 % |
-| On-topic pages kept | 95.5 % | 96.6 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % | 96.5 % |
-| Hit@1 (best passage contains an answer) | 100 % | 94.7 % |
+| Measure | Benchmark (143 pages) | Held-out, first measurement (57 questions) | Held-out now (61 questions) |
+|---|---|---|---|
+| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % | 90.6 % | 95.6 % |
+| Off-topic filter recall (off-topic pages dropped) | 87.3 % | 50.9 % | 70.5 % |
+| On-topic pages kept | 95.5 % | 94.9 % | 96.8 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % | 95.6 % | 96.7 % |
+| Hit@1 (best passage contains an answer) | 100 % | 94.7 % | 96.7 % |
 
-The lower held-out recall is the honest figure for off-topic pages the filter still lets through.
+The low held-out recall is the realistic figure: the filter still lets through many off-topic pages that share most of
+the question's words (a dark-energy page for "Who discovered dark matter?").
 
 Run it with `python -m fresh_web.bench` (both sets, per-language and per-hard-case tables; `--set held-out` for one set,
 `-v` lists every miss, `--json` for scripts). It takes well under a second and needs no network; a unit test fails if

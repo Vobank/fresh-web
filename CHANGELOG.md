@@ -13,10 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   acronyms and names made of common words) and prints off-topic filter precision/recall, golden recall@3, hit@1,
   per-language and per-hard-case tables and the time taken. Current numbers: precision 92.3 %, recall 87.3 %,
   on-topic pages kept 95.5 %, recall@3 94.3 %, hit@1 100 % (first measured: 78.4 / 72.7 / 87.5 / 87.5 / 97.7 %).
-  A held-out set of 57 questions (116 pages, `bench/holdout`), written by a reviewer and not used for tuning,
-  is evaluated alongside it (`--set` picks one set): precision 95.2 %, recall 70.2 %, on-topic kept 96.6 %,
-  recall@3 96.5 %, hit@1 94.7 % (at first: 90.6 / 50.9 / 94.9 / 95.6 / 94.7 %). A unit test fails when any number
-  of either set drops below its floor.
+  A held-out set (`bench/holdout`, now 61 questions and 124 pages), written by a reviewer after the first round of
+  tuning, is evaluated alongside it (`--set` picks one set). It is not untouched: four rules were narrowed after its
+  first measurement, and four reviewer probes were added to it and handled later, so its first measurement is the
+  unbiased one: precision 90.6 %, recall 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1 94.7 % (57 questions).
+  Now: 95.6 / 70.5 / 96.8 / 96.7 / 96.7 %. A unit test fails when any number of either set drops below its floor.
 
 ### Changed
 - `web_research` relevance, measured with the new benchmark (off-topic filter precision 78.4 → 92.3 %, recall
@@ -38,7 +39,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     Indian, Colombia not Columbia) nor matches a shorter page word (capital is not capita; nüfusu ~ nüfus still
     does), the German frame word is dropped only from a question that reads as German, "used", "matter" and
     "mean" frame a question only as verbs ("used cars" keeps "used"), and names compare without hyphens or dashes
-    (Wi-Fi = WiFi) with U+2010/U+2011 read as "-".
+    (Wi-Fi = WiFi) with U+2010/U+2011 read as "-";
+  - review #24: each language's frame words apply only to a question in that language (recognised by
+    `question_language` or, when too short, by one of its own function words), so Spanish "usa" no longer drops the
+    USA from "population of the USA in 2023" and Italian "serve" no longer drops the English verb; the question's
+    names are picked before frame words are removed and are never frame words, and a page writing "US" or "United
+    States" matches the name "USA" (likewise "UK"); English "matter", "mean" and "used" are frame words only after an
+    auxiliary ("why does it matter", "what does X mean", "is X used for") or in "used for/to/as", so "Who discovered
+    dark matter?" and "How to calculate the mean in Excel" keep them. The reviewer's probes were added to the
+    held-out set (two of them, dark matter and the mean in Excel, are still misses: the off-topic page shares two of
+    three terms). Benchmark unchanged; held-out (61 questions) precision 95.3 → 95.6 %, recall 67.2 → 70.5 %,
+    on-topic kept 96.8 %, recall@3 96.7 %, hit@1 93.4 → 96.7 %.
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   internationalised names are compared in punycode; exclusion wins). Engines that support it get `site:` /
@@ -47,6 +58,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   cannot match. Results are always post-filtered, `web_research` filters candidates before reading, and an
   empty scoped result says why (how many results were filtered out, or that every included domain is excluded).
   The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
+- Domain scoping, review #24: internationalised names follow IDNA2008 instead of Python's IDNA2003 codec
+  (`straße.de` is no longer `strasse.de`, Greek final ς no longer σ); a name with invisible joiners (ZWJ, ZWNJ), a
+  soft hyphen or other characters a hostname cannot have is rejected instead of having them silently deleted, and an
+  IP address gets a clear error. `web_research` no longer cites a page whose redirect leaves the domain scope: it is
+  listed as unread ("redirected outside the domain scope"). DuckDuckGo's per-site queries (up to 3, still one after
+  another) return the results of the finished ones after 12.5 s instead of all being lost to the 15-second backend
+  deadline, and the search cache key no longer depends on the order of the domains.
 
 ### Security
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.

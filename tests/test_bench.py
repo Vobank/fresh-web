@@ -28,9 +28,10 @@ MINIMUM = {
     "recall_at_3": 0.93,
     "hit_at_1": 0.97,
 }
-# Held-out set, measured when it was added (relevance rules of 0c4c668): precision 90.6 %, recall 50.9 %,
-# on-topic kept 94.9 %, recall@3 95.6 %, hit@1 94.7 %. After the rules were narrowed: precision 95.2 %,
-# recall 70.2 %, on-topic kept 96.6 %, recall@3 96.5 %, hit@1 94.7 %; each floor allows one more miss.
+# Held-out set, measured when it was added (57 questions, relevance rules of 0c4c668): precision 90.6 %, recall
+# 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1 94.7 %. After the rules were narrowed: precision 95.2 %,
+# recall 70.2 %, on-topic kept 96.6 %, recall@3 96.5 %, hit@1 94.7 %; each floor allows one more miss. With the
+# four review #24 probes (61 questions) and the frame-word rules of that review: 95.6 / 70.5 / 96.8 / 96.7 / 96.7 %.
 MINIMUM_HOLDOUT = {
     "filter_precision": 0.93,
     "filter_recall": 0.68,
