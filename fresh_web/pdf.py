@@ -24,7 +24,11 @@ from typing import Dict, List, Optional, Set, Tuple
 _STREAM_KW = re.compile(rb"(?<![A-Za-z])stream\r?\n")
 _DICT_LOOKBACK = 4096  # a stream dictionary longer than this is not a text content stream
 _MAX_CANDIDATES = 20000  # "stream" keywords examined, accepted or not
-_MAX_STREAMS = 3000
+_MAX_STREAMS = 3000  # streams that may draw page text (fonts, images, forms and object streams do not count)
+# Streams that never hold page text: images, form XObjects (link/annotation appearances), metadata,
+# object and xref streams, embedded files and font programs (/Length1-3 headers, compact font formats).
+_NOT_CONTENT = re.compile(rb"/(?:Subtype\s*/(?:Image|XML|Type1C|CIDFontType0C|OpenType)\b"
+                          rb"|Type\s*/(?:XObject|XRef|EmbeddedFile|Metadata|ObjStm)\b|Length[123]\b|FontFile)")
 _MAX_OUT = 4_000_000
 _TIME_BUDGET = 2.0  # seconds for one document
 
@@ -228,6 +232,7 @@ class PdfText:
     created: str = ""  # ISO 8601 from /Info /CreationDate, or ""
     modified: str = ""
     page_order: bool = True  # False: the page tree could not be followed; text is in file order
+    truncated: bool = False  # True: a size or time limit cut the text short
 
 
 @dataclass
@@ -243,8 +248,11 @@ class _Objects:
 
     def __init__(self, data: bytes, streams: List[_Stream], deadline: float) -> None:
         self.data = data
+        self.deadline = deadline
         self.offsets: Dict[int, int] = {}
         self.stream_of: Dict[int, _Stream] = {}
+        self.not_stream: Set[int] = set()
+        self.lazy = 0  # streams located from their object offset (past the end of the scan)
         starts = [s.start for s in streams]
         for s in streams:
             if s.num is not None:
@@ -289,6 +297,26 @@ class _Objects:
                 if num not in self.offsets and num not in self.packed:
                     start = base + off
                     self.packed[num] = (raw, start, max(start, base + min(nxt, off + _MAX_OBJECT)))
+
+    def stream(self, num: int) -> Optional[_Stream]:
+        """The stream object *num*: from the scan, or located from the object's offset when the scan stopped
+        before reaching it (a page's /Contents after thousands of other streams)."""
+        found = self.stream_of.get(num)
+        if found is not None or num in self.not_stream:
+            return found
+        off = self.offsets.get(num)
+        if off is not None and self.lazy < _MAX_STREAMS and time.monotonic() <= self.deadline:
+            self.lazy += 1
+            data = self.data
+            m = _STREAM_KW.search(data, off, off + _DICT_LOOKBACK)
+            if m and data.find(b"endobj", off, m.start()) < 0:
+                header = _stream_dict(data, m.start())
+                end = data.find(b"endstream", m.end())
+                if header is not None and end >= 0:
+                    found = self.stream_of[num] = _Stream(m.end(), end, header, num)
+                    return found
+        self.not_stream.add(num)
+        return None
 
     def body(self, num: int) -> bytes:
         """The object's text up to ``endobj``/``stream`` (bounded), or b"" if unknown."""
@@ -517,7 +545,7 @@ class _Fonts:
         if ref:
             ref_num = int(ref.group(1))
             cmap = self.cmaps.get(ref_num)
-            stream = objs.stream_of.get(ref_num)
+            stream = objs.stream(ref_num) if cmap is None else None
             if cmap is None and stream is not None and self.cmap_budget > 0:
                 raw = _decode(objs.data[stream.start:stream.end], stream.header, min(_MAX_CMAP, self.cmap_budget))
                 self.cmap_budget -= len(raw or b"") + 1024
@@ -560,23 +588,24 @@ def _shared_table(objs: "_Objects", fonts: _Fonts) -> FontTable:
 
 
 def _page_streams(objs: _Objects, deadline: float,
-                  fonts: Optional[_Fonts] = None) -> List[Tuple[_Stream, Dict[bytes, FontTable]]]:
+                  fonts: Optional[_Fonts] = None) -> Tuple[List[Tuple[_Stream, Dict[bytes, FontTable]]], bool]:
     """Content streams in page order, following /Root → /Pages → /Kids → /Contents, each with its page's
-    fonts (resources inherited from /Pages nodes); *fonts* collects the font tables."""
+    fonts (resources inherited from /Pages nodes); *fonts* collects the font tables. The flag is False when a
+    limit stopped the walk before the last page."""
     roots = _REF.findall(b"".join(re.findall(rb"/Root\s+\d{1,10}\s+\d{1,5}\s+R", objs.data[-65536:])))
     if not roots:
         roots = _REF.findall(b"".join(re.findall(rb"/Root\s+\d{1,10}\s+\d{1,5}\s+R", objs.data)))
     if not roots:
-        return []
+        return [], True
     pages = _refs_value(objs, objs.body(int(roots[-1])), b"Pages")
     fonts = fonts or _Fonts(objs, deadline)
     out: List[Tuple[_Stream, Dict[bytes, FontTable]]] = []
     seen: Set[int] = set()
     stack: List[Tuple[int, bytes]] = [(num, b"") for num in reversed(pages[:1])]  # (node, inherited /Resources)
     visited = 0
-    while stack and visited < _MAX_PAGES * 2 and len(out) < _MAX_STREAMS:
-        if visited & 0x1F == 0 and time.monotonic() > deadline:
-            break
+    while stack:
+        if visited >= _MAX_PAGES * 2 or len(out) >= _MAX_STREAMS or (visited & 0x1F == 0 and time.monotonic() > deadline):
+            return out, False
         num, inherited = stack.pop()
         if num in seen:
             continue  # a cycle in a hostile page tree
@@ -588,10 +617,10 @@ def _page_streams(objs: _Objects, deadline: float,
         if kids and not re.search(rb"/Type\s*/Page\b", body):
             stack.extend((kid, resources) for kid in reversed(kids[:_MAX_PAGES]))
             continue
-        contents = [s for s in (objs.stream_of.get(ref) for ref in _refs_value(objs, body, b"Contents")) if s is not None]
+        contents = [s for s in (objs.stream(ref) for ref in _refs_value(objs, body, b"Contents")[:_MAX_STREAMS]) if s is not None]
         page_fonts = fonts.page(resources) if contents else {}
         out.extend((s, page_fonts) for s in contents)
-    return out
+    return out, True
 
 
 def _info_string(objs: _Objects, info: bytes, key: bytes) -> str:
@@ -629,23 +658,24 @@ def _pdf_date(value: str) -> str:
 
 
 def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]]], deadline: float,
-             shared: Optional[FontTable] = None) -> Tuple[str, int]:
-    """Text of the content streams among *candidates* (each with its page's fonts), in that order, and how
-    many streams gave text. *shared* decodes text whose fonts are unknown (file order)."""
+             shared: Optional[FontTable] = None) -> Tuple[str, int, bool]:
+    """Text of the content streams among *candidates* (each with its page's fonts), in that order, how
+    many streams gave text, and False when a size or time limit stopped the reading early. *shared* decodes
+    text whose fonts are unknown (file order)."""
     pieces: List[str] = []
     total = 0
     decoded = 0
+    complete = True
     font: List[Optional[FontTable]] = [None]
     page_fonts: Optional[Dict[bytes, FontTable]] = None
     for s, fonts in candidates:
         if fonts is not page_fonts:  # a new page: no current font yet
             page_fonts, font = fonts, [None if fonts else shared]
         if total > _MAX_OUT or time.monotonic() > deadline:
+            complete = False
             break
         header = s.header
-        if re.search(rb"/(Subtype\s*/(Image|XML)|Type\s*/(XObject|XRef|EmbeddedFile|Metadata|ObjStm))", header):
-            continue
-        if re.search(rb"/Length1|/FontFile|/Subtype\s*/Type1C|/Subtype\s*/CIDFontType0C|/Subtype\s*/OpenType", header):
+        if _NOT_CONTENT.search(header):
             continue
         raw = _decode(data[s.start:s.end], header)
         if raw is None or b"BT" not in raw:
@@ -655,10 +685,12 @@ def _collect(data: bytes, candidates: List[Tuple[_Stream, Dict[bytes, FontTable]
             pieces.append(text)
             total += len(text)
             decoded += 1
+    if time.monotonic() > deadline:
+        complete = False  # the last stream may have been cut by the budget
     joined = "".join(pieces)
     joined = re.sub(r"[ \t]+", " ", joined)
     joined = re.sub(r" *\n *", "\n", joined)
-    return re.sub(r"\n{3,}", "\n\n", joined).strip(), decoded
+    return re.sub(r"\n{3,}", "\n\n", joined).strip(), decoded, complete
 
 
 def _first_page_title(data: bytes, ordered: List[Tuple[_Stream, Dict[bytes, FontTable]]], deadline: float) -> str:
@@ -706,11 +738,14 @@ def extract_pdf(data: bytes) -> Optional[PdfText]:
     deadline = time.monotonic() + _TIME_BUDGET
     streams: List[_Stream] = []
     pos = 0
+    content = 0  # streams that may draw text: only these count against _MAX_STREAMS
+    scanned = False  # True once the scan reached the end of the file
     for _ in range(_MAX_CANDIDATES):
-        if len(streams) > _MAX_STREAMS or time.monotonic() > deadline:
+        if content >= _MAX_STREAMS or time.monotonic() > deadline:
             break
         m = _STREAM_KW.search(data, pos)
         if m is None:
+            scanned = True
             break
         pos = m.end()
         header = _stream_dict(data, m.start())
@@ -718,23 +753,31 @@ def extract_pdf(data: bytes) -> Optional[PdfText]:
             continue
         end = data.find(b"endstream", m.end())
         if end < 0:
+            scanned = True
             break
         pos = end + 9  # streams do not nest: the next one starts after this endstream
         obj_kw = data.rfind(b"obj", max(0, m.start() - _DICT_LOOKBACK), m.start())
         num = _OBJ_TAIL.search(data, max(0, obj_kw - 30), obj_kw + 3) if obj_kw >= 0 else None
         streams.append(_Stream(m.end(), end, header, int(num.group(1)) if num else None))
+        if not _NOT_CONTENT.search(header):
+            content += 1
+    else:
+        scanned = _STREAM_KW.search(data, pos) is None
 
     objs = _Objects(data, streams, deadline)
     fonts = _Fonts(objs, deadline)
-    ordered = _page_streams(objs, deadline, fonts)
-    joined, decoded = _collect(data, ordered, deadline) if ordered else ("", 0)
+    ordered, walked = _page_streams(objs, deadline, fonts)
+    joined, decoded, complete = _collect(data, ordered, deadline) if ordered else ("", 0, True)
     page_order = _readable(joined)
     if not page_order:  # no usable page tree (or its streams are unreadable): every stream in file order
         no_fonts: Dict[bytes, FontTable] = {}
-        joined, decoded = _collect(data, [(s, no_fonts) for s in streams], deadline, _shared_table(objs, fonts))
+        joined, decoded, complete = _collect(data, [(s, no_fonts) for s in streams], deadline, _shared_table(objs, fonts))
+        complete = complete and scanned
+    else:
+        complete = complete and walked
     if not _readable(joined):
         return None
-    result = PdfText(joined, page_order=page_order or decoded <= 1)
+    result = PdfText(joined, page_order=page_order or decoded <= 1, truncated=not complete)
     info_ref = re.findall(rb"/Info\s+(\d{1,10})\s+\d{1,5}\s+R", data[-65536:]) or re.findall(
         rb"/Info\s+(\d{1,10})\s+\d{1,5}\s+R", data)
     if info_ref:

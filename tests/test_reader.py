@@ -425,6 +425,46 @@ class PdfTests(unittest.TestCase):
                                                     + body * 2 + b") Tj ET")])
         self.assertEqual(extract_pdf(long_title).title, "")
 
+    def test_many_non_text_streams_do_not_hide_later_pages(self):
+        # RFC 9110's PDF has 3,500 form XObjects (empty link appearances) before most page content: counting
+        # them against the stream cap dropped the Abstract and the first sections without a word.
+        tree = [(1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [3 0 R 5 0 R] >>", None),
+                (3, b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>", None),
+                (4, b"", b"BT (Abstract: the first page of the document comes first.) Tj ET")]
+        junk = [(100 + i, b"<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 4 >>\nstream\n q Q\nendstream", None)
+                for i in range(1800)]
+        junk += [(2000 + i, b"<< /Subtype /Image /Width 1 /Height 1 /Length 1 >>\nstream\nx\nendstream", None) for i in range(1300)]
+        last = [(5, b"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>", None),
+                (6, b"", b"BT (The second page closes the document.) Tj ET")]
+        result = extract_pdf(build_pdf(junk + tree + last, compress=False))
+        self.assertEqual(result.text.splitlines(), ["Abstract: the first page of the document comes first.",
+                                                    "The second page closes the document."])
+        self.assertFalse(result.truncated)
+        # More streams that could hold text than the scan takes: the page's content is found from its object offset.
+        cmaps = [(2000 + i, b"", b"begincmap endcmap") for i in range(3100)]
+        result = extract_pdf(build_pdf(cmaps + tree + last, compress=False))
+        self.assertIn("The second page closes the document.", result.text)
+        self.assertTrue(result.page_order)
+        self.assertFalse(result.truncated)
+
+    def test_cut_text_is_flagged(self):
+        from fresh_web import pdf
+
+        kids = b" ".join(b"%d 0 R" % (10 + 2 * i) for i in range(pdf._MAX_STREAMS + 5))
+        objects = [(1, b"<< /Type /Catalog /Pages 2 0 R >>", None), (2, b"<< /Type /Pages /Kids [" + kids + b"] >>", None)]
+        for i in range(pdf._MAX_STREAMS + 5):
+            objects.append((10 + 2 * i, b"<< /Type /Page /Parent 2 0 R /Contents %d 0 R >>" % (11 + 2 * i), None))
+            objects.append((11 + 2 * i, b"", b"BT (Page number %d of a very long document.) Tj ET" % i))
+        data = build_pdf(objects, compress=False)
+        result = extract_pdf(data)
+        self.assertIn("Page number 0 of", result.text)
+        self.assertNotIn("Page number %d of" % (pdf._MAX_STREAMS + 4), result.text)
+        self.assertTrue(result.truncated)
+        r = Reader(test_config(), FakeFetcher({"https://p.test/long.pdf": (200, {"Content-Type": "application/pdf"}, data)}),
+                   DiskCache(None, enabled=False))
+        self.assertTrue(any(n.startswith("PDF truncated") for n in r.read("https://p.test/long.pdf").notes))
+        self.assertFalse(extract_pdf(make_pdf([b"A short document that the parser reads in full."])).truncated)
+
     def test_pdf_dates(self):
         from fresh_web.pdf import _pdf_date
 

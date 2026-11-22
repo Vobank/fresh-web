@@ -274,6 +274,9 @@ class Reader:
                 if not extracted.page_order:
                     notes.append("the PDF's page tree could not be followed; text is in file order, "
                                  "which may differ from page order")
+                if extracted.truncated:
+                    notes.append("PDF truncated: the document is too large or complex for the built-in parser's "
+                                 "limits; text after some point is missing")
                 page.title = collapse_ws(clean(extracted.title))[:200]
                 for attr, value in (("published", extracted.created), ("modified", extracted.modified)):
                     dt = parse_date(value)
