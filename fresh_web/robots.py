@@ -28,7 +28,8 @@ log = logging.getLogger("fresh_web.robots")
 
 AGENT_TOKEN = "fresh-web"
 _TTL = 6 * 3600
-_UNREACHABLE_TTL = 600  # robots.txt failed with 5xx or a network error: refuse, retry after 10 minutes
+_UNREACHABLE_TTL = 120  # robots.txt answered 5xx or timed out: refuse that origin, ask again after 2 minutes
+_ROBOTS_TIMEOUT = 8.0  # seconds one robots.txt download may take
 _MAX_RULES = 10000
 _UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 _ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
@@ -149,16 +150,27 @@ def build_parser(text: Optional[str]) -> RobotsRules:
 
 
 class _Unreachable(Exception):
-    """robots.txt answered with a 5xx status or could not be fetched at all."""
+    """robots.txt answered with a 5xx status, or did not answer within the full robots timeout."""
+
+
+def _duration(seconds: float) -> str:
+    seconds = max(1, int(seconds + 0.999))
+    if seconds < 90:
+        return f"{seconds} s"
+    return f"{(seconds + 30) // 60} min"
 
 
 class RobotsPolicy:
     """Fetches and caches robots.txt per origin.
 
     Policy (RFC 9309 2.3.1): 2xx -> its rules apply; 4xx (or an HTML page instead of robots.txt) ->
-    allow all; 5xx / network failure -> "unreachable": assume complete disallow for that origin, but
-    remember it only for ten minutes (in memory, not on disk), so a robots.txt server hiccup does not
-    lock the site out for the six hours a real robots.txt is cached.
+    allow all; 5xx, or no answer within the full robots timeout -> "unreachable": assume complete
+    disallow for that origin, but remember it only for two minutes (in memory, not on disk), so a
+    robots.txt server hiccup does not lock the site out for the six hours a real robots.txt is cached.
+
+    A DNS, connection or TLS failure is not a robots.txt answer: it is raised as the page's own
+    error (the page lives on the same host), and nothing is remembered. A timeout on a robots.txt
+    request that only had the rest of a page's budget is likewise the page's timeout, not remembered.
     """
 
     def __init__(self, cache: DiskCache, enabled: bool = True) -> None:
@@ -169,18 +181,21 @@ class RobotsPolicy:
         self._lock = threading.Lock()
 
     def check(self, url: str, max_wait: float) -> Optional[str]:
-        """Return None if *url* may be fetched, or a human-readable reason if not."""
+        """Return None if *url* may be fetched, or a human-readable reason if not.
+
+        Raises the robots.txt request's FetchError when the host cannot be reached at all.
+        """
         if not self.enabled or self.fetcher is None:
             return None
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}".lower()
-        parser, why = self._parser(origin, max_wait)
+        if (parts.path or "/") == "/robots.txt":
+            return None
+        parser, why, left = self._parser(origin, max_wait)
         if parser is None:
-            if (parts.path or "/") == "/robots.txt":
-                return None
             return (
                 f"robots.txt at {origin} could not be fetched ({why}); RFC 9309 says to treat the whole site as "
-                f"disallowed until it can be, so this host is skipped for {_UNREACHABLE_TTL // 60} minutes "
+                f"disallowed until it can be, so this host is skipped for another {_duration(left)} "
                 "(the operator can set FRESH_WEB_ROBOTS=ignore)"
             )
         if parser.can_fetch(AGENT_TOKEN, url):
@@ -190,13 +205,13 @@ class RobotsPolicy:
             "(the operator can set FRESH_WEB_ROBOTS=ignore)"
         )
 
-    def _parser(self, origin: str, max_wait: float) -> Tuple[Optional[RobotsRules], str]:
-        """The origin's rules, or (None, reason) while its robots.txt is unreachable."""
+    def _parser(self, origin: str, max_wait: float) -> Tuple[Optional[RobotsRules], str, float]:
+        """The origin's rules, or (None, reason, seconds left) while its robots.txt is unreachable."""
         now = time.time()
         with self._lock:
             hit = self._mem.get(origin)
             if hit and now - hit[0] < hit[1]:
-                return hit[2], hit[3]
+                return hit[2], hit[3], hit[1] - (now - hit[0])
         cached = self.cache.get("robots", origin, _TTL)
         ttl, why = float(_TTL), ""
         parser: Optional[RobotsRules]
@@ -214,26 +229,36 @@ class RobotsPolicy:
             self._mem[origin] = (now, ttl, parser, why)
             if len(self._mem) > 1024:
                 self._mem.pop(next(iter(self._mem)))
-        return parser, why
+        return parser, why, ttl
 
     def _download(self, origin: str, max_wait: float) -> Optional[str]:
-        """robots.txt text, None when there is none (4xx: allow all), or _Unreachable (5xx, network)."""
+        """robots.txt text; None when there is none (4xx: allow all); _Unreachable for 5xx or a full timeout.
+
+        DNS, connection and TLS failures, and a timeout cut short by the page's budget, are raised as
+        the FetchError itself.
+        """
         from .fetcher import FetchError  # local import avoids a cycle
 
         assert self.fetcher is not None
+        timeout = min(_ROBOTS_TIMEOUT, max(1.0, max_wait))
         try:
             resp = self.fetcher.get(
                 origin + "/robots.txt",
                 check_robots=False,
                 pace=False,  # one robots.txt per origin per 6h; don't delay the real request
                 max_bytes=500_000,
-                timeout=min(8.0, max(1.0, max_wait)),
+                timeout=timeout,
                 headers={"Accept": "text/plain,*/*;q=0.5"},
             )
         except FetchError as exc:
-            if exc.kind in ("network", "timeout", "tls"):
-                log.info("robots.txt for %s unreachable (%s): disallowing for now", origin, exc)
-                raise _Unreachable(f"{exc.kind}: {exc}") from None
+            if exc.kind == "timeout" and timeout >= _ROBOTS_TIMEOUT:
+                log.info("robots.txt for %s timed out after %.0fs: disallowing for now", origin, timeout)
+                raise _Unreachable(f"no answer within {timeout:.0f} s") from None
+            if exc.kind == "timeout":
+                raise FetchError("timeout", f"robots.txt at {origin} did not answer within the {timeout:.1f} s "
+                                            "left of this request's time budget") from None
+            if exc.kind in ("network", "tls"):
+                raise  # the page is on the same host: report the real failure, remember nothing
             log.info("robots.txt for %s unavailable (%s): allowing", origin, exc)
             return None  # e.g. too many redirects or a private address: "unavailable" in RFC 9309 terms
         if resp.status >= 500:

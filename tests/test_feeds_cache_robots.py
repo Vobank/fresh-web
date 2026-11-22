@@ -167,32 +167,69 @@ class RobotsTests(unittest.TestCase):
         fetcher = FakeFetcher({
             "https://err.test/robots.txt": (503, {"Content-Type": "text/html"}, b"busy"),
             "https://gone.test/robots.txt": (410, {"Content-Type": "text/plain"}, b"gone"),
-            "https://tls.test/robots.txt": FetchError("tls", "tls.test: TLS error: CERTIFICATE_VERIFY_FAILED"),
             "https://loop.test/robots.txt": FetchError("redirects", "too many redirects (>5)"),
         })
         with temp_dir() as d:
             disk = DiskCache(Path(d))
             policy = RobotsPolicy(disk)
             policy.fetcher = fetcher
-            # RFC 9309 2.3.1.4: 5xx and network errors -> complete disallow; 4xx -> allow all.
+            # RFC 9309 2.3.1.4: 5xx -> complete disallow; 4xx -> allow all.
             reason = policy.check("https://err.test/page", 5)
             self.assertIn("could not be fetched (HTTP 503)", reason)
-            self.assertIn("10 minutes", reason)
-            self.assertIn("could not be fetched (tls:", policy.check("https://tls.test/page", 5))
-            self.assertIn("could not be fetched (network:", policy.check("https://down.test/page", 5))  # no route
+            self.assertIn("skipped for another 2 min", reason)
             self.assertIsNone(policy.check("https://gone.test/page", 5))
             self.assertIsNone(policy.check("https://loop.test/page", 5))
             self.assertIsNone(policy.check("https://err.test/robots.txt", 5))
             calls = len(fetcher.calls)
-            self.assertIsNotNone(policy.check("https://err.test/other", 5))
+            # remembered, and the message counts down
+            at, ttl, rules, why = policy._mem["https://err.test"]
+            policy._mem["https://err.test"] = (at - 75, ttl, rules, why)
+            self.assertIn("skipped for another 45 s", policy.check("https://err.test/other", 5))
             self.assertEqual(len(fetcher.calls), calls)  # remembered ...
             self.assertIsNone(disk.get("robots", "https://err.test", robots._TTL))  # ... in memory only
-            # ten minutes later the robots.txt is asked for again; now it answers
-            at, ttl, rules, why = policy._mem["https://err.test"]
+            # two minutes later the robots.txt is asked for again; now it answers
             policy._mem["https://err.test"] = (at - robots._UNREACHABLE_TTL - 1, ttl, rules, why)
             fetcher.routes["https://err.test/robots.txt"] = (200, {"Content-Type": "text/plain"}, b"User-agent: *\nDisallow: /x\n")
             self.assertIsNone(policy.check("https://err.test/page", 5))
             self.assertEqual(len(fetcher.calls), calls + 1)
+
+    def test_network_and_tls_failures_are_the_pages_own_error(self):
+        # DNS/connection/TLS failures are not a robots.txt answer: the page (same host) gets that error,
+        # with no robots wording and no FRESH_WEB_ROBOTS advice, and nothing is remembered.
+        tls = FetchError("tls", "tls.test: TLS certificate could not be verified (unable to get local issuer certificate)")
+        fetcher = FakeFetcher({"https://tls.test/robots.txt": tls})
+        policy = RobotsPolicy(DiskCache(None, enabled=False))
+        policy.fetcher = fetcher
+        with self.assertRaises(FetchError) as caught:
+            policy.check("https://tls.test/page", 10)
+        self.assertEqual(caught.exception.kind, "tls")
+        self.assertNotIn("FRESH_WEB_ROBOTS", str(caught.exception))
+        with self.assertRaises(FetchError) as caught:
+            policy.check("https://down.test/page", 10)  # no route: a network error
+        self.assertEqual(caught.exception.kind, "network")
+        self.assertEqual(policy._mem, {})
+        fetcher.routes["https://down.test/robots.txt"] = (200, {"Content-Type": "text/plain"}, b"User-agent: *\nAllow: /\n")
+        self.assertIsNone(policy.check("https://down.test/page", 10))  # the host is back: asked again at once
+
+    def test_only_a_full_length_robots_timeout_is_remembered(self):
+        from fresh_web import robots
+
+        fetcher = FakeFetcher({"https://slow.test/robots.txt": FetchError("timeout", "slow.test: timed out")})
+        policy = RobotsPolicy(DiskCache(None, enabled=False))
+        policy.fetcher = fetcher
+        # the page had only 3 s left: a timeout on that budget is the page's timeout, not a robots verdict
+        with self.assertRaises(FetchError) as caught:
+            policy.check("https://slow.test/page", 3)
+        self.assertEqual(caught.exception.kind, "timeout")
+        self.assertIn("left of this request's time budget", str(caught.exception))
+        self.assertEqual(fetcher.calls[-1][1]["timeout"], 3)
+        self.assertEqual(policy._mem, {})
+        # with a full budget robots.txt gets its own 8 s; no answer in that time -> disallow for 2 minutes
+        reason = policy.check("https://slow.test/page", 15)
+        self.assertEqual(fetcher.calls[-1][1]["timeout"], robots._ROBOTS_TIMEOUT)
+        self.assertIn("no answer within 8 s", reason)
+        self.assertIn("skipped for another 2 min", reason)
+        self.assertIn("https://slow.test", policy._mem)
 
     def test_rfc9309_wildcards_and_end_anchor(self):
         p = build_parser("User-agent: *\nDisallow: /*.pdf$\nDisallow: /search*q=\nDisallow: /tmp/*/cache\n")
