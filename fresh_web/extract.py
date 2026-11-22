@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from itertools import islice
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Union
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 from .dates import date_from_url
 from .htmldom import BLOCK, Document, Node, parse_html
@@ -207,16 +207,18 @@ def _prune(doc: Document) -> int:
     tlen = _TextLen(doc.root)
     total = max(1, tlen(body))
     hidden = 0
-    stack: List[Node] = [doc.root]
+    # Inside <pre>/<code> class names are syntax-highlighting tokens ("token comment", "hljs-comment"),
+    # not page furniture, and brackets are code: neither heuristic applies there.
+    stack: List[Tuple[Node, bool]] = [(doc.root, False)]
     while stack:
-        node = stack.pop()
+        node, in_code = stack.pop()
         # Each parent's child list is rebuilt once: removing children one by one (list.remove)
         # made pages with many junk siblings quadratic.
         kept: List[Union[Node, str]] = []
         dropped = False
         for child in node.children:
             if not isinstance(child, Node):
-                if dropped and kept and isinstance(kept[-1], str):
+                if dropped and not in_code and kept and isinstance(kept[-1], str):
                     # Brackets that only held the removed element ("[<span class=subscription>$</span>]")
                     # would be left behind empty: drop them as well.
                     before, after = kept[-1].rstrip(), child.lstrip()
@@ -226,6 +228,7 @@ def _prune(doc: Document) -> int:
                 dropped = False
                 continue
             tag = child.tag
+            code = in_code or tag in ("pre", "code")
             drop = False
             if is_hidden(child):
                 if tlen(child):
@@ -235,7 +238,7 @@ def _prune(doc: Document) -> int:
                 drop = True
             elif tag == "header" and not any(a.tag in ("article", "main") for a in child.ancestors()):
                 drop = True
-            elif tag not in ("html", "body", "main", "article") and _junk_by_name(child) \
+            elif not code and tag not in ("html", "body", "main", "article") and _junk_by_name(child) \
                     and tlen(child) < 0.4 * total:
                 drop = True
             elif tag in ("ul", "ol") and _nav_like_list(child, total, tlen):
@@ -246,7 +249,7 @@ def _prune(doc: Document) -> int:
                 continue
             kept.append(child)
             dropped = False
-            stack.append(child)
+            stack.append((child, code))
         if len(kept) != len(node.children):
             node.children = kept
     return hidden

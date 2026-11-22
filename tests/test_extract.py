@@ -191,6 +191,22 @@ class RenderingDetailTests(unittest.TestCase):
         self.assertEqual(self.render('<p>Read on (<a class="share" href="/s">Share</a>) and [keep] this.</p>'),
                          "Read on and [keep] this.")
 
+    def test_highlighted_code_keeps_comment_tokens_and_brackets(self):
+        # Prism/Docusaurus and highlight.js mark comments "token comment" / "hljs-comment": inside
+        # <pre>/<code> that is a token class, not a page comment section, and brackets are code.
+        prism = ('<pre class="prism-code language-js"><code><span class="token keyword">const</span> x '
+                 '<span class="token operator">=</span> <span class="token function">load</span>'
+                 '<span class="token punctuation">(</span><span class="token comment">/* defaults */</span>'
+                 '<span class="token punctuation">)</span>; <span class="token comment">// read config</span></code></pre>')
+        self.assertIn("const x = load(/* defaults */); // read config", self.render(prism))
+        hljs = ('<pre><code class="hljs language-python">x = load(<span class="hljs-comment"># inline</span>)\n'
+                '<span class="hljs-comment"># keep me</span>\nprint(x)</code></pre>')
+        self.assertIn("x = load(# inline)\n# keep me\nprint(x)", self.render(hljs))
+        inline = '<p>Call <code>f(<span class="comment">x</span>)</code> now.</p>'
+        self.assertIn("f(x)", self.render(inline))
+        # outside code the heuristics still apply
+        self.assertEqual(self.render('<p>Text (<span class="comment-count">3</span>) here.</p>'), "Text here.")
+
     def test_item_holding_only_a_nested_list_has_no_empty_marker(self):
         self.assertEqual(self.render("<ul><li><ul><li>item</li><li>two</li></ul></li><li>three</li></ul>"),
                          "- item\n- two\n- three")
