@@ -69,9 +69,17 @@ _LANG_WORDS: Dict[str, Tuple[str, str]] = {
            degli dei nel nella nelle negli sono è stato stata uno una gli ancora oggi ultimo ultima più molto anche
            questo questa questi queste quello quella""",
            "il la le lo ha si di da con per tra fra al del alla un mi ti ci"),
+    # Turkish and Polish, also as typed without diacritics ("nasil", "kac", "ktory", "sie").
+    "tr": ("""kaç kaçtır kac kactir nedir neresi neresidir nelerdir hangi hangisi nasıl nasil mı mü mıdır midir
+           nerede neden için icin ile bir şu daha kadar olan olarak gibi veya""",
+           "ne bu en kim mi mu ve da ki zaman"),
+    "pl": ("""kto gdzie kiedy czy są ile ilu jaki jaka jakie jakiej jakim który która które którego ktory ktora ktore
+           dlaczego się sie oraz czym""",
+           "na do po co jak od dla jest ma nie"),
 }
 # Letters that mark a text as the language ("población", "l'été", "população", "Größe", "perché").
-_LANG_LETTERS = {"es": "ñáéíóú¿¡", "fr": "àâçèéêëîïôûùœ", "pt": "ãõçáâêéíóôú", "de": "äöüß", "it": "àèéìòù"}
+_LANG_LETTERS = {"es": "ñáéíóú¿¡", "fr": "àâçèéêëîïôûùœ", "pt": "ãõçáâêéíóôú", "de": "äöüß", "it": "àèéìòù",
+                 "tr": "çğıöşü", "pl": "ąćęłńóśźż"}
 _LANG_OF: Dict[str, List[Tuple[str, bool]]] = {}  # word -> [(language, ambiguous)]
 for _lang, (_plain, _ambiguous) in _LANG_WORDS.items():
     STOPWORDS.update(_plain.split())
@@ -255,9 +263,18 @@ def _fold(w: str) -> str:
     return "".join(out)
 
 
+# Turkish case and copula suffixes written after an apostrophe on proper names ("İstanbul'un",
+# "Ankara'nın", "Türkiye'de", "İzmir'den", "Ankara'dır").
+_TR_SUFFIXES = set(
+    """u ü ı i un ün ın in nun nün nın nin yu yü yı yi a e ya ye na ne da de ta te nda nde dan den tan ten ndan
+    nden la le yla yle dır dir dur dür tır tir tur tür deki daki teki taki ndaki ndeki lar ler ları leri dı di""".split()
+)
+
+
 def _normalize_word(raw: str) -> str:
-    """Drop an English possessive ("python's" → "python", "users'" → "users") and a French or Italian
-    elided article ("l'australie" → "australie", "qu'est-ce" → "est-ce"); trim edge punctuation."""
+    """Drop an English possessive ("python's" → "python", "users'" → "users"), a French or Italian
+    elided article ("l'australie" → "australie", "qu'est-ce" → "est-ce") and a Turkish suffix after an
+    apostrophe ("istanbul'un" → "istanbul"); trim edge punctuation."""
     w = raw
     if "'" in w:
         if w.endswith("'s"):
@@ -265,6 +282,8 @@ def _normalize_word(raw: str) -> str:
         head, _, tail = w.partition("'")
         if tail and head in _ELISION:
             w = tail
+        elif len(head) >= 2 and tail in _TR_SUFFIXES:
+            w = head
     return w.strip(".'-")
 
 

@@ -184,6 +184,35 @@ class TextTests(unittest.TestCase):
                 ("Hà Nội population", "Ha Noi population", "Ha Noi has a population of 8.4 million people.")):
             self.assertEqual(coverage(question, title, text), 1.0, question)
 
+    def test_turkish_and_polish_questions(self):
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        for question, terms in (("İstanbul'un nüfusu ne kadar?", ["istanbul", "nufusu"]),
+                                ("Ankara'nın nüfusu kaç?", ["ankara", "nufusu"]),
+                                ("Türkiye'nin başkenti neresidir?", ["turkiye", "baskenti"]),
+                                ("Türkiye'de en büyük şehir hangisi?", ["turkiye", "buyuk", "sehir"]),
+                                ("Ile mieszkańców ma Wrocław?", ["mieszkancow", "wroclaw"]),
+                                ("Ile mieszkancow ma Wroclaw?", ["mieszkancow", "wroclaw"]),
+                                ("Kto wygrał wybory prezydenckie w Polsce?", ["wygral", "wybory", "prezydenckie", "polsce"])):
+            self.assertEqual(_key_terms(tokenize(question, query=True)), terms, question)
+        self.assertEqual(tokenize("Ankara'nın nüfusu kaç?", query=True), tokenize("Ankara nüfusu", query=True))
+        # Words that are also English stay in English questions; apostrophes outside Turkish suffixes stay.
+        self.assertEqual(tokenize("Kim Jong Un age", query=True), ["kim", "jong", "un", "age"])
+        self.assertEqual(tokenize("Infinite Jest summary", query=True), ["infinite", "jest", "summary"])
+        self.assertEqual(tokenize("CO poisoning symptoms", query=True), ["co", "poisoning", "symptom"])
+        self.assertEqual(tokenize("don't panic"), ["don't", "panic"])
+        self.assertEqual(tokenize("O'Reilly"), ["o'reilly"])
+        self.assertTrue(on_topic(coverage("İstanbul'un nüfusu ne kadar?", "İstanbul - Vikipedi",
+                                          "İstanbul, Türkiye'nin en kalabalık şehridir. İstanbul'un nüfusu 15.655.924 kişidir.")))
+        self.assertTrue(on_topic(coverage("Ankara'nın nüfusu kaç?", "Ankara nüfusu 2025",
+                                          "Ankara nüfusu 2025 yılında 5.910.320 kişi oldu.")))
+        self.assertFalse(on_topic(coverage("Ankara'nın nüfusu kaç?", "İzmir nüfusu 2025",
+                                           "İzmir nüfusu 2025 yılında 4.479.525 kişi oldu.")))
+        self.assertEqual(coverage("Ile mieszkańców ma Wrocław?", "Wrocław – Wikipedia, wolna encyklopedia",
+                                  "Wrocław – miasto w Polsce. Liczba mieszkańców: 674 132 (2023)."), 1.0)
+
     def test_split_passages(self):
         text = "# Heading\n\nShort para one.\n\n" + ("A sentence that goes on. " * 80) + "\n\nTail paragraph here."
         passages = split_passages(text, target=300, hard_max=500)
