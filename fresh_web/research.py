@@ -363,6 +363,14 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     specific = [t for t in content if t not in _GENERIC]
     if len(specific) >= 2:
         content = specific
+    # German writes every noun with a capital: a lower-case word right after the question word is a verb or
+    # an adjective that frames the question ("Wie hoch ist …", "Was regelt die DSGVO?", "Wie alt ist …").
+    german = _DE_FRAME.match(question)
+    if german and (german.group(1) or german.group(3).endswith(("t", "en"))):  # English "Was water …" stays
+        frame = set(tokenize(german.group(3)))
+        specific = [t for t in content if t not in frame]
+        if len(specific) >= 2:
+            content = specific
     # "How does X work?" - the verb is part of the question, not of the topic: a page about X rarely says
     # "works". Dropped when the subject is left ("Wie funktioniert die Wärmepumpe?" → wärmepumpe).
     cjk = _HOW_IT_WORKS_CJK.search(question)
@@ -390,6 +398,8 @@ _HOW_IT_WORKS = frozenset("""work functioning funktioniert funktionieren funktio
 _HOW_IT_WORKS_CJK = re.compile(r"(?:如何|怎么|怎样|怎麼|怎樣)((?:工作|运作|運作|运行|運行)的?)[吗嗎呢]?[？?。!！\s]*$"
                                r"|어떻게\s*((?:작동|동작|작용)(?:하나요|합니까|하나|해요|하는가|할까요|하죠)?)[？?.!\s]*$")
 _HOW_WORDS = frozenset("how wie como comment come jak nasil как як".split())
+_DE_FRAME = re.compile(r"^\W*(?:(?i:(wie|wer|wo|wann|warum|wieso|weshalb|woher|wohin|wozu))|(?i:(was)))"
+                       r"\s+([a-zäöüß][a-zäöüß-]*)(?!\S*')\b")
 # Folded and stemmed forms (see tokenize) of time units a question is framed in and of "used for",
 # "matter", "mean" type verbs, in the supported languages.
 _GENERIC = frozenset("""year yil yili yilinda год году года рік року році rok roku ano anos anno annee jahr jahre

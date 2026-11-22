@@ -102,7 +102,14 @@ class TextTests(unittest.TestCase):
                                 ("What is TEM used for in materials science?", ["tem", "material", "science"]),
                                 ("Istanbul hangi yil fethedildi", ["istanbul", "fethedildi"]),
                                 # kept while fewer than two other terms are left
-                                ("Does size matter?", ["size", "matter"]), ("leap year", ["leap", "year"])):
+                                ("Does size matter?", ["size", "matter"]), ("leap year", ["leap", "year"]),
+                                # German: the lower-case word after the question word frames it
+                                ("Wie hoch ist der höchste Berg Österreichs?", ["hochste", "berg", "osterreich"]),
+                                ("Was regelt die DSGVO?", ["die", "dsgvo"]),
+                                ("Wie alt ist Angela Merkel?", ["angela", "merkel"]),
+                                ("Wo liegt Timbuktu?", ["liegt", "timbuktu"]),
+                                ("Was Brexit a mistake?", ["brexit", "mistake"]),
+                                ("Was water found on Mars?", ["water", "found", "mar"])):
             self.assertEqual(_key_terms(tokenize(question, query=True), question), terms, question)
 
     def test_kana_word_counts_once(self):
