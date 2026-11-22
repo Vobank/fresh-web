@@ -8,6 +8,7 @@ links with absolute URLs) -> tidy.
 from __future__ import annotations
 
 import re
+from itertools import islice
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Union
 
@@ -209,29 +210,35 @@ def _prune(doc: Document) -> int:
     stack: List[Node] = [doc.root]
     while stack:
         node = stack.pop()
-        for child in list(node.children):
+        # Each parent's child list is rebuilt once: removing children one by one (list.remove)
+        # made pages with many junk siblings quadratic.
+        kept: List[Union[Node, str]] = []
+        for child in node.children:
             if not isinstance(child, Node):
+                kept.append(child)
                 continue
             tag = child.tag
+            drop = False
             if is_hidden(child):
                 if tlen(child):
                     hidden += 1
-                child.remove()
+                drop = True
+            elif tag in JUNK_TAGS or child.get("role").lower() in JUNK_ROLES:
+                drop = True
+            elif tag == "header" and not any(a.tag in ("article", "main") for a in child.ancestors()):
+                drop = True
+            elif tag not in ("html", "body", "main", "article") and _junk_by_name(child) \
+                    and tlen(child) < 0.4 * total:
+                drop = True
+            elif tag in ("ul", "ol") and _nav_like_list(child, total, tlen):
+                drop = True
+            if drop:
+                child.parent = None
                 continue
-            if tag in JUNK_TAGS or child.get("role").lower() in JUNK_ROLES:
-                child.remove()
-                continue
-            if tag == "header" and not any(a.tag in ("article", "main") for a in child.ancestors()):
-                child.remove()
-                continue
-            if tag not in ("html", "body", "main", "article") and _junk_by_name(child):
-                if tlen(child) < 0.4 * total:
-                    child.remove()
-                    continue
-            if tag in ("ul", "ol") and _nav_like_list(child, total, tlen):
-                child.remove()
-                continue
+            kept.append(child)
             stack.append(child)
+        if len(kept) != len(node.children):
+            node.children = kept
     return hidden
 
 
@@ -311,7 +318,7 @@ def _pick_main(doc: Document, tlen: _TextLen) -> Node:
 
 
 def _code_lang(node: Node) -> str:
-    for n in [node] + [c for c in node.children if isinstance(c, Node)] + list(node.ancestors())[:2]:
+    for n in [node] + [c for c in node.children if isinstance(c, Node)] + list(islice(node.ancestors(), 2)):
         for cls in n.classes:
             low = cls.lower()
             for prefix in ("language-", "lang-", "highlight-source-", "highlight-"):
@@ -626,24 +633,37 @@ class _Renderer:
         # Only the list's own terms: direct dt/dd children, plus those grouped in <div> wrappers
         # (allowed by HTML). Walking every descendant re-rendered nested lists once per level,
         # exponential in time and output.
-        items: List[Node] = []
-        for child in node.children:
-            if not isinstance(child, Node):
-                continue
-            if child.tag in ("dt", "dd"):
-                items.append(child)
-            elif child.tag == "div":
-                items.extend(c for c in child.children if isinstance(c, Node) and c.tag in ("dt", "dd"))
+        # Anything else found there (a <p> or loose text in the list or in a group, content flattened
+        # past htmldom.MAX_DEPTH) is rendered in place, as table() keeps stray content: never dropped.
         lines: List[str] = []
-        self._dl_depth += 1
-        try:
-            pad = "  " if self._dl_depth <= _MAX_LIST_INDENT else ""  # like lists: capped indentation
-            for child in items:
-                if child.tag == "dt":
+        stray: List[Union[Node, str]] = []
+
+        def flush_stray() -> None:
+            if stray:
+                text = self.render_children(list(stray))
+                stray.clear()
+                lines.extend(ln for ln in text.split("\n") if ln.strip())
+
+        def visit(children: List[Union[Node, str]], allow_groups: bool, pad: str) -> None:
+            for child in children:
+                if isinstance(child, Node) and child.tag == "dt":
+                    flush_stray()
                     lines.append(" ".join(self.inline(child).replace(_BR, " ").split()) + ":")
-                else:
+                elif isinstance(child, Node) and child.tag == "dd":
+                    flush_stray()
                     text = self.container(child).replace("\n\n", "\n")
                     lines.extend(pad + ln for ln in text.split("\n") if ln.strip())
+                elif allow_groups and isinstance(child, Node) and child.tag == "div":
+                    visit(child.children, False, pad)
+                elif isinstance(child, str) and not child.strip():
+                    continue
+                else:
+                    stray.append(child)
+
+        self._dl_depth += 1
+        try:
+            visit(node.children, True, "  " if self._dl_depth <= _MAX_LIST_INDENT else "")  # capped indentation
+            flush_stray()
         finally:
             self._dl_depth -= 1
         return "\n".join(lines)

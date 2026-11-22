@@ -109,6 +109,9 @@ class _TreeBuilder(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.root = Node("#root")
         self.stack: List[Node] = [self.root]
+        # How many elements of each tag are open: lets the checks below skip scanning the stack
+        # (up to MAX_DEPTH long) when the tag they look for is not open at all, the common case.
+        self.open: Dict[str, int] = {}
         self.raw_tag: Optional[str] = None  # inside a dropped raw element
         self.raw_keep: Optional[Node] = None  # JSON-LD script being captured
         self.json_ld: List[str] = []
@@ -124,25 +127,36 @@ class _TreeBuilder(HTMLParser):
     def _current(self) -> Node:
         return self.stack[-1]
 
+    def _push(self, node: Node) -> None:
+        self.stack.append(node)
+        self.open[node.tag] = self.open.get(node.tag, 0) + 1
+
+    def _truncate(self, i: int) -> None:
+        for node in self.stack[i:]:
+            self.open[node.tag] -= 1
+        del self.stack[i:]
+
     def _close_implicit(self, tag: str) -> None:
         if tag in _CLOSES_P:
             self._pop_if_open("p", boundaries={"button", "table", "td", "th", "li", "div", "section", "article"})
         rule = _IMPLICIT.get(tag)
-        if rule:
+        if rule and any(self.open.get(t) for t in rule[0]):
             closes, bounds = rule
             for i in range(len(self.stack) - 1, 0, -1):
                 t = self.stack[i].tag
                 if t in bounds:
                     break
                 if t in closes:
-                    del self.stack[i:]
+                    self._truncate(i)
                     break
 
     def _pop_if_open(self, tag: str, boundaries: set) -> None:
+        if not self.open.get(tag):
+            return
         for i in range(len(self.stack) - 1, 0, -1):
             t = self.stack[i].tag
             if t == tag:
-                del self.stack[i:]
+                self._truncate(i)
                 return
             if t in boundaries:
                 return
@@ -178,14 +192,14 @@ class _TreeBuilder(HTMLParser):
         if tag in VOID:
             return
         if len(self.stack) < MAX_DEPTH:
-            self.stack.append(node)
+            self._push(node)
         # Beyond MAX_DEPTH the element is kept but its content flattens into the parent.
 
     def handle_startendtag(self, tag: str, attrs: List) -> None:
         self.handle_starttag(tag, attrs)
         tag = tag.lower()
         if tag not in VOID and self.raw_tag is None and self.stack[-1].tag == tag and len(self.stack) > 1:
-            self.stack.pop()
+            self._truncate(len(self.stack) - 1)
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -201,12 +215,13 @@ class _TreeBuilder(HTMLParser):
             return
         if tag in VOID:
             return
-        if tag == "p" and not any(n.tag == "p" for n in self.stack[1:]):
-            # A stray </p> creates an empty paragraph in browsers; ignoring it is equivalent.
+        if not self.open.get(tag):
+            # Not open: a stray end tag (a stray </p> creates an empty paragraph in browsers;
+            # ignoring it is equivalent).
             return
         for i in range(len(self.stack) - 1, 0, -1):
             if self.stack[i].tag == tag:
-                del self.stack[i:]
+                self._truncate(i)
                 return
             if len(self.stack) - i > 40:  # don't unwind half the document for a stray tag
                 return

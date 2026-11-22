@@ -45,10 +45,13 @@ def _tz(token: Optional[str]) -> timezone:
 
 def _valid(dt: datetime, now: Optional[datetime] = None) -> Optional[datetime]:
     now = now or datetime.now(timezone.utc)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    dt = dt.astimezone(timezone.utc)
-    if dt.year < MIN_YEAR or dt > now + timedelta(days=2):
+    try:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.astimezone(timezone.utc)   # 0001-01-01+05:00 or 9999-12-31-05:00 overflow here
+        if dt.year < MIN_YEAR or dt > now + timedelta(days=2):
+            return None
+    except (OverflowError, ValueError):
         return None
     return dt
 

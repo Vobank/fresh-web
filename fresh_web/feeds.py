@@ -20,6 +20,10 @@ _BLOCK_TAG_RE = re.compile(
 )
 
 
+def truncate_title(title: str, limit: int = 300) -> str:
+    return title if len(title) <= limit else title[:limit].rstrip() + "…"
+
+
 @dataclass
 class FeedItem:
     title: str
@@ -48,10 +52,33 @@ def _child(el: ET.Element, *names: str) -> Optional[ET.Element]:
     return None
 
 
-def _text(el: Optional[ET.Element]) -> str:
+_FIELD_CAP = 20_000  # characters taken from one feed field (titles and summaries are cut far shorter later)
+
+
+def _text(el: Optional[ET.Element], cap: int = _FIELD_CAP) -> str:
+    """Text of *el*'s subtree, at most *cap* characters (a hostile feed can nest megabytes inside one field)."""
     if el is None:
         return ""
-    return "".join(el.itertext()).strip()
+    parts: List[str] = []
+    size = 0
+    for piece in el.itertext():
+        parts.append(piece)
+        size += len(piece)
+        if size >= cap:
+            break
+    return "".join(parts)[:cap].strip()
+
+
+def _items(root: ET.Element):
+    """Top-level item/entry elements, in document order; items nested inside an item are not separate items
+    (re-reading every nested subtree made deeply nested feeds cost O(depth x size))."""
+    stack = [root]
+    while stack:
+        el = stack.pop()
+        if _local(el.tag) in ("item", "entry"):
+            yield el
+            continue
+        stack.extend(reversed(list(el)))
 
 
 def _link(item: ET.Element) -> str:
@@ -95,10 +122,8 @@ def parse_feed(text: str) -> List[FeedItem]:
     except ET.ParseError:
         return _lenient(text)
     items: List[FeedItem] = []
-    for el in root.iter():
-        if _local(el.tag) not in ("item", "entry"):
-            continue
-        title = strip_tags(_text(_child(el, "title")))
+    for el in _items(root):
+        title = truncate_title(strip_tags(_text(_child(el, "title"), 2_000)))
         link = _clean_link(_link(el))
         date_el = _child(el, "pubdate", "published", "updated", "date", "issued", "created", "modified")
         summary_el = _child(el, "description", "summary", "content", "encoded")
@@ -166,7 +191,7 @@ def _lenient(text: str) -> List[FeedItem]:
         )
         items.append(
             FeedItem(
-                title=strip_tags(_field(block, lower, "title")),
+                title=truncate_title(strip_tags(_field(block, lower, "title")[:2_000])),
                 link=_clean_link(html.unescape(strip_tags(link))),
                 date=parse_date(strip_tags(date_raw)),
                 summary=strip_tags(_field(block, lower, "description") or _field(block, lower, "summary")),

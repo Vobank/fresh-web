@@ -388,3 +388,48 @@ class RobotsAndResearchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Review4Tests(unittest.TestCase):
+    def test_many_junk_siblings_are_pruned_in_linear_time(self):
+        def run(n):
+            html = "<html><body><p>" + "word " * 60 + "</p>" + "x<input>" * n + "</body></html>"
+            return timed(lambda: extract_html(html, "https://e.com/"))[1]
+
+        small, large = run(20000), run(80000)
+        self.assertLess(large, 10.0)
+        self.assertLess(large / max(small, 0.01), 10.0)  # quadratic would be ~16x
+
+    def test_out_of_range_dates_do_not_crash(self):
+        from fresh_web.dates import parse_date
+        self.assertIsNone(parse_date("0001-01-01T00:00:00+05:00"))
+        self.assertIsNone(parse_date("Fri, 31 Dec 9999 23:59:59 -0500"))
+        html = ('<html><head><meta property="article:published_time" content="0001-01-01T00:00:00+05:00"></head>'
+                "<body><p>" + "text " * 60 + "</p></body></html>")
+        self.assertIsNone(extract_html(html, "https://e.com/").meta.published)
+
+    def test_items_nested_in_items_are_not_reread(self):
+        doc = "<rss><channel>" + "<item><title>" * 200 + "y" * 200_000 + "</title></item>" * 200 + "</channel></rss>"
+        items, took = timed(lambda: parse_feed(doc))
+        self.assertLess(took, 2.0)
+        self.assertEqual(len(items), 1)
+        self.assertLessEqual(len(items[0].title), 301)
+
+    def test_definition_lists_keep_stray_content(self):
+        for html, needle in (("<dl><p>loose para</p><dt>T</dt><dd>D</dd>tail text</dl>", "loose para"),
+                             ("<dl><p>loose para</p><dt>T</dt><dd>D</dd>tail text</dl>", "tail text"),
+                             ("<dl><div><p>in a group</p><dt>A</dt><dd>B</dd></div></dl>", "in a group"),
+                             ("<dl><dd>" * 80 + "deep words" + "</dd></dl>" * 80, "deep words")):
+            md = extract_html("<html><body>" + html + "<p>" + "filler " * 40 + "</p></body></html>", "https://e.com/").markdown
+            self.assertIn(needle, md)
+
+    def test_huge_integer_arguments_are_input_errors(self):
+        from fresh_web.tools import ToolInputError, _int
+        for value in (1e400, "inf", "-inf", "nan"):
+            with self.assertRaises(ToolInputError):
+                _int({"max_chars": value}, "max_chars", 10, 1, 100)
+
+    def test_stray_end_tags_on_a_deep_stack_are_cheap(self):
+        html = "<html><body>" + "<div>" * 150 + "x</q>" * 200_000 + "</body></html>"
+        _doc, took = timed(lambda: parse_html(html))
+        self.assertLess(took, 6.0)

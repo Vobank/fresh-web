@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Security
+- Review #4: removing junk elements is linear (a page of 200k `<input>` siblings took seconds and grew quadratically; 5 MB of `<header>` siblings ran past 90 s); end tags and implicit closes no longer scan the open-element stack when the tag is not open (stray end tags on a deep page: 8.6 s → 1.8 s); feed items nested inside items are not re-read and each feed field is capped (4.5 MB nested titles: 33 s and a 900 M-character result → instant, 300 chars).
 - Hostile input can no longer stall the server (CPU work runs under the GIL and blocked every other tool call):
   broken-feed parsing, multi-member gzip decoding and HTML extraction are now linear in the input size
   (crafted 160 KB feed: 25 s → 0.02 s; 5 MB of empty gzip members: 157 s → instant, at most 1000 members and
@@ -36,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- Dates outside the representable range (`0001-01-01T00:00:00+05:00`, `Last-Modified: … 9999 … -0500`) are ignored instead of failing `web_read`, a search backend or a research source with an internal error; definition lists keep content that is not in a `dt`/`dd` (a `<p>` or loose text, content flattened past the depth cap); `max_chars: 1e400` or `"inf"` is an input error, not an internal one.
 - Layout tables keep their links (cells were rendered twice and link de-duplication dropped them the second time),
   and text sitting directly inside a `<table>` (or past the parser's nesting cap) is no longer lost.
 - A UTF-16/32 label in `<meta charset>` or `<?xml encoding?>` without a byte-order mark decodes as UTF-8 (WHATWG),

@@ -134,7 +134,7 @@ def _int(args: Dict[str, Any], name: str, default: int, lo: int, hi: int) -> int
         raise ToolInputError(f"'{name}' must be an integer")
     try:
         number = int(float(value))
-    except ValueError:
+    except (ValueError, OverflowError):   # "abc", "nan", 1e400, "inf"
         raise ToolInputError(f"'{name}' must be an integer") from None
     return max(lo, min(hi, number))
 
