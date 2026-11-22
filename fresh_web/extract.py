@@ -876,7 +876,9 @@ def _visible_date(doc: Document) -> Tuple[Optional[datetime], bool]:
     text = "\n".join(part for part in blocks if part)
     best: Optional[Tuple[int, datetime, bool]] = None
     for chunk in (text[:3000], text[-3000:]):
-        if best is not None:  # the tail (footer) is read only when the head found nothing
+        # The tail (footer) is read only when the head found no labelled date: a date inside a sentence
+        # ("The report, published on 3 May 2019, …") gives way to a footer's "Last updated: November 10, 2026".
+        if best is not None and best[0] > 0:
             break
         for m in _VISIBLE_DATE.finditer(chunk):
             before = chunk[:m.start()].rsplit("\n", 1)[-1]
