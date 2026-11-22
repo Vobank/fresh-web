@@ -114,6 +114,7 @@ def _tokens(stream: bytes):
     """
     pos = 0
     failed_budget = len(stream) + 65536
+    no_image_end = False
     while True:
         for m in _TOKEN_RE.finditer(stream, pos):  # the regex engine walks the tokens; Python only sees each once
             tok = m.group(0)
@@ -121,8 +122,10 @@ def _tokens(stream: bytes):
                 continue
             if tok == b"ID":
                 yield tok
-                end = _INLINE_IMAGE_END.search(stream, m.end())
+                # A search that failed once fails for every later ID too: never repeat it (that was quadratic).
+                end = None if no_image_end else _INLINE_IMAGE_END.search(stream, m.end())
                 if end is None:
+                    no_image_end = True
                     continue  # no recognisable end: read on token by token, as before this rule existed
                 yield b"EI"
                 pos = end.end()

@@ -33,6 +33,14 @@ class LiteralStringTests(unittest.TestCase):
                        b"BI ID ab EI\x00BT (after) Tj ET", b"BI ID no end here BT (after) Tj ET"):
             self.assertIn(b"(after)", list(_tokens(stream)), stream)
 
+    def test_many_inline_images_without_ei_stay_linear(self):
+        # review #18: every ID after a failed search for EI must not search the rest of the stream again
+        stream = b"BT (start) Tj ET " + b"ID " * 300000
+        started = time.perf_counter()
+        toks = list(_tokens(stream))
+        self.assertLess(time.perf_counter() - started, 2.0)  # was ~20 s (quadratic)
+        self.assertIn(b"(start)", toks)
+
     def test_many_stray_parens_stay_linear(self):
         stream = b"BT (" * 20000 + b"(end) Tj ET"
         started = time.perf_counter()
