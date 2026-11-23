@@ -231,12 +231,62 @@ class TextTests(unittest.TestCase):
                  "犬の寿命は平均14年程度である。")):
             self.assertTrue(on_topic(coverage(question, title, (text + fill) * 2)), question)
             self.assertFalse(on_topic(coverage(question, "その他", (other + fill) * 2)), question)
+
+    def test_kana_spellings_are_whole_words(self):
+        # Review #27: another spelling counts only as a whole word. Katakana variants are a whole katakana run;
+        # hiragana and half-kanji forms come from a short list of words written that way, bounded too.
         from fresh_web.research import _kana_fold, _kana_spelled
-        self.assertEqual(_kana_fold("ヴァイオリン ウィスキー じゃがいも ｶﾀｶﾅ コンピューター"),
-                         "バイオリン ウイスキ ジャガイモ カタカナ コンピュタ")
-        for text in ("今こんな", "見そこねた"):  # パソコン's end after kanji, but inside a longer kana word
-            self.assertFalse(_kana_spelled("パソコン", text, _kana_fold(text)), text)
-        self.assertFalse(_kana_spelled("パソコン", "UPCコード", "UPCコード"))
+
+        def spelled(question_word, text):
+            return _kana_spelled(_kana_fold(question_word), text)
+
+        self.assertEqual(_kana_fold("ヴァイオリン ウィスキー ｶﾀｶﾅ コンピューター カレー ラ－メン"),
+                         "バイオリン ウイスキ カタカナ コンピュータ カレー ラーメン")
+        for word, text in (
+                # the review's cases: a head or tail of the name next to kanji, or the name's reading in hiragana
+                ("イタリア", "彼が書いた本を読んだ。"), ("スペイン", "こっちの方が良いんです。"),
+                ("アイドル", "市場規模は百億ドルに達した。"), ("マレーシア", "東京で生まれ育った。"),
+                ("パソコン", "今日こんにちは。"), ("トマト", "キャベツとまとめて炒める。"),
+                ("ドイツ", "どいつもこいつも遅刻した。"), ("オランダ", "本を読んだ。"), ("オランダ", "大阪に住んだ。"),
+                # ten more: hiragana words that read like a katakana name, heads and tails next to kanji
+                ("イクラ", "これはいくらですか？"), ("イクラ", "値段はいくら？"), ("ドイツ", "犯人はどいつ？"),
+                ("ブラジル", "鉄棒にぶら下がる。"), ("アメリカ", "あめ玉をなめた。"), ("ネクタイ", "映画を見たいです。"),
+                ("カナダ", "かな入力に切り替える。"), ("ショウガ", "雨だからしょうがない。"),
+                ("ニンジン", "大会には100人参加した。"), ("オレンジ", "これは俺んじゃない。"),
+                # a katakana variant must be the whole katakana word, and the long-vowel mark is kept inside a word
+                # and at the end of a short one (ビール is not ビル, スキー not スキ, カレー not カレ)
+                ("ビール", "駅前のビルに入った。"), ("スキー", "大スキ！"), ("カレー", "カレと映画を見た。"),
+                ("ステーキ", "ステキな服だ。"), ("ウイルス", "ウィルスキャンを実行した。"),
+                ("インド", "インドネシアの首都はジャカルタ。"),
+                # aliases are whole Latin words
+                ("パソコン", "UPCコードを読む"), ("テレビ", "TVerで見逃し配信"), ("パソコン", "ＰＣＲ検査を受けた")):
+            self.assertFalse(spelled(word, text), f"{word} in {text}")
+        for word, text in (
+                ("タバコ", "たばこの煙"), ("タバコ", "たばこは体に悪い"), ("タバコ", "煙草を吸う"),
+                ("ウイルス", "ウィルスは細胞に入る。"), ("ウィルス", "ウイルスは細胞に入る。"), ("ウイルス", "ｳｨﾙｽ対策"),
+                ("ヴァイオリン", "バイオリンの弦"), ("バイオリン", "ヴァイオリンの弦"),
+                ("ラーメン", "醤油ラーメンが好き"), ("ラーメン", "ﾗｰﾒﾝ屋"), ("ラーメン", "ラ－メン屋"),
+                ("コンピューター", "コンピュータの歴史"), ("コンピュータ", "コンピューターの歴史"),
+                ("ウイスキー", "ウィスキーの度数"), ("ニンテンドースイッチ", "ニンテンドー・スイッチ"),
+                ("タマネギ", "玉ねぎの保存"), ("タマネギ", "たまねぎを切る"), ("ジャガイモ", "じゃが芋の芽"),
+                ("ジャガイモ", "じゃがいもの芽"), ("ニンジン", "人参を切る"), ("ショウガ", "しょうがを加える"),
+                ("パソコン", "PCの寿命"), ("パソコン", "ＰＣの寿命"), ("テレビ", "TVを見る"), ("テレビ", "ＴＶ番組")):
+            self.assertTrue(spelled(word, text), f"{word} in {text}")
+
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        # on a page: the name's tail in 読んだ / 住んだ does not make the history of Japan the history of the Netherlands
+        japan = ("日本の歴史は旧石器時代に始まる。私は子供の頃に歴史の本を読んだ。祖父は長く京都に住んだ。"
+                 "江戸時代には鎖国が続き、明治維新で近代化が進んだ。") * 2
+        holland = "オランダの歴史は、1581年にスペインから独立を宣言したことに始まる。17世紀には海洋国家として栄えた。" * 2
+        self.assertFalse(on_topic(coverage("オランダの歴史は？", "日本の歴史", japan)))
+        self.assertTrue(on_topic(coverage("オランダの歴史は？", "オランダの歴史", holland)))
+        books = "この作家が書いた本は、どれも長く読まれている。首都で暮らした日々を書いたエッセイもある。" * 2
+        self.assertFalse(on_topic(coverage("イタリアの首都はどこ？", "作家の本", books)))
+        tv = "ＴＶの視聴時間は1日平均3時間で、若い世代ほど短い傾向がある。" * 2
+        self.assertTrue(on_topic(coverage("テレビの視聴時間は？", "視聴時間の調査", tv)))
 
     def test_polish_names_inflect(self):
         def coverage(question, title, text):

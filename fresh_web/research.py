@@ -660,9 +660,8 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         spelled: Dict[int, Set[int]] = {}  # katakana word -> the passages (-1: the title) that spell it otherwise
         if kana_names:
             texts = [(-1, title_text)] + list(enumerate(raw[s.index]))
-            folded = [_kana_fold(text) for _, text in texts]
             for g, word in kana_names.items():
-                spelled[g] = {n for (n, text), f in zip(texts, folded) if _kana_spelled(word, text, f)}
+                spelled[g] = {n for n, text in texts if _kana_spelled(word, text)}
         best = 0.0
         found: Set[str] = set()
         for i in range(len(passages)):
@@ -779,49 +778,81 @@ def _katakana_names(question: str, groups: List[List[str]]) -> Dict[int, str]:
     return out
 
 
-# Spelling variants of one katakana word ("ヴァイオリン" / "バイオリン", "ウイルス" / "ウィルス", "コンピューター" /
-# "コンピュータ"), and the same word in hiragana ("タバコ" / "たばこ"), read the same after _kana_fold.
-_KANA_SMALL = dict(zip("ァィゥェォヮヵヶヂヅ", "アイウエオワカケジズ"))
-_KANA_FOLD = {**{c: _KANA_SMALL.get(chr(c + 0x60), chr(c + 0x60)) for c in range(0x3041, 0x3097)},  # hiragana
-              **{ord(a): b for a, b in _KANA_SMALL.items()}, ord("ー"): None, ord("・"): None, ord("゠"): None}
+# Spelling variants of one katakana word read the same after _kana_fold: "ヴァイオリン" / "バイオリン", "ウイルス" /
+# "ウィルス", "コンピューター" / "コンピュータ", "ﾗｰﾒﾝ" / "ラ－メン" / "ラーメン". Only whole katakana words compare
+# (review #27): matching inside other text found オランダ in 読んだ and イタリア in 書いた本.
+_KANA_LETTER = "ァ-ヺヽヾー"  # after NFKC: full-width katakana and the long-vowel mark
+_KANA_DASHES = "\\-‐-―−"  # dashes a page may type for ー or between the parts of a name
+_KANA_WORD = re.compile(f"[{_KANA_LETTER}](?:[{_KANA_LETTER}]|[・゠{_KANA_DASHES}](?=[{_KANA_LETTER}]))*")
+_KANA_PARTS = re.compile(f"[・゠{_KANA_DASHES}]")
+_KANA_SMALL = str.maketrans({**dict(zip("ァィゥェォヮヵヶヂヅ", "アイウエオワカケジズ")), "・": None, "゠": None})
 _VU = re.compile("ヴ([アイエオ]?)")
 _VU_ROW = {"": "ブ", "ア": "バ", "イ": "ビ", "エ": "ベ", "オ": "ボ"}
 # Everyday words written in katakana in the question and otherwise on a page: ("PC" for パソコン, "TV" for テレビ).
 _KANA_ALIASES = {"パソコン": re.compile(r"(?<![A-Za-z])PC(?![A-Za-z])"), "テレビ": re.compile(r"(?<![A-Za-z])TV(?![A-Za-z])")}
-_KANA_PARTICLE = "ノハガヲニデトモヤヘ"  # after _kana_fold
+# Words a question writes in katakana (loanwords long at home in Japanese, plants and animals by the biological
+# convention) and a page often in hiragana or kanji. A short list, not a rule: the reading of a katakana word
+# in hiragana is often an ordinary word (イクラ / いくら "how much", ドイツ / どいつ "who").
+_KANA_FORMS = {
+    "タバコ": ("たばこ", "煙草"), "ジャガイモ": ("じゃがいも", "じゃが芋", "馬鈴薯"), "タマネギ": ("たまねぎ", "玉ねぎ", "玉葱"),
+    "ニンジン": ("にんじん", "人参"), "ショウガ": ("しょうが", "生姜"), "ダイコン": ("だいこん", "大根"),
+    "カボチャ": ("かぼちゃ", "南瓜"), "サツマイモ": ("さつまいも", "さつま芋", "薩摩芋"), "ホウレンソウ": ("ほうれん草",),
+    "キュウリ": ("きゅうり", "胡瓜"), "トウモロコシ": ("とうもろこし",), "シイタケ": ("しいたけ", "椎茸"),
+    "ワサビ": ("わさび", "山葵"), "リンゴ": ("りんご", "林檎"), "ミカン": ("みかん", "蜜柑"), "ブドウ": ("ぶどう", "葡萄"),
+    "イチゴ": ("いちご", "苺"), "スイカ": ("すいか", "西瓜"), "サクラ": ("さくら", "桜"), "ヒマワリ": ("ひまわり", "向日葵"),
+    "ウナギ": ("うなぎ", "鰻"), "マグロ": ("まぐろ", "鮪"), "サンマ": ("さんま", "秋刀魚"), "イワシ": ("いわし", "鰯"),
+    "ウサギ": ("うさぎ",), "キツネ": ("きつね", "狐"), "タヌキ": ("たぬき", "狸"), "ネズミ": ("ねずみ", "鼠"),
+    "テンプラ": ("てんぷら", "天ぷら", "天麩羅"),
+}
+# A hiragana form may be followed by a particle: "たばこの煙", but not "しょうがない".
+_KANA_FORM_PARTICLES = "から|より|まで|など|って|[のはがをにでともやへ]"
 
 
 def _kana_fold(text: str) -> str:
-    """The matching form of Japanese text: half-width katakana made full-width, hiragana written as katakana,
-    small vowels as full-size ones (ィ → イ), ヴ as the B row (ヴァ → バ), without the long-vowel mark."""
-    text = unicodedata.normalize("NFKC", text).translate(_KANA_FOLD)
-    return _VU.sub(lambda m: _VU_ROW[m.group(1)], text) if "ヴ" in text else text
+    """The matching form of the katakana words in *text* (other text is only NFKC-normalised): half-width katakana
+    made full-width, small vowels as full-size ones (ィ → イ), ヴ as the B row (ヴァ → バ), a dash between katakana
+    as ー, the middle dot dropped, and a final ー dropped from a word of 3+ other kana (コンピューター → コンピュータ;
+    スキー, カレー keep it). A ー inside a word stays: ビール is not ビル."""
+    return _KANA_WORD.sub(_kana_fold_word, unicodedata.normalize("NFKC", text))
 
 
-def _kana_spelled(word: str, text: str, folded: str) -> bool:
-    """Whether a page passage (*text*, *folded* its _kana_fold form) spells the question's katakana *word*
-    (in its _kana_fold form) some other way: in hiragana or another katakana variant (たばこ, ウィルス,
-    バイオリン), half of it in kanji (玉ねぎ for タマネギ, じゃが芋 for ジャガイモ), or as a common alias (PC)."""
-    if len(word) >= 3 and word in folded:
-        return True
+def _kana_fold_word(m: "re.Match[str]") -> str:
+    word = re.sub(f"[{_KANA_DASHES}]", "ー", m.group()).translate(_KANA_SMALL)
+    if "ヴ" in word:
+        word = _VU.sub(lambda v: _VU_ROW[v.group(1)], word)
+    if word.endswith("ー") and len(word.replace("ー", "")) >= 3:
+        word = word.rstrip("ー")
+    return word
+
+
+def _kana_spelled(word: str, text: str) -> bool:
+    """Whether a page passage *text* spells the question's katakana *word* (in its _kana_fold form) some other
+    way, always as a whole word: another katakana spelling that is a whole katakana word or a part of one
+    between middle dots (ウィルス, バイオリン, ニンテンドー・スイッチ), a common Latin alias (PC, ＴＶ), or a hiragana
+    or kanji form from _KANA_FORMS (たばこ, 玉ねぎ, じゃが芋)."""
+    text = unicodedata.normalize("NFKC", text)
     alias = _KANA_ALIASES.get(word)
     if alias and alias.search(text):
         return True
-    n = len(word)
-    if n < 4:
-        return False
-    return bool(_kana_halves(word).search(folded))
+    for m in _KANA_WORD.finditer(text):
+        whole = m.group()
+        if _kana_fold(whole) == word or (_KANA_PARTS.search(whole) and
+                                         any(_kana_fold(p) == word for p in _KANA_PARTS.split(whole))):
+            return True
+    return any(_kana_form(form).search(text) for form in _KANA_FORMS.get(word, ()))
 
 
-@functools.lru_cache(maxsize=64)
-def _kana_halves(word: str) -> "re.Pattern[str]":
-    """A pattern for *word* (4+ characters) written half in kana, half in kanji: its beginning in kana starting
-    a word, then kanji (じゃが芋), or kanji, then its end in kana followed by a particle or no kana (玉ねぎ)."""
-    half = max(2, (len(word) + 1) // 2)
-    han = f"[{_HAN}]"
-    heads = "|".join(re.escape(word[:k]) for k in range(len(word) - 1, half - 1, -1))
-    tails = "|".join(re.escape(word[k:]) for k in range(1, len(word) - half + 1))
-    return re.compile(f"(?<![ァ-ヺ])(?:{heads}){han}|{han}(?:{tails})(?:(?![ァ-ヺ])|[{_KANA_PARTICLE}])")
+@functools.lru_cache(maxsize=128)
+def _kana_form(form: str) -> "re.Pattern[str]":
+    """A pattern for a hiragana or kanji *form* of a word as a whole word: no hiragana (kanji) right before a
+    form that starts with hiragana (kanji), none right after one that ends with it, except a particle after
+    hiragana ("人参を", not "100人参加"; "しょうがを", not "しょうがない")."""
+    def script(c: str) -> str:
+        return _HIRAGANA if re.match(f"[{_HIRAGANA}]", c) else _HAN
+    before = f"(?<![{script(form[0])}])"
+    end = script(form[-1])
+    after = f"(?![{end}])" if end == _HAN else f"(?:(?![{end}])|(?={_KANA_FORM_PARTICLES}))"
+    return re.compile(before + re.escape(form) + after)
 
 
 def on_topic(coverage: float) -> bool:
