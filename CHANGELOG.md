@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- Sanitizer: joiners (ZWJ/ZWNJ) and variation selectors are judged against the output being built, not the original
+  text: at most one joiner between two ordinary non-ASCII characters, a variation selector only directly after an
+  ordinary character (one per character). Selector/filler chains such as "e FE04 ZWJ FE08 ZWJ ... e" can no longer
+  carry hidden data. Every stripped format character (U+200B, U+1D173...) now counts toward the
+  "[hidden characters removed]" note (soft hyphen and LRM/RLM excepted).
+- Extraction: text hidden by simple `<style>` rules (`.class`, `#id`, `tag.class`; at-rules skipped; size and rule
+  count capped) or by extended inline rules (zero font size, off-screen offsets, `scale(0)`, `opacity:0`, `clip`,
+  `clip-path`, zero height with `overflow:hidden`, text colour equal to background) is dropped, with a note
+  "[hidden page text removed: N chars]". Screen-reader-only labels (`sr-only`...) are dropped and counted too.
+
 ### Added
 - JavaScript fallback for app-shell pages (`FRESH_WEB_RENDER=auto`, the default; `off` disables it). When an HTML page
   yields almost no text and looks like an empty JavaScript app (an empty `#root` / `#app` / `#__next` / `<app-root>`

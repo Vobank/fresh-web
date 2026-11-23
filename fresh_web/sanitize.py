@@ -22,6 +22,8 @@ _SPACES = {" ": " ", " ": " ", " ": " ", "　": " ", " ": "\n", " ": "\
 
 # Invisible characters that render as nothing but are read by a model: filler "letters" (Hangul fillers),
 # combining grapheme joiner, Khmer inherent vowels. They are Lo/Mn, not Cf, so the category test misses them.
+# Format characters that are ordinary typography (soft hyphen, LRM/RLM): removed without counting.
+_ORDINARY_CF = frozenset(["\u00ad", "\u200e", "\u200f"])
 _FILLERS = frozenset("ᅟᅠㅤﾠ͏឴឵")
 
 # Number of characters of the "hiding" kind removed since the last reset_hidden(); callers read it
@@ -75,58 +77,83 @@ def strip_invisible(text: str) -> str:
     return "".join(out)
 
 
+def _plain(ch: str) -> bool:
+    """An ordinary non-ASCII character: a legitimate neighbour of a joiner (never a selector, joiner, space or format char)."""
+    if not ch or ch.isascii() or ch.isspace() or 0xFE00 <= ord(ch) <= 0xFE0F:
+        return False
+    return unicodedata.category(ch) not in ("Cf", "Cc", "Cs", "Zs", "Zl", "Zp")
+
+
 def _strip_run(text: str, start: int, end: int, out: List[str], kept: bool) -> bool:
-    """Character-by-character filtering of ``text[start:end]``; returns whether anything was kept so far."""
+    """Character-by-character filtering of ``text[start:end]``; returns whether anything was kept so far.
+
+    Joiners and variation selectors are judged against the OUTPUT being built (the last kept character and
+    the next character that will be kept), never against the original text, so removed characters between
+    them cannot make a smuggled one look legitimate. At most one joiner survives between two ordinary
+    non-ASCII characters (a selector-16 after an emoji symbol may sit before it), and a variation selector
+    survives only directly after an ordinary character, one per character. Everything else is counted.
+    """
     n = len(text)
-    prev_vs = False  # the character before a run is always a safe one
+    last = text[start - 1] if start > 0 else ""  # the character before a run is always a kept, safe one
+    after_vs16 = False  # the last kept character is a U+FE0F that followed a symbol (emoji presentation)
+    pending = ""  # a joiner waiting for the next kept character
+    poisoned = False  # a run of joiners was seen: none survives until the next kept character
     mark = len(out)
     hidden = 0
+
+    def settle(nxt: str) -> None:
+        nonlocal pending, hidden
+        if pending:
+            if _plain(nxt):
+                out.append(pending)
+            else:
+                hidden += 1
+            pending = ""
+
     for i in range(start, end):
         ch = text[i]
-        if ch in _SPACES:
-            out.append(_SPACES[ch])
-            prev_vs = False
+        if ch in _SPACES or ch == "\n" or ch == "\t":
+            settle("")
+            poisoned = False
+            mapped = _SPACES.get(ch, ch)
+            out.append(mapped)
+            last, after_vs16 = mapped[-1], False
             continue
         code = ord(ch)
-        if ch in ("\n", "\t"):
-            out.append(ch)
-            prev_vs = False
-            continue
         if code < 32 or 0x7F <= code <= 0x9F:
-            if ch == "\r":
-                continue
-            continue
-        if 0xE0100 <= code <= 0xE01EF:  # variation selectors 17-256: data smuggling
+            continue  # includes carriage return
+        if ch in _FILLERS or 0xE0100 <= code <= 0xE01EF:  # invisible fillers; variation selectors 17-256
             hidden += 1
             continue
-        if ch in _FILLERS:  # invisible filler letters / grapheme joiner
-            hidden += 1
-            prev_vs = False
-            continue
-        if 0xFE00 <= code <= 0xFE0F:  # keep a single presentation selector after a base char
-            if not prev_vs and (kept or len(out) > mark):
+        if 0xFE00 <= code <= 0xFE0F:
+            if not pending and last and (_plain(last) or (last.isascii() and not last.isspace()))                     and not (0xFE00 <= ord(last) <= 0xFE0F):
                 out.append(ch)
-            prev_vs = True
+                after_vs16 = code == 0xFE0F and unicodedata.category(last).startswith("S")
+                last = ch
+            else:
+                hidden += 1
             continue
-        prev_vs = False
         cat = unicodedata.category(ch)
         if cat == "Cf":
             if ch in _KEEP_FORMAT:
-                before = text[i - 1] if i > 0 else ""
-                after = text[i + 1] if i + 1 < n else ""
-                # Keep joiners only between non-ASCII characters (real script/emoji use).
-                # A joiner next to another joiner or format character is a bit-encoding trick: dropped.
-                if (before and after and not _is_ascii_alnum(before) and not _is_ascii_alnum(after)
-                        and unicodedata.category(before) != "Cf" and unicodedata.category(after) != "Cf"
-                        and not before.isspace() and not after.isspace()):
-                    out.append(ch)
-                    continue
-            if _is_hiding(code) or ch in _KEEP_FORMAT:
+                if pending:  # two joiners in a row: a bit-encoding trick, both go
+                    pending = ""
+                    hidden += 1
+                    poisoned = True
+                if poisoned or not (_plain(last) or after_vs16):
+                    hidden += 1
+                else:
+                    pending = ch
+            elif ch not in _ORDINARY_CF:
                 hidden += 1
             continue
         if cat == "Cs":  # lone surrogates (from surrogateescape decoding)
             continue
+        settle(ch)
+        poisoned = False
         out.append(ch)
+        last, after_vs16 = ch, False
+    settle(text[end] if end < n else "")
     if hidden:
         _HIDDEN.set(_HIDDEN.get() + hidden)
     return kept or len(out) > mark

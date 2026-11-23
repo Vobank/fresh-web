@@ -262,3 +262,67 @@ class RenderingDetailTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StyleHiddenTextTests(unittest.TestCase):
+    FILLER = "Flood walls will be raised along the river this year, and the council approved the funding. " * 3
+
+    def page(self, css, body, inline=""):
+        return (f"<html><head><style>{css}</style></head><body><article><h1>Title</h1><p>{self.FILLER}</p>"
+                f"{body}</article></body></html>")
+
+    def test_stylesheet_and_inline_patterns_are_dropped_and_counted(self):
+        cases = {
+            ".zq{display:none}": '<p class="zq">SECRET one</p>',
+            "#a1{visibility:hidden}": '<p id="a1">SECRET one</p>',
+            "p.q{height:0;overflow:hidden}": '<p class="q">SECRET one</p>',
+            ".q{font-size:0}": '<p class="q">SECRET one</p>',
+            ".q{font-size:1px}": '<p class="q">SECRET one</p>',
+            ".q{position:absolute;left:-999px}": '<p class="q">SECRET one</p>',
+            ".q{top:-5000px}": '<p class="q">SECRET one</p>',
+            ".q{transform:scale(0)}": '<p class="q">SECRET one</p>',
+            ".q{opacity:0}": '<p class="q">SECRET one</p>',
+            ".q{opacity:0.0}": '<p class="q">SECRET one</p>',
+            ".q{clip:rect(0 0 0 0)}": '<p class="q">SECRET one</p>',
+            ".q{clip-path:inset(50%)}": '<p class="q">SECRET one</p>',
+            ".q{color:#fff;background:white}": '<p class="q">SECRET one</p>',
+            "/* c */ .q{color:#000000;background-color:#000}": '<p class="q">SECRET one</p>',
+            "": '<p style="color:white;background:#ffffff">SECRET one</p>',
+            " ": '<p style="max-height:0px;overflow:hidden">SECRET one</p>',
+            "  ": '<p style="position:absolute;left:-100px">SECRET one</p>',
+            "   ": '<p style="font-size:1px">SECRET one</p>',
+        }
+        for css, body in cases.items():
+            with self.subTest(css=css, body=body):
+                ex = extract_html(self.page(css, body), "https://example.com/a")
+                self.assertNotIn("SECRET", ex.markdown)
+                self.assertIn("Flood walls", ex.markdown)
+                self.assertTrue(any("[hidden page text removed: 10 chars]" in n for n in ex.notes), ex.notes)
+
+    def test_visible_content_is_unchanged(self):
+        css = (".lead{font-size:1.2em;color:#222;background:#fff} .note{opacity:0.8} #main{height:100%;overflow:hidden}"
+               " .sm{font-size:0.9rem} .card{display:block} @media print{.pr{display:none}} /* .x{display:none} */"
+               " p{display:none} .a .b{display:none} li.t{margin-left:-20px}")
+        body = ('<p class="lead">Lead text</p><p class="note">Note text</p><div id="main"><p>Main text</p></div>'
+                '<p class="sm">Small</p><p class="pr">Print only</p><p class="x">Commented</p><p class="b">Nested</p>')
+        ex = extract_html(self.page(css, body), "https://example.com/a")
+        for word in ("Lead text", "Note text", "Main text", "Small", "Print only", "Commented", "Nested"):
+            self.assertIn(word, ex.markdown)
+        self.assertFalse(any("hidden page text" in n for n in ex.notes))
+
+    def test_later_rule_can_show_again(self):
+        ex = extract_html(self.page(".q{display:none} .q{display:block}", '<p class="q">Shown again</p>'), "https://example.com/a")
+        self.assertIn("Shown again", ex.markdown)
+
+    def test_screen_reader_only_text_is_dropped_and_counted(self):
+        ex = extract_html(self.page("", '<span class="sr-only">Read more</span>'), "https://example.com/a")
+        self.assertNotIn("Read more", ex.markdown)
+        self.assertTrue(any("[hidden page text removed: 9 chars]" in n for n in ex.notes))
+
+    def test_big_stylesheet_is_linear(self):
+        import time
+        for css in ("a" * 4_000_000, "/*" * 2_000_000, "{" * 4_000_000, ".q{display:none}" * 250_000,
+                    "@media x{" * 400_000, ".a{b:c" * 600_000):
+            t = time.monotonic()
+            extract_html(self.page(css, "<p>x</p>"), "https://example.com/a")
+            self.assertLess(time.monotonic() - t, 10, css[:12])
