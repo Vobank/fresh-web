@@ -122,7 +122,7 @@ not detected and its text is labelled with the original URL. The page's own subr
 challenge is never rendered.
 
 **A render that may not have finished.** A slow page host or CDN (it accepts the connection and never answers) makes the
-browser stop at its own time limit and dump an empty or half-loaded DOM. When the browser reached that limit, or
+browser stop at its own time limit and dump an empty or half-loaded DOM. When the browser reached that limit,
 or a request got no answer before the end, the result is treated as transient: not cached
 (the next read tries again), and neither "no more text" nor "a different page" is recorded as a fact about the page.
 A render that added text but is incomplete in this way is returned with the note "rendered page may be incomplete"
