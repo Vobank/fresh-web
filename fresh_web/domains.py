@@ -136,7 +136,16 @@ def host_to_ascii(host: str) -> str:
     instead of letting Python's IDNA2003 codec delete or map it, or an empty label ("example.com..")."""
     host = (host or "").strip().lower()
     out = host
-    if not host.isascii():
+    if host.isascii():
+        # The label check runs on all-ASCII hosts too (review #29): a backslash, "%" or another symbol is not part
+        # of a host name. An IPv6 address ("::1", "fe80::1%eth0") is left to the address check.
+        if not _is_ipv6(host):
+            for label in host.split("."):
+                bad = _ASCII_LABEL_BAD.search(label)
+                if bad:
+                    raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it has "
+                                     f"{char_name(bad.group())}, which a hostname cannot contain")
+    else:
         try:
             out = _idn_to_ascii(host)
         except HostCharError as exc:

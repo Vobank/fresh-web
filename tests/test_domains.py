@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from urllib.parse import parse_qs, urlsplit
 
@@ -248,6 +249,14 @@ class IdnHostTests(unittest.TestCase):
             self.assertNotIn("such as", str(ctx.exception))
         with self.assertRaisesRegex(ValueError, r"'ex\\u00adample\.com'"):  # the invisible character is shown
             host_to_ascii("ex\u00adample.com")
+        # all-ASCII hosts get the same label check (review #29); IP addresses are left to the address check
+        for bad, char in (("a\\b.com", "U+005C (reverse solidus)"), ("a%41.com", "U+0025 (percent sign)"),
+                          ("exa mple.com", "U+0020 (space)"), ("a!b.com", "U+0021 (exclamation mark)")):
+            with self.subTest(bad=bad), \
+                    self.assertRaisesRegex(ValueError, "not a valid hostname: it has " + re.escape(char)):
+                host_to_ascii(bad)
+        for ok in ("example.com", "my_host.example", "127.0.0.1", "::1", "2001:db8::1", "fe80::1%eth0"):
+            self.assertEqual(host_to_ascii(ok), ok)
 
     def test_contexto_marks(self):
         # IDNA2008 allows some punctuation in context (RFC 5892 appendix A): the Catalan middle dot between two
