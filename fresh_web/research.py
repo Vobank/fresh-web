@@ -390,10 +390,6 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     if not _HOW_QUESTION.search(question):
         return content  # "remote work statistics": here the word is the topic
     topic = [t for t in content if t not in _HOW_IT_WORKS]
-    if len(topic) < len(content):
-        # The how-word of such a question is no topic term either, even where the question was too short
-        # to be recognised as its language ("Jak działa fotowoltaika?": "jak" is also an English word).
-        topic = [t for t in topic if t not in _HOW_WORDS]
     return topic or content
 
 
@@ -406,7 +402,6 @@ _HOW_IT_WORKS = frozenset("""work functioning funktioniert funktionieren funktio
 # "如何找工作" (how to find a job) keeps its topic.
 _HOW_IT_WORKS_CJK = re.compile(r"(?:如何|怎么|怎样|怎麼|怎樣)((?:工作|运作|運作|运行|運行)的?)[吗嗎呢]?[？?。!！\s]*$"
                                r"|어떻게\s*((?:작동|동작|작용)(?:하나요|합니까|하나|해요|하는가|할까요|하죠)?)[？?.!\s]*$")
-_HOW_WORDS = frozenset("how wie como comment come jak nasil как як".split())
 _DE_FRAME = re.compile(r"^\W*(?:(?i:(wie|wer|wo|wann|warum|wieso|weshalb|woher|wohin|wozu))|(?i:(was)))"
                        r"\s+([a-zäöüß][a-zäöüß-]*)(?!\S*')\b")
 # Folded and stemmed forms (see tokenize) of time units a question is framed in and of "used for",

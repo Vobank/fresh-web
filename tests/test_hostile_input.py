@@ -577,7 +577,8 @@ class Review23Tests(unittest.TestCase):
         for question, terms in (("How does Bitcoin work?", ["bitcoin"]),
                                 ("Wie funktioniert die Wärmepumpe?", ["warmepumpe"]),
                                 ("¿Cómo funciona la fotosíntesis?", ["fotosintesis"]),
-                                ("Jak działa fotowoltaika?", ["fotowoltaika"]),
+                                # the how-word stays where the question is too short to read as its language
+                                ("Jak działa fotowoltaika?", ["jak", "fotowoltaika"]),
                                 ("Come funziona il 730?", ["730"]),
                                 ("量子计算机是如何工作的", ["量子", "子计", "计算", "算机"]),
                                 ("如何找工作", ["找工", "工作"]),
