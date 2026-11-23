@@ -13,13 +13,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   per-language and per-hard-case tables and the time taken (`--set` picks one set, `-v` lists the misses, `--json`).
   The sets: the benchmark (44 questions in 14 languages, 143 pages; accent-less questions, "how does X work", CJK
   without spaces, Arabic articles, Turkish suffixes, acronyms, names made of common words), a held-out set written
-  by reviewers (`bench/holdout`, 87 questions, 176 pages) and the reviewer probes (`bench/probes`, 63 questions with
-  one page each: katakana spellings and near-misses, Polish case forms, controls). All three were used while the
-  rules were developed; none is an untouched test set. Precision / recall / on-topic kept / recall@3 with the rules
-  of 86b0a3a → now: benchmark 78.4 / 72.7 / 87.5 / 87.5 → 88.7 / 85.5 / 93.2 / 92.0 %, held-out 84.8 / 64.4 / 88.8 /
-  88.5 → 94.6 / 80.5 / 95.5 / 96.0 %, probes 46.9 / 83.3 / 62.2 / 62.2 → 68.0 / 94.4 / 82.2 / 82.2 %, all three
-  (194 questions) 74.5 / 69.4 / 82.9 / 81.5 → 88.2 / 83.8 / 91.9 / 91.5 %. A unit test fails when any number of any
-  set drops below its floor (exactly one more miss than now).
+  by reviewers (`bench/holdout`, 87 questions, 176 pages) and the reviewer probes (`bench/probes`, 74 questions with
+  one page each: katakana spellings and near-misses, Polish case forms, country names and their adjectives,
+  controls). All three were used while the rules were developed; none is an untouched test set. Precision / recall /
+  on-topic kept / recall@3 with the rules of 86b0a3a → now: benchmark 78.4 / 72.7 / 87.5 / 87.5 → 88.7 / 85.5 / 93.2
+  / 92.0 %, held-out 84.8 / 64.4 / 88.8 / 88.5 → 94.6 / 80.5 / 95.5 / 96.0 %, probes 52.8 / 86.4 / 67.3 / 67.3 →
+  72.4 / 95.5 / 84.6 / 84.6 %, all three (205 questions) 75.2 / 70.1 / 83.4 / 82.2 → 88.5 / 84.1 / 92.1 / 91.8 %.
+  A unit test fails when any number of any set drops below its floor (exactly one more miss than now).
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   internationalised names are compared in punycode as IDNA2008 writes them; exclusion wins). Engines that support
