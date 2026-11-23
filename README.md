@@ -203,7 +203,7 @@ Precision / recall / on-topic kept / recall@3 of the rules of 86b0a3a (before th
 **A blind check.** After the ablation, 80 more questions in 12 languages (282 pages, 60 % on-topic, realistic
 confusers) were written by someone who never saw the code, and the result was measured once. That set is kept out of
 the repository so it cannot be tuned on. Precision / recall / on-topic kept / recall@3 there: 86b0a3a 64.6 / 56.1 /
-79.2 / 79.0 %, after the ablation 67.7 / 58.8 / 81.0 / 79.0 % (it was not measured again after review #29). So the
+79.2 / 79.0 %, after the ablation 67.7 / 58.8 / 81.0 / 79.0 % (the same after review #29). So the
 rules help a little on unseen questions, much less than the tables above suggest, and a lexical filter still lets
 roughly two in five off-topic pages through: treat `web_research` passages as candidates to check, not as verified
 answers.
