@@ -101,6 +101,9 @@ class GuardProxy:
         # content is not visible), *origin* is "proxy" when the proxy itself refused or failed it (status 403, 502,
         # ...) and "upstream" when the server answered (plain http: its real status; CONNECT: 200 once connected).
         self.outcomes: List[Tuple[str, int, str, int, str]] = []
+        # (host, port, path) of every request the proxy accepted to handle, CONNECT with path "": together with
+        # *outcomes* this tells which ones never got an answer (see unanswered).
+        self.sent: List[Tuple[str, int, str]] = []
         self.bytes_relayed = 0
         self._lock = threading.Lock()
         self._sockets: Set[socket.socket] = set()
@@ -183,6 +186,22 @@ class GuardProxy:
             if len(self.outcomes) < 5000:
                 self.outcomes.append((host.strip("[]").lower().rstrip("."), port, path, status, origin))
 
+    def _sent(self, host: str, port: int, path: str) -> None:
+        with self._lock:
+            if len(self.sent) < 5000:
+                self.sent.append((host.strip("[]").lower().rstrip("."), port, path))
+
+    def unanswered(self) -> List[Tuple[str, int, str]]:
+        """Requests (host, port, path) that have no outcome yet: a CONNECT still being dialled, or a plain-http request
+        whose response head has not arrived (a host that accepted the connection and never answered)."""
+        with self._lock:
+            left: dict = {}
+            for key in ((h, p, path) for h, p, path, _s, _o in self.outcomes):
+                left[key] = left.get(key, 0) - 1
+            for key in self.sent:
+                left[key] = left.get(key, 0) + 1
+            return [key for key, n in left.items() for _ in range(max(0, n))]
+
     def _spend(self, n: int) -> bool:
         with self._lock:
             self.bytes_relayed += n
@@ -204,6 +223,7 @@ class GuardProxy:
             if method == "CONNECT":
                 host, port = self._connect_target(target)
                 self._note_request(host, port)
+                self._sent(host, port, "")
                 upstream = self._dial(target, host, port)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 self._outcome(host, port, "", 200, "upstream")
@@ -305,6 +325,7 @@ class GuardProxy:
                 listed.update(t.strip().lower() for t in value.split(","))
         parts = urlsplit(target)
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        self._sent(host, port, path)
         out = [f"{method} {path} HTTP/1.1"]
         for name, value in headers:
             low = name.lower()

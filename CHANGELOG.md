@@ -46,6 +46,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     the stale-profile sweep runs once, before a slot is taken, makes one attempt, touches only the user's own
     directories and never follows a symlink. On Windows the browser is started suspended and joins the kill-on-close
     Job object before it can start a child. The refusal note counts only non-public refusals.
+  - Review round 3: a render that may not have finished (the browser hit its time limit, the DOM is empty or almost
+    empty, or a request of the page got no answer: a slow page host or CDN) is transient and never cached, whatever
+    its text looks like; only clearly deterministic outcomes are cached. Transience is an explicit field of the error,
+    not a guess from its message. For plain http, any redirect of the page's document request is a dropped render (the
+    fetch already followed redirects), the document request is matched by its percent-decoded path, the first request
+    for it counts, and a missing record fails closed. Proxy policies are checked in all known places whatever the
+    browser is (Windows: Chrome, Chromium, Edge, Brave, Vivaldi keys; Linux: also `/etc/chromium-browser` and
+    `/etc/brave`). Outcomes caused by this machine (no browser, a policy) are no longer cached. The same-site test
+    ignores IP literals and treats a built-in list of shared hosting suffixes (`github.io`, `vercel.app`, ...) as
+    separate sites per tenant. The fallback `mkdtemp` profile root is removed after use and swept later.
   - The proxy rejects bare CR/LF in header lines, more than one or a non-numeric Content-Length, and
     Transfer-Encoding together with Content-Length.
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10

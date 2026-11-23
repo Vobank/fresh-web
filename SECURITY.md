@@ -82,7 +82,9 @@ once. Profiles live in a private per-user directory of the temp directory (`fres
 used only if it is a real directory owned by the current user, otherwise, e.g. when another user pre-created that
 name, a fresh private `mkdtemp` directory is used instead; `fresh-web-<user name>` on Windows). A profile is
 deleted after every render; one left behind by a killed fresh-web is swept after an hour, once per process before a
-render slot is taken, with one attempt, only directories of the current user, never through a symlink.
+render slot is taken, with one attempt, only directories of the current user, never through a symlink. The
+fallback `mkdtemp` directory is removed when the last render using it is done (if it is empty) and a later process
+sweeps leftovers of a killed one after an hour (name `fresh-web-<uid>-<8 characters>`, owner-checked on POSIX).
 On Windows `FRESH_WEB_BROWSER` must name an `.exe`: a batch file would run through `cmd.exe`, which re-parses the page
 URL argument.
 
@@ -96,14 +98,19 @@ address policy applies), and a server can answer the browser's User-Agent differ
 partial: the render is dropped (the unrendered text is returned, with a note) when
 the proxy never saw the browser at all (see below), when the page host's own document request was refused or failed
 (for https: every `CONNECT` to the page's host; for plain http: the page's own request), or for plain http answered
-with HTTP 400 or more (an error page is not the page; over https the status is inside the tunnel and invisible), when
+with HTTP 400 or more or with any redirect (fresh-web's own fetch already followed the redirects, so another answer is
+another page; over https the status is inside the tunnel and invisible), or no answer, or when it has no recorded
+answer at all (the document request is matched by its percent-decoded path, the first request for it counts), when
 the DOM is the proxy's own error text (`fresh-web proxy: ...`), when the dumped DOM has a `<base>`, `<link
 rel=canonical>` or meta refresh pointing to another site that the fetched shell did not already contain, or when none
 of the fetched page's own specific `<script src>` / `<link href>` values is left in the DOM (it is the DOM of another
 page; values are compared as parsed attribute values, so `&amp;` re-serialisation does not matter, and generic ones
 such as `/` or `favicon.ico` are ignored). "Another site" is judged without a public-suffix list: the same host
 (ignoring `www.`) or a subdomain of the other counts as the same site, which is too generous for hosts under a shared
-suffix (`user.github.io` and `github.io`). A check that the browser contacted the page's host at all exists, but it
+suffix that is not in the built-in list. That list (a few hosting suffixes whose tenants are different sites, not a
+public-suffix list) is `s3.amazonaws.com`, `github.io`, `vercel.app`, `netlify.app`, `herokuapp.com`, `pages.dev`,
+`blogspot.com`, `appspot.com`, `web.app`, `firebaseapp.com`, `azurewebsites.net` and `cloudfront.net`: a tenant is not
+the same site as the suffix, its parent or another tenant. IP literals are the same site only when equal. A check that the browser contacted the page's host at all exists, but it
 rarely fires: the browser asks the page's own host first, before any redirect, so it only catches a browser that never
 loaded the page, not a redirect. Over https the proxy sees only host names, and the order of its requests cannot tell
 a redirect from a CDN request, so a navigation that avoids all of this (a target page that copies the shell's tags) is
@@ -111,11 +118,21 @@ not detected and its text is labelled with the original URL. The page's own subr
 `robots.txt` or the domain scope, as with any browser. A page with a meta refresh, a password field or a bot
 challenge is never rendered.
 
+**A render that may not have finished.** A slow page host or CDN (it accepts the connection and never answers) makes the
+browser stop at its own time limit and dump an empty or half-loaded DOM. When the browser reached that limit, the DOM
+is empty or almost empty, or a request got no answer before the end, the result is treated as transient: not cached
+(the next read tries again), and neither "no more text" nor "a different page" is recorded as a fact about the page.
+Only clearly deterministic outcomes are cached for `FRESH_WEB_READ_TTL`. Outcomes that depend on this machine (no
+browser found, a proxy policy) are never cached, so installing a browser or removing a policy takes effect at once.
+
 **A browser that does not use the proxy.** Chrome and Edge enterprise policies (`ProxyMode`, `ProxyServer`,
 `ProxySettings`, `ProxyPacUrl`) override `--proxy-server`; with one in force page JavaScript could reach the LAN
 directly. Two defences: (1) at discovery, fresh-web looks for such policies where that is cheap (Windows registry
-`HKLM` and `HKCU` `SOFTWARE\Policies\Google\Chrome` / `Chromium` / `Microsoft\Edge`; Linux
-`/etc/opt/chrome/policies/managed/*.json`, `/etc/chromium/policies/managed/*.json`, `/etc/opt/edge/policies/managed/*.json`)
+`HKLM` and `HKCU` `SOFTWARE\Policies\Google\Chrome` / `Chromium` / `Microsoft\Edge` / `BraveSoftware\Brave` /
+`Vivaldi`; Linux `/etc/opt/chrome/policies/managed/*.json`, `/etc/chromium/policies/managed/*.json`,
+`/etc/chromium-browser/policies/managed/*.json`, `/etc/opt/edge/policies/managed/*.json`,
+`/etc/brave/policies/managed/*.json`; every location is read whatever browser is used, `FRESH_WEB_BROWSER` included,
+so a proxy policy of any of them disables rendering)
 and, if one is found, renders nothing; `python -m fresh_web doctor` and the page note say why. macOS managed preferences
 are not inspected. (2) For every render, an empty proxy log means the browser did not use the proxy, and the render is
 dropped with a note, whatever the DOM looks like. Neither is airtight: a policy somewhere else, or a proxy-using

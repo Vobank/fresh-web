@@ -257,11 +257,11 @@ class Reader:
                 "news.google.com article links are JavaScript redirects and cannot be read directly; "
                 "use the publisher URL (search with kind='news' returns Bing News results with direct links)",
             )
-        # p4: pages read with the JavaScript fallback on, off and under a domain scope are different entries (an app
+        # p5: pages read with the JavaScript fallback on, off and under a domain scope are different entries (an app
         # shell cached without rendering must not hide the rendered text, and the notes differ).
         # A read under a domain scope (url_check) never renders: a browser could leave the scope.
         mode = "scoped" if url_check is not None else "js" if self.renderer is not None else "nojs"
-        key = f"v{__version__}|p4|{mode}|{canonical(url)}|{links}|{url}"
+        key = f"v{__version__}|p5|{mode}|{canonical(url)}|{links}|{url}"
         if use_cache:
             hit = self.cache.get("page", key, self.config.read_ttl)
             if isinstance(hit, dict):
@@ -272,9 +272,11 @@ class Reader:
                 except TypeError:
                     pass
         page = self._fetch_and_parse(url, links, timeout, url_check)
-        # A page whose rendering failed for a transient reason (timeout, busy slots, a flaky page host) is not cached:
-        # the next read should try again. Deterministic outcomes (no browser, a private page, a navigation the checks
-        # reject) are cached with their note: retrying would only restart Chrome for the same answer.
+        # A page whose rendering failed for a transient reason (timeout, busy slots, a flaky or slow page host, a render
+        # that did not finish loading) is not cached: the next read should try again. So is an outcome caused by this
+        # machine (no browser found, a policy: installing Chrome or removing the policy must take effect). Outcomes
+        # caused by the page (a private address, a navigation the checks reject) are cached with their note: retrying
+        # would only restart Chrome for the same answer.
         if use_cache and page.status < 400 and page.kind != "binary" and not getattr(page, "_volatile", False):
             self.cache.set("page", key, page.to_dict())
         return page
@@ -283,18 +285,18 @@ class Reader:
                 notes: List[str], shell: str = "") -> Tuple[Extraction, str, bool]:
         """Re-render *url* (already fetched, so its scope and robots.txt were checked) in a headless browser, within
         *remaining* seconds (what is left of the call's timeout after the fetch). Returns the extraction to use, the
-        JavaScript note to add (empty when rendering helped) and whether the failure was transient (the result is
-        then not cached)."""
+        JavaScript note to add (empty when rendering helped) and whether the result must not be cached (a transient
+        failure, a render that did not finish loading, or an outcome that depends on this machine)."""
         renderer = self.renderer
         assert renderer is not None
         if not renderer.available():
             why = getattr(renderer, "problem", lambda: "")()
             if why and not why.startswith("no Chrome"):
                 return ex, (f"page appears to be rendered by JavaScript; extracted text may be incomplete (not "
-                            f"rendered: {why})"), False
+                            f"rendered: {why})"), True
             return ex, ("page appears to be rendered by JavaScript; extracted text may be incomplete (no local Chrome "
                         "or Edge was found to render it: install one or set FRESH_WEB_BROWSER, or use a browser tool "
-                        "such as Playwright MCP)"), False
+                        "such as Playwright MCP)"), True
         try:
             result = renderer.render(url, remaining, shell_fingerprint(shell),
                                      known_targets=shell_targets(shell, url))
@@ -304,7 +306,9 @@ class Reader:
         rendered = extract_html(result.html, url, links=links, headers=headers)
         if len(rendered.markdown.strip()) <= len(ex.markdown.strip()):
             return ex, (f"page appears to be rendered by JavaScript; a local headless {result.browser} rendered it "
-                        "but produced no more text (login wall, blocked content or an empty app?)"), False
+                        "but produced no more text (login wall, blocked content or an empty app?)"
+                        + (f"; {result.incomplete}, so this may be temporary" if result.incomplete else "")
+                        ), bool(result.incomplete)
         meta, old = rendered.meta, ex.meta
         for attr in ("title", "author", "site", "description", "published", "modified", "lang"):
             if not getattr(meta, attr) and getattr(old, attr):

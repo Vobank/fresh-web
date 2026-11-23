@@ -7,9 +7,12 @@ The behaviour is chosen by the ``mode`` query parameter of the URL (the last arg
   slowexit  print a complete page, then sleep instead of exiting
   big       print far more than any output cap
   fail      exit with code 3 and print nothing
+  empty     print an empty page (what Chrome dumps when it is stopped before anything loaded)
+  stop      like Chrome's --timeout: wait that many milliseconds, then print an empty page
 Parameters for any mode: ``lead=<host:port>`` makes the browser CONNECT there first (a navigation to another host),
 ``inject=<html>`` adds markup to the dump, ``pidfile=<path>`` records the pid of a browser that was started,
-``noproxy=1`` makes it ignore --proxy-server (a browser policy that overrides it), ``show=1`` adds the body of the
+``noproxy=1`` makes it ignore --proxy-server (a browser policy that overrides it), ``nowait=1`` sends the page request and
+does not wait for an answer (a host that never replies), ``show=1`` adds the body of the
 page's own document response to the dump (what Chrome does with an error page).
 Like Chrome, it first loads the page itself through the proxy (every mode but hang and fail): a CONNECT to the page's
 host for https, an absolute-form GET of the URL for http.
@@ -41,6 +44,9 @@ def fetch(proxy: str, request: bytes):
     host, _, port = proxy.rpartition("//")[2].partition(":")
     with socket.create_connection((host, int(port)), timeout=5) as s:
         s.sendall(request)
+        if query.get("nowait"):
+            time.sleep(0.5)
+            return "", ""
         data = b""
         while b"\r\n\r\n" not in data:
             chunk = s.recv(4096)
@@ -93,6 +99,12 @@ elif mode == "proxy":
     get = ask(proxy, f"GET http://{target}/secret HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
     out.write(page(f"<article><p>CONNECT status: {connect}</p><p>GET status: {get}</p>"
                    "<p>" + "The fake browser asked its proxy for a private address. " * 6 + "</p></article>"))
+elif mode == "empty":
+    out.write(b"<html><head></head><body></body></html>"+chr(10).encode())
+elif mode == "stop":
+    wait = next((int(x.split("=", 1)[1]) for x in switches if x.startswith("--timeout=")), 0)
+    time.sleep(wait / 1000.0)
+    out.write(b"<html><head></head><body></body></html>"+chr(10).encode())
 elif mode == "hang":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     with open(query["pidfile"], "w") as fh:
