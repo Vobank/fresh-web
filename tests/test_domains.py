@@ -409,7 +409,7 @@ class EngineScopeTests(unittest.TestCase):
         self.assertEqual([r.url for r in out], ["https://a.org/0", "https://a.org/1"])
         self.assertEqual([r.rank for r in out], [1, 2])
         # The answer says it is incomplete (b.org timed out, c.org was never asked).
-        self.assertEqual(out.note, "2 of 3 site queries timed out: timed out; results are incomplete")
+        self.assertEqual(out.note, "2 of 3 site queries timed out; results are incomplete")  # no bare reason (#26)
 
         class Hung(Slow):
             def search(self, query, freshness, limit):
@@ -457,7 +457,7 @@ class EngineScopeTests(unittest.TestCase):
             self.assertEqual([r.url for r in out.results], ["https://b.org/x"])
             self.assertEqual(out.succeeded, {"duckduckgo": 1})
             self.assertEqual(out.failed, {"duckduckgo": "2 of 3 site queries failed or timed out: bot challenge; "
-                                                        "timed out; results are incomplete"})
+                                                        "results are incomplete"})
             text = format_search(out)
             self.assertIn("Failed: duckduckgo (2 of 3 site queries failed or timed out", text)
             # Not cached: the next call asks every site again and, with all of them answering, is complete.

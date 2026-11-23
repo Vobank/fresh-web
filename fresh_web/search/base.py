@@ -131,10 +131,11 @@ class Backend:
             r.rank = i
         if len(finished) == len(queries):
             return merged[:limit]
-        failed = len(failures) - (1 if unanswered else 0)
-        what = "failed or timed out" if failed and unanswered else ("failed" if failed else "timed out")
-        return PartialResults(merged[:limit], f"{len(queries) - len(finished)} of {len(queries)} site queries {what}: "
-                                              f"{'; '.join(dict.fromkeys(failures))}; results are incomplete")
+        reasons = list(dict.fromkeys(failures[:len(failures) - 1] if unanswered else failures))  # what failed said
+        what = "failed or timed out" if reasons and unanswered else ("failed" if reasons else "timed out")
+        why = f": {'; '.join(reasons)}" if reasons else ""  # not "timed out: timed out"
+        return PartialResults(merged[:limit], f"{len(queries) - len(finished)} of {len(queries)} site queries "
+                                              f"{what}{why}; results are incomplete")
 
     # helpers -----------------------------------------------------------------
     def _get(self, url: str, **kwargs: Any) -> Response:
