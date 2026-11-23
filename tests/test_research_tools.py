@@ -277,20 +277,20 @@ class TextTests(unittest.TestCase):
         warsaw = "Populacja stolicy w 2024 roku wynosiła około 1,86 miliona osób według danych GUS. " * 3
         self.assertTrue(on_topic(coverage("Ile wynosi populacja Krakowa w 2024 roku?", "Kraków w liczbach", krakow)))
         self.assertFalse(on_topic(coverage("Ile wynosi populacja Krakowa w 2024 roku?", "Populacja Warszawy", warsaw)))
-        # the name rule: the same stem once a case ending is off, both ways; a bare page stem only for "-ów"
+        # the name rule: the same stem once a case ending is off, both ways; never a bare page stem
         # (review #26: "Kolumbia" matched "Kolumbem", Columbus, on a five-letter shared beginning)
-        for term, word in (("krakowa", "krakowie"), ("krakowie", "krakowa"), ("krakowa", "krakow"),
+        for term, word in (("krakowa", "krakowie"), ("krakowie", "krakowa"),
                            ("krakow", "krakowa"), ("krakow", "krakowie"), ("warszawy", "warszawie"),
                            ("warszawa", "warszawy"), ("kolumbia", "kolumbii"), ("kolumbii", "kolumbia"),
                            ("wroclaw", "wroclawiem"), ("lodz", "lodzi"), ("chopinowski", "chopinowskiego")):
             self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
-        # review #27: a genitive question against a nominative page: a bare stem in "-sk" (Gdańsk) like one in "-ów",
-        # and the k/c, g/dz change before the locative "-e" (Polska ~ w Polsce, Praga ~ w Pradze)
-        for term, word in (("gdanska", "gdansk"), ("gdansku", "gdansk"), ("smolenska", "smolensk"),
-                           ("polsce", "polska"), ("polska", "polsce"), ("ameryce", "ameryka"), ("pradze", "praga"),
-                           ("polsce", "polski"), ("rosja", "rosji"), ("marii", "maria")):
+        for term, word in (("gdansk", "gdanska"), ("gdansk", "gdansku"), ("rosja", "rosji"), ("marii", "maria")):
             self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
-        for term, word in (("indiana", "indian"), ("colombia", "colombo"), ("romania", "romance"),
+        # The bare-stem exceptions for "-ów" and "-sk" and the k/c, g/dz locative of review #27 were removed after
+        # the ablation of review #28: no question of the three bench sets needed them, and "Polsce" matched the
+        # adjective "Polski" on an off-topic probe. A genitive question against a bare nominative page is a miss.
+        for term, word in (("krakowa", "krakow"), ("gdanska", "gdansk"), ("polsce", "polska"), ("polsce", "polski"),
+                           ("indiana", "indian"), ("colombia", "colombo"), ("romania", "romance"),
                            ("kolumbia", "kolumbem"), ("kolumbia", "kolumba"), ("kolumb", "kolumbia"),
                            ("krakowa", "krakowskiego"), ("maria", "mario"), ("mario", "maria"), ("jacka", "jack"),
                            ("martina", "martin"), ("roberta", "robert"), ("polsce", "polk"), ("nice", "nika")):
@@ -303,8 +303,8 @@ class TextTests(unittest.TestCase):
         question = "Kiedy Kolumbia uzyskała niepodległość?"
         self.assertTrue(on_topic(coverage(question, "Historia Kolumbii", colombia)))
         self.assertFalse(on_topic(coverage(question, "Wyprawy Krzysztofa Kolumba", columbus)))
-        gdansk = "Gdańsk: populacja miasta w 2024 roku wynosiła około 486 tysięcy osób według danych GUS. " * 2
-        self.assertTrue(on_topic(coverage("Jaka jest populacja Gdańska?", "Gdańsk w liczbach", gdansk)))
+        gdansk = "W Gdańsku mieszka około 486 tysięcy osób, a populacja miasta rośnie według danych GUS. " * 2
+        self.assertTrue(on_topic(coverage("Jaka jest populacja Gdańska?", "Ludność", gdansk)))
         self.assertFalse(on_topic(coverage("Jaka jest populacja Gdańska?", "Populacja Warszawy", warsaw)))
 
     def test_latin_and_arabic_endings(self):
