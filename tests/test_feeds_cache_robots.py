@@ -199,6 +199,84 @@ class CacheSafetyTests(unittest.TestCase):
             f.write_text("{}", encoding="utf-8")
             self.assertTrue(DiskCache(Path(d)).enabled)
 
+    def test_legacy_cache_gets_a_marker_so_clear_and_prune_work(self):
+        with temp_dir() as d:
+            f = Path(d) / "page" / (self.HEX + ".json")
+            f.parent.mkdir()
+            f.write_text("{}", encoding="utf-8")
+            cache = DiskCache(Path(d))
+            self.assertTrue(cache.enabled)
+            self.assertTrue((Path(d) / ".fresh-web-cache").exists())
+            self.assertEqual(cache.clear(), 1)
+            self.assertFalse(f.exists())
+
+    def test_trusted_needs_own_uid_and_no_group_or_world_write(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from fresh_web import cache as cache_mod
+        mine = SimpleNamespace(st_uid=1000, st_mode=0o40700)
+        with mock.patch.object(cache_mod, "_getuid", lambda: 1000):
+            self.assertTrue(cache_mod._trusted(mine))
+            self.assertTrue(cache_mod._trusted(SimpleNamespace(st_uid=1000, st_mode=0o40755)))
+            self.assertFalse(cache_mod._trusted(SimpleNamespace(st_uid=1001, st_mode=0o40700)))
+            self.assertFalse(cache_mod._trusted(SimpleNamespace(st_uid=1000, st_mode=0o40770)))
+            self.assertFalse(cache_mod._trusted(SimpleNamespace(st_uid=1000, st_mode=0o40707)))
+        with mock.patch.object(cache_mod, "_getuid", None):
+            self.assertTrue(cache_mod._trusted(SimpleNamespace(st_uid=5, st_mode=0o40777)))
+
+    def test_foreign_owned_marked_dir_refused_with_fallback(self):
+        from unittest import mock
+        from fresh_web import cache as cache_mod
+        from fresh_web.cache import choose_cache_dir, vet_directory
+        if cache_mod._getuid is None:
+            self.skipTest("POSIX owners")
+        with temp_dir() as d, temp_dir() as default:
+            DiskCache(Path(d)).set("ns", "k", 1)
+            self.assertIsNone(vet_directory(Path(d)))
+            with mock.patch.object(cache_mod, "_getuid", lambda: os.getuid() + 1):
+                self.assertIn("owned", vet_directory(Path(d)))
+                self.assertFalse(DiskCache(Path(d)).enabled)
+                chosen, note = choose_cache_dir(Path(d), Path(default))
+                self.assertIsNone(chosen)  # the default is foreign-owned too under this uid
+                self.assertIn("not used", note)
+
+    def test_world_writable_dirs_tightened_and_foreign_namespace_ignored(self):
+        from unittest import mock
+        from fresh_web import cache as cache_mod
+        if cache_mod._getuid is None:
+            self.skipTest("POSIX modes")
+        with temp_dir() as d:
+            cache = DiskCache(Path(d))
+            cache.set("ns", "k", 1)
+            os.chmod(d, 0o777)
+            os.chmod(str(Path(d) / "ns"), 0o777)
+            self.assertTrue(DiskCache(Path(d)).enabled)  # ours: tightened, not refused
+            self.assertEqual(os.stat(d).st_mode & 0o022, 0)
+            self.assertEqual(cache.get("ns", "k", 60), 1)
+            with mock.patch.object(cache_mod, "_getuid", lambda: os.getuid() + 1):
+                self.assertEqual(cache.clear(), 0)  # a namespace not ours is never listed
+
+    def test_unlink_refuses_a_swapped_namespace(self):
+        from fresh_web import cache as cache_mod
+        if not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("POSIX")
+        with temp_dir() as d, temp_dir() as outside:
+            cache = DiskCache(Path(d))
+            cache.set("ns", "key", 1)
+            victim = Path(outside) / (self.HEX + ".json")
+            victim.write_text("{}", encoding="utf-8")
+            target = cache._path("ns", "key")
+            entries = [p for p, _st in cache._entries()]
+            os.rename(str(Path(d) / "ns"), str(Path(d) / "moved"))
+            try:
+                os.symlink(outside, str(Path(d) / "ns"), target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            (Path(outside) / target.name).write_text("{}", encoding="utf-8")
+            for p in entries:
+                self.assertFalse(DiskCache._unlink(p))
+            self.assertTrue((Path(outside) / target.name).exists())
+
 
 class RateLimiterTests(unittest.TestCase):
     def test_spacing_per_host(self):

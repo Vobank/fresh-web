@@ -198,6 +198,49 @@ class ScanLinearTimeTests(unittest.TestCase):
         self.assertFalse(render_mod._has_attr("<input name=u> type=password", render_mod._INPUT_OPEN,
                                               render_mod._PASSWORD_TYPE))
 
+    def test_fingerprint_and_dom_assets_skip_the_same_regions(self):
+        shell = ('<script>var a=1</script><noscript><link href="/css/noscript-fallback.css"></noscript>'
+                 '<!-- <script src="/c.js"> --><script src="/real.js"></script>')
+        self.assertEqual(shell_fingerprint(shell), ["/real.js"])
+        self.assertEqual(render_mod.dom_assets(shell), {"/real.js"})
+        only_inline = '<script>x()</script><noscript><link href="/css/noscript-fallback.css"></noscript>'
+        self.assertEqual(shell_fingerprint(only_inline), [])
+
+    def test_job_retries_without_memory_limit_before_taskkill(self):
+        made = []
+
+        class Job:
+            def __init__(self, memory_limit=0):
+                made.append(memory_limit)
+                if memory_limit:
+                    raise OSError("completion port refused")
+
+            def assign(self, proc):
+                pass
+
+            def close(self):
+                pass
+
+        class Proc:
+            pid = 1
+
+        with mock.patch.object(render_mod.os, "name", "nt"), mock.patch.object(render_mod, "_WinJob", Job),                 mock.patch.object(render_mod.subprocess, "Popen", return_value=Proc()) as popen,                 mock.patch.object(render_mod, "_resume_process"):
+            tree = render_mod._start_browser(["x"], ".", 1 << 30)
+        self.assertEqual(made, [1 << 30, 0])
+        self.assertIsNotNone(tree._job)
+        self.assertEqual(popen.call_args[1]["creationflags"], 0x08000000 | 0x00000004)
+        made.clear()
+
+        class Never(Job):
+            def __init__(self, memory_limit=0):
+                made.append(memory_limit)
+                raise OSError("no jobs")
+
+        with mock.patch.object(render_mod.os, "name", "nt"), mock.patch.object(render_mod, "_WinJob", Never),                 mock.patch.object(render_mod.subprocess, "Popen", return_value=Proc()):
+            tree = render_mod._start_browser(["x"], ".", 1 << 30)
+        self.assertEqual(made, [1 << 30, 0])
+        self.assertIsNone(tree._job)
+
     def test_dom_assets_reads_the_serialized_dom(self):
         dom = ('<html><head><link rel="stylesheet" href="/x&gt;y.css"><SCRIPT SRC="/UP.js"></SCRIPT>'
                '<script async="" src="/a.js?x=1&amp;y=2"></script><link data-x="1" href=" /d.css "></head>'

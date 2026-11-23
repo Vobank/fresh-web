@@ -395,7 +395,14 @@ def _start_browser(args: List[str], cwd: str, memory_limit: int = 0) -> _Tree:
         try:
             job = _WinJob(memory_limit) if memory_limit else _WinJob()
         except OSError as exc:
-            log.debug("job object unavailable (%s); falling back to taskkill", exc)
+            if memory_limit:  # only the memory limit / completion port may have failed: a plain kill-on-close job
+                log.debug("job object with a memory limit unavailable (%s); retrying without it", exc)
+                try:
+                    job = _WinJob()
+                except OSError as exc2:
+                    log.debug("job object unavailable (%s); falling back to taskkill", exc2)
+            else:
+                log.debug("job object unavailable (%s); falling back to taskkill", exc)
         kwargs["creationflags"] = 0x08000000 | (0x00000004 if job is not None else 0)  # NO_WINDOW | SUSPENDED
     else:
         kwargs["start_new_session"] = True
@@ -791,32 +798,30 @@ def _same_site(a: str, b: str) -> bool:
     return False
 
 
-_ASSET_OPEN = re.compile(r"<(?:script|link)\b", re.IGNORECASE)
 _ASSET_NAME = re.compile(r"\b(?:src|href)\s*=\s*", re.IGNORECASE)
 _ASSET_VALUE = re.compile(r""""([^"]{1,300})"|'([^']{1,300})'|([^\s"'>]{1,300})""")
 
 
-def _asset_values(markup: str):
-    """The first non-empty ``src`` / ``href`` value starting in the first 600 characters of each script and link tag
-    (a quoted value may hold a ``>``). Linear time, see :func:`_start_tags`."""
-    for m, end in _start_tags(markup, _ASSET_OPEN):
-        pos = m.end()
-        while True:
-            name = _ASSET_NAME.search(markup, pos, end)
-            if name is None or name.start() - m.end() > 600:
-                break
-            value = _ASSET_VALUE.match(markup, name.end())
-            if value is not None:
-                yield value.group(1) or value.group(2) or value.group(3)
-                break
-            pos = name.end()
+def _raw_asset(markup: str, start: int, end: int) -> Optional[str]:
+    """The first non-empty ``src`` / ``href`` value starting in the first 600 characters of the tag whose attributes
+    are ``markup[start:end]``; the value itself may run past *end* (a quoted value may hold a ``>``)."""
+    pos = start
+    while True:
+        name = _ASSET_NAME.search(markup, pos, end)
+        if name is None or name.start() - start > 600:
+            return None
+        value = _ASSET_VALUE.match(markup, name.end())
+        if value is not None:
+            return value.group(1) or value.group(2) or value.group(3)
+        pos = name.end()
 
 
 def shell_fingerprint(markup: str, limit: int = 40) -> List[str]:
     """The ``src`` / ``href`` values of the script and link tags in the fetched page: an app shell keeps its own
-    tags in the DOM the browser dumps, a page the browser was sent to instead does not."""
+    tags in the DOM the browser dumps, a page the browser was sent to instead does not. Read with the tokenizer of
+    :func:`dom_assets`, so comments and raw text (noscript, ...) count for neither."""
     found: List[str] = []
-    for raw in _asset_values(markup[:_SCAN_DOM]):
+    for raw in _iter_dom_assets(markup, raw=True):
         value = _html.unescape(raw).strip()
         if value and not value.lower().startswith(("data:", "javascript:")) and value not in found:
             found.append(value)
@@ -840,13 +845,19 @@ _RAW_END = {name: re.compile(r"</" + name + r"(?=[\s/>])", re.IGNORECASE) for na
 
 
 def dom_assets(dom: str) -> set:
+    """The set of :func:`_iter_dom_assets` values."""
+    return set(_iter_dom_assets(dom))
+
+
+def _iter_dom_assets(dom: str, raw: bool = False):
     """The (unescaped) src of every script and href of every link tag in a serialized DOM, outside comments and
     raw text (script, style, xmp, noscript, ... content: what the page wrote there is not a tag). Tokenized like
     html.parser, in one linear pass (html.parser took 0.5 s on 400 KB of ``<``, and older Python versions had
     quadratic cases). The browser writes every attribute value quoted, with ``&``, ``"``, ``<`` and ``>`` escaped,
     so a tag ends at the first ``>``; the end of a comment or of raw text is searched for once, from where the scan
-    is, which then continues after it (none: the rest is comment or text)."""
-    values: set = set()
+    is, which then continues after it (none: the rest is comment or text). With *raw* (the page as fetched, not as
+    the browser serialized it) the values come unescaped-not and a quoted value may hold a ``>`` (see
+    :func:`_raw_asset`): one value per script or link tag."""
     dom = dom[:_SCAN_DOM]
     pos = 0
     while True:
@@ -869,12 +880,16 @@ def dom_assets(dom: str) -> set:
         name = (m.group(2) or "").lower()
         if m.group(1) or not name:
             continue  # an end tag, a declaration or a processing instruction
-        if name in ("script", "link"):
+        if raw and name in ("script", "link"):
+            value = _raw_asset(dom, m.end(), end)
+            if value:
+                yield value
+        elif name in ("script", "link"):
             wanted = "src" if name == "script" else "href"
             for attr, a, b, c in _ATTR.findall(dom, m.end(), end):
                 value = a or b or c
                 if attr.lower() == wanted and value:
-                    values.add(_html.unescape(value).strip())
+                    yield _html.unescape(value).strip()
         if name == "plaintext":
             break
         if name in _RAW_END:
@@ -882,7 +897,6 @@ def dom_assets(dom: str) -> set:
             if close is None:
                 break
             pos = close.start()  # the end tag is read as one
-    return values
 
 
 def _tag_targets(markup: str, url: str) -> List[Tuple[str, str]]:

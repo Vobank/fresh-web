@@ -2,7 +2,8 @@
 
 The cache only ever touches files it created: ``<dir>/<namespace>/<40 hex>.json`` plus a marker file in ``<dir>``.
 A configured directory that is non-empty and carries no marker (a home folder, a project) is refused, symlinks and
-junctions are never followed, and nothing deeper than the namespace level is looked at.
+junctions are never followed, and nothing deeper than the namespace level is looked at. On POSIX the directory and
+the namespace directories must belong to the current user and not be writable by group or others.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ _MARKER_TEXT = "fresh-web cache v1 - only <namespace>/<40 hex>.json files in thi
 _NS_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _FILE_RE = re.compile(r"[0-9a-f]{40}\.json")
 _TMP_RE = re.compile(r"\.tmp-.*\.json")
+_getuid = getattr(os, "getuid", None)  # None on Windows, where directory ACLs decide instead of owner and mode bits
 _REPARSE = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: symlinks, junctions, mount points
 
 
@@ -53,6 +55,31 @@ def _real_file(path: Any) -> bool:
     return st is not None and stat.S_ISREG(st.st_mode) and not _is_link(st)
 
 
+def _trusted(st: os.stat_result) -> bool:
+    """POSIX: owned by the current user and not writable by group or others (always True without POSIX owners)."""
+    if _getuid is None:
+        return True
+    return st.st_uid == _getuid() and not st.st_mode & 0o022
+
+
+def _trusted_dir(path: Any) -> bool:
+    """A real directory that :func:`_trusted` accepts. One of ours that is merely group/world-writable (a umask of
+    002) is tightened to 0700 first; one owned by somebody else never is."""
+    st = _lstat(path)
+    if st is None or not stat.S_ISDIR(st.st_mode) or _is_link(st):
+        return False
+    if _trusted(st):
+        return True
+    if _getuid is None or st.st_uid != _getuid():
+        return False
+    try:
+        os.chmod(str(path), 0o700)
+    except OSError:
+        return False
+    st = _lstat(path)
+    return st is not None and stat.S_ISDIR(st.st_mode) and not _is_link(st) and _trusted(st)
+
+
 def _has_marker(directory: Path) -> bool:
     marker = directory / MARKER_NAME
     if not _real_file(marker):
@@ -69,7 +96,7 @@ def _looks_like_ours(directory: Path) -> bool:
     try:
         with os.scandir(str(directory)) as it:
             for entry in it:
-                if not _NS_RE.fullmatch(entry.name) or not _real_dir(entry.path):
+                if not _NS_RE.fullmatch(entry.name) or not _trusted_dir(entry.path):
                     return False
                 with os.scandir(entry.path) as inner:
                     for e in inner:
@@ -87,6 +114,8 @@ def vet_directory(directory: Path) -> Optional[str]:
         return None  # will be created, with a marker
     if not stat.S_ISDIR(st.st_mode) or _is_link(st):
         return "is not a plain directory (symlink, junction or file)"
+    if not _trusted_dir(directory):
+        return "is not owned by the current user or can be written by others"
     if _has_marker(directory):
         return None
     try:
@@ -94,7 +123,13 @@ def vet_directory(directory: Path) -> Optional[str]:
             empty = next(it, None) is None
     except OSError as exc:
         return f"cannot be listed ({exc.__class__.__name__})"
-    if empty or _looks_like_ours(directory):
+    if empty:
+        return None
+    if _looks_like_ours(directory):
+        try:  # a cache from before markers: mark it, so that prune and clear-cache manage it from now on
+            (directory / MARKER_NAME).write_text(_MARKER_TEXT, encoding="utf-8")
+        except OSError:
+            pass
         return None
     return f"is not empty and has no {MARKER_NAME} marker, so it was not created by fresh-web"
 
@@ -171,7 +206,7 @@ class DiskCache:
             if vet_directory(self.directory) is not None:
                 return
             path.parent.mkdir(parents=True, exist_ok=True)
-            if not _real_dir(self.directory) or not _real_dir(path.parent):
+            if not _real_dir(self.directory) or not _trusted_dir(path.parent):
                 return
             if not _has_marker(self.directory):
                 (self.directory / MARKER_NAME).write_text(_MARKER_TEXT, encoding="utf-8")
@@ -211,7 +246,7 @@ class DiskCache:
         except OSError:
             return
         for ns in namespaces:
-            if not _real_dir(ns):
+            if not _trusted_dir(ns):
                 continue
             try:
                 with os.scandir(ns) as it2:
@@ -252,7 +287,25 @@ class DiskCache:
 
     @staticmethod
     def _unlink(path: Path) -> bool:
+        """Delete one entry. Where possible through a descriptor of its namespace directory opened without following
+        a link and checked after opening, so swapping the directory for a symlink between listing and deleting
+        cannot redirect the unlink; elsewhere the directory is re-checked right before."""
         try:
+            nofollow = getattr(os, "O_NOFOLLOW", 0)
+            directory = getattr(os, "O_DIRECTORY", 0)
+            if nofollow and directory and os.unlink in os.supports_dir_fd:
+                fd = os.open(str(path.parent), os.O_RDONLY | directory | nofollow)
+                try:
+                    st = os.fstat(fd)
+                    if not stat.S_ISDIR(st.st_mode) or not _trusted(st):
+                        return False
+                    os.unlink(path.name, dir_fd=fd)
+                    return True
+                finally:
+                    os.close(fd)
+            st = _lstat(path.parent)
+            if st is None or not stat.S_ISDIR(st.st_mode) or _is_link(st) or not _trusted(st):
+                return False
             path.unlink()
             return True
         except OSError:

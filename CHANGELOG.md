@@ -190,6 +190,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - CI starts each launcher with an MCP `initialize` request.
 
 ### Security
+- On POSIX the cache directory and its namespace directories must belong to the current user and not be writable by group or others (a directory of ours with loose bits is tightened to 0700; anything else is refused, the per-user default is used and `doctor` says so). Entries are deleted through a descriptor of the namespace directory opened with `O_NOFOLLOW | O_DIRECTORY` (`unlink(dir_fd=)`), or after a fresh `lstat` where that is unavailable, so a namespace swapped for a symlink cannot redirect a deletion.
 - The disk cache only touches files it created. Pruning and `clear-cache` used to glob every `*.json` under `FRESH_WEB_CACHE_DIR`, so pointing it at a project or home folder (e.g. via a cloned repo's settings) could delete the user's own files. Now only `<dir>/<namespace>/<40 hex>.json` is ever pruned or cleared; a `.fresh-web-cache` marker is written into an empty or new directory; a non-empty directory without the marker is refused (the per-user default is used and `doctor` says so); symlinks and junctions are never followed.
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
   Plain strings (no escapes, no nested parentheses) are still matched by the regex engine in one step, so the hand
@@ -230,6 +231,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- The shell fingerprint of the fetched page and the asset set of the rendered DOM are read by one tokenizer, so comments and raw text (`<noscript>` ...) count for neither: a shell with only inline scripts and a `<noscript><link href=...>` is no longer taken for a different page.
+- A cache from before markers that is accepted gets its marker at once, so `clear-cache` and pruning manage it before the server writes.
+- If only the memory limit / completion port of the Windows job object fails, the browser gets a plain kill-on-close job (retry) before the fallback to `taskkill`.
 - Review #23: in "how does X work" questions (how/wie/cómo/comment/come/jak/как/як/nasıl) the work verb is not a required topic term, so a page about X is not skipped for lacking "works"/"funktioniert" ("Wie funktioniert die Wärmepumpe?" skipped the heat-pump article).
 - Review #21: marking never-closing parentheses iterates the scan's arrays directly instead of copying them into lists (a 4 MB stream of "(" peaked at 268 MB, now 105 MB).
 - Review #20: a failed string scan also remembers the escaped "(" that never close, so a name ending in a backslash ("/x\(") cannot make later strings fail again; the failed-scan budget that then turned real strings into stray bytes is gone (the deadline inside the scan still bounds the time).
