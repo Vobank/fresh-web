@@ -784,6 +784,10 @@ _KANA_FORMS = {
     "ウサギ": ("うさぎ",), "キツネ": ("きつね", "狐"), "タヌキ": ("たぬき", "狸"), "ネズミ": ("ねずみ", "鼠"),
     "テンプラ": ("てんぷら", "天ぷら", "天麩羅"),
 }
+# Words written in katakana for emphasis (adjectives, "recommended", "irritated") and otherwise in hiragana or
+# kanji with any ending ("きれいな", "綺麗に", "おすすめの"): found anywhere, these readings are not other words.
+_KANA_EMPHASIS = {"キレイ": ("きれい", "綺麗"), "オススメ": ("おすすめ", "お勧め", "お薦め"), "イライラ": ("いらいら",),
+                  "カワイイ": ("かわいい", "可愛い"), "ステキ": ("すてき", "素敵")}
 # A hiragana form may be followed by a particle: "たばこの煙", but not "しょうがない".
 _KANA_FORM_PARTICLES = "から|より|まで|など|って|[のはがをにでともやへ]"
 
@@ -811,10 +815,10 @@ def _kana_spelled(word: str, text: str) -> bool:
     its end when the word has 4+ letters, since Japanese compounds loanwords without a space (コロナウィルス,
     ニンテンドー・スイッチ; インド is not the end of マインド), an abbreviation of the word or the word abbreviated
     (_kana_abbreviates), a common Latin alias (PC, ＴＶ), or a hiragana or kanji form from _KANA_FORMS (たばこ, 玉ねぎ,
-    じゃが芋)."""
+    じゃが芋) or _KANA_EMPHASIS (きれい)."""
     text = unicodedata.normalize("NFKC", text)
     alias = _KANA_ALIASES.get(word)
-    if alias and alias.search(text):
+    if (alias and alias.search(text)) or any(form in text for form in _KANA_EMPHASIS.get(word, ())):
         return True
     for m in _KANA_WORD.finditer(text):
         whole = _kana_fold(m.group())
