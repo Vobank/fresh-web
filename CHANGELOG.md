@@ -7,24 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
-- Offline research-relevance benchmark: `python -m fresh_web.bench` runs the real `web_research` pipeline on 44
-  recorded questions in 14 languages (143 pages labelled on/off-topic, with the passage that answers each question;
-  hard cases include accent-less questions, "how does X work", CJK without spaces, Arabic articles, Turkish suffixes,
-  acronyms and names made of common words) and prints off-topic filter precision/recall, golden recall@3, hit@1,
-  per-language and per-hard-case tables and the time taken. Current numbers: precision 88.7 %, recall 85.5 %,
-  on-topic pages kept 93.2 %, recall@3 92.0 %, hit@1 97.7 % (first measured: 78.4 / 72.7 / 87.5 / 87.5 / 97.7 %;
-  92.3 / 87.3 / 95.5 / 94.3 / 100 % before the review #28 ablation removed rules fitted to it).
-  A held-out set (`bench/holdout`, now 87 questions and 176 pages), written by a reviewer after the first round of
-  tuning, is evaluated alongside it (`--set` picks one set). It is not untouched: four rules were narrowed after its
-  first measurement, and four rounds of reviewer probes were added to it and handled later, so its first
-  measurement is the unbiased one: precision 90.6 %, recall 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1
-  94.7 % (57 questions). Now: 94.6 / 80.5 / 95.5 / 96.0 / 96.6 %. A third set, the review #28 probes
-  (`bench/probes`, 60 questions with one page each: katakana spellings and near-misses, Polish case forms,
-  controls), measured 50.0 / 83.3 / 64.3 / 64.3 % (precision / recall / on-topic kept / recall@3) with the rules of
-  86b0a3a, 42.9 / 66.7 / 61.9 / 61.9 % before the ablation and 68.0 / 94.4 / 81.0 / 81.0 % now; all three together
-  (191 questions) 75.5 / 69.4 / 83.6 / 82.4 → 84.9 / 80.6 / 89.5 / 87.6 → 88.2 / 83.8 / 91.8 / 91.3 %. All three sets
-  were used during development; none is an untouched test set. A unit test fails when any number of any set drops
-  below its floor (one more miss than now; the benchmark floors were lowered with the removed rules).
+- Offline research-relevance benchmark: `python -m fresh_web.bench` runs the real `web_research` pipeline with a
+  fake search engine and reader on three sets of recorded pages labelled on/off-topic, with the passage that answers
+  each question, and prints off-topic filter precision/recall, on-topic pages kept, golden recall@3, hit@1,
+  per-language and per-hard-case tables and the time taken (`--set` picks one set, `-v` lists the misses, `--json`).
+  The sets: the benchmark (44 questions in 14 languages, 143 pages; accent-less questions, "how does X work", CJK
+  without spaces, Arabic articles, Turkish suffixes, acronyms, names made of common words), a held-out set written
+  by reviewers (`bench/holdout`, 87 questions, 176 pages) and the reviewer probes (`bench/probes`, 63 questions with
+  one page each: katakana spellings and near-misses, Polish case forms, controls). All three were used while the
+  rules were developed; none is an untouched test set. Precision / recall / on-topic kept / recall@3 with the rules
+  of 86b0a3a → now: benchmark 78.4 / 72.7 / 87.5 / 87.5 → 88.7 / 85.5 / 93.2 / 92.0 %, held-out 84.8 / 64.4 / 88.8 /
+  88.5 → 94.6 / 80.5 / 95.5 / 96.0 %, probes 46.9 / 83.3 / 62.2 / 62.2 → 68.0 / 94.4 / 82.2 / 82.2 %, all three
+  (194 questions) 74.5 / 69.4 / 82.9 / 81.5 → 88.2 / 83.8 / 91.9 / 91.5 %. A unit test fails when any number of any
+  set drops below its floor (exactly one more miss than now).
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   internationalised names are compared in punycode as IDNA2008 writes them; exclusion wins). Engines that support
@@ -35,36 +30,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
 
 ### Changed
-- `web_research` relevance, measured with the new benchmark (off-topic filter precision 78.4 → 92.3 %, recall
-  72.7 → 87.3 %, on-topic pages kept 87.5 → 95.5 %, recall@3 87.5 → 94.3 %, hit@1 97.7 → 100 %):
-  - inflected and derived words match by a shared beginning of 5+ letters and three quarters of the word
-    (Turkish paneli ~ panelleri, Polish fotowoltaika ~ fotowoltaiczna, Portuguese descobriu ~ descobrimento), and
-    Arabic ta marbuta before a pronoun suffix or plural (رواية ~ روايته);
-  - "how does X work" also drops the how-word itself ("Jak działa fotowoltaika?") and is recognised in Chinese
-    (如何工作), Korean (어떻게 작동하나요) and Arabic (كيف تعمل);
-  - words that frame a question rather than name its topic (year, season, "used for", "matter", "mean" in 10
-    languages; in German the lower-case word after the question word, as in "Wie hoch ist …", "Was verdient …") are
-    no longer required while two other terms are left;
+- `web_research` relevance (measured with the benchmark above; the rules below are what ships after reviews
+  #23–#29, including the review #28 ablation that removed every rule deciding fewer than two of its questions):
+  - inflected and derived words match by a shared beginning of 5+ letters and three quarters of the word (Turkish
+    paneli ~ panelleri, Polish fotowoltaika ~ fotowoltaiczna, Portuguese descobriu ~ descobrimento; a shorter page
+    word only as the term without a final vowel, so nüfusu ~ nüfus but capital is not capita), and Arabic ta marbuta
+    before a pronoun suffix or plural (رواية ~ روايته); names get no stem rule (Indiana is not Indian, Colombia not
+    Columbia);
+  - words that frame a question rather than name its topic are not required: time units (year, season, год, yıl, …)
+    while two other terms are left, frame verbs ("para qué sirve", "что означает", "à quoi sert", "What is X used
+    for?") while one is left, so "¿Para qué sirve el ibuprofeno?" asks only for ibuprofeno; each language's words
+    apply only to a question in that language (Spanish "usa" does not drop the USA from an English question), the
+    question's names are never frame words, and English "used", "matter" and "mean" stay topic words except in a
+    question ending in "used for"; in a German question the lower-case word after the question word ("Wie hoch ist
+    …", "Was verdient …") frames it too;
+  - "how does X work" does not require the work verb, also in Chinese (如何工作), Korean (어떻게 작동하나요) and Arabic
+    (كيف تعمل);
   - the bigrams of one kana or Hangul word count as one term (ラーメン no longer outweighs 発祥);
-  - a page with none of the question's names (capitalised words not at the start of a sentence: Токио, DSGVO)
-    is off-topic, however many generic words it shares;
-  - passages under 200 characters lose part of their score, so a one-liner that merely names the topic no longer
-    outranks the paragraph that explains it;
-  - narrowed after the held-out set showed overfitting: the stem rule no longer applies to names (Indiana is not
-    Indian, Colombia not Columbia) nor matches a shorter page word (capital is not capita; nüfusu ~ nüfus still
-    does), the German frame word is dropped only from a question that reads as German, "used", "matter" and
-    "mean" frame a question only as verbs ("used cars" keeps "used"), and names compare without hyphens or dashes
-    (Wi-Fi = WiFi) with U+2010/U+2011 read as "-";
-  - review #24: each language's frame words apply only to a question in that language (recognised by
-    `question_language` or, when too short, by one of its own function words), so Spanish "usa" no longer drops the
-    USA from "population of the USA in 2023" and Italian "serve" no longer drops the English verb; the question's
-    names are picked before frame words are removed and are never frame words, and a page writing "US" or "United
-    States" matches the name "USA" (likewise "UK"); English "matter", "mean" and "used" are frame words only after an
-    auxiliary ("why does it matter", "what does X mean", "is X used for") or in "used for/to/as", so "Who discovered
-    dark matter?" and "How to calculate the mean in Excel" keep them. The reviewer's probes were added to the
-    held-out set (two of them, dark matter and the mean in Excel, are still misses: the off-topic page shares two of
-    three terms). Benchmark unchanged; held-out (61 questions) precision 95.3 → 95.6 %, recall 67.2 → 70.5 %,
-    on-topic kept 96.8 %, recall@3 96.7 %, hit@1 93.4 → 96.7 %.
+  - a page with none of the question's names (capitalised words not at the start of a sentence: Токио, DSGVO; "US"
+    and "United States" count for "USA", likewise "UK") is off-topic, however many generic words it shares;
+  - a katakana word of 3+ characters counts as such a name. A page has it when one of its katakana words holds it
+    (スカイツリータウン), or is a part of it holding most of it (サーバ for サーバー); not when a word only begins the same
+    (ディズニーシー for ディズニーランド) or the bigrams come from different places (インデックスファンド for インド). A page
+    may also spell it another way, always as a whole word: another katakana spelling (ウイルス / ウィルス, ヴァイオリン /
+    バイオリン, ﾗｰﾒﾝ, with or without a final ー on long words; ビール is not ビル), the end of a compound for words of 4+
+    letters (コロナウィルス for ウイルス; マインド is not インド), a listed abbreviation (スマホ / スマートフォン, パソコン,
+    リモコン, エアコン, コンビニ, デジカメ, アプリ, ファミレス and fourteen more; no generic rule, which took
+    スマイルホーム for スマホ), PC / TV (also full-width) for パソコン / テレビ, and hiragana or kanji forms from short lists
+    (タバコ / たばこ / 煙草, タマネギ / 玉ねぎ, ジャガイモ / じゃが芋; emphasis katakana キレイ / きれい / 綺麗, オススメ / おすすめ),
+    bounded so that いくら is not イクラ nor しょうがない ショウガ;
+  - names in a question that reads as Polish match their case forms: one case ending is taken off both words and the
+    stems must be equal (Krakowa ~ Krakowie, Kolumbii ~ Kolumbia, but not Kolumbem, Columbus), plus the locatives
+    "-czech", "-szech", "-rzech" of plural names (w Niemczech ~ Niemcy, we Włoszech ~ Włochy), "-dze" (w Pradze ~
+    Praga) and "-ce" (w Polsce ~ Polska, but not the adjective in "Polski Fiat"). A page's bare stem counts only for a
+    name in "-sk" (Gdańska ~ Gdańsk), so Indiana is not Indian, Jacka not Jack, Mario not Maria; a genitive question
+    against a page that has only "Kraków" is still a miss;
+  - U+2010 and U+2011 in names read as "-" (Wi‑Fi = Wi-Fi).
 - Domain scoping, review #24: internationalised names follow IDNA2008 instead of Python's IDNA2003 codec
   (`straße.de` is no longer `strasse.de`, Greek final ς no longer σ); a name with invisible joiners (ZWJ, ZWNJ), a
   soft hyphen or other characters a hostname cannot have is rejected instead of having them silently deleted, and an
@@ -84,26 +85,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   per-site queries fail or time out, its entry under "Failed" says so ("2 of 3 site queries failed or timed out:
   …; results are incomplete") and the outcome is not cached; a backend whose answer is no longer awaited tries no
   further endpoint.
-- `web_research` relevance, review #25: a katakana word of 3+ characters counts as a name, which a page must have
-  (most of its bigrams, or its first one, which an abbreviation such as スマホ for スマートフォン keeps):
-  東京スカイツリーの高さは? no longer keeps the 東京タワー page, nor ディズニーランドの入場料は? the USJ one.
-  Names in a question that reads as Polish match inflected forms under a stricter rule than other words
-  (populacja Krakowa ~ w Krakowie; Indiana is still not Indian, Colombia not Colombo). The four probes were added to
-  the held-out set. Benchmark unchanged; held-out (65 questions) precision 93.6 → 95.9 %, recall 67.7 → 72.3 %,
-  on-topic kept 95.5 → 97.0 %, recall@3 95.4 → 96.9 %, hit@1 95.4 → 96.9 %.
-- `web_research` relevance, review #26: a katakana word the question needs is also found where a page spells it
-  another way: in hiragana (タバコ / たばこ, ジャガイモ / じゃがいも), as another katakana variant (ウイルス / ウィルス,
-  ヴァイオリン / バイオリン, with or without the long-vowel mark), half in kanji (タマネギ / 玉ねぎ, じゃが芋), or as a
-  common alias (パソコン / PC, テレビ / TV); the word is still required, so the page next to it (お酒と健康 for the
-  tobacco question, 犬の寿命 for the PC one) is still dropped. A name in a Polish question matches its case forms by
-  stem: one case ending (noun or adjective) is taken off both words and the stems must be equal (Krakowa ~ Krakowie
-  ~ Kraków, Kolumbii ~ Kolumbia; a page's bare nominative counts only for names in "-ów", so this is not fully both
-  ways, see review #27), instead of a shared beginning, so "Kolumbia" no longer matches
-  "Kolumbem" (Columbus); Indiana is still not Indian, Colombia not Colombo. The reviewer's thirteen probes (ten
-  Japanese, three Polish) were added to the held-out set; one is still a miss (Ile mieszkańców ma Kraków? against a
-  page saying "w Krakowie mieszka": the noun and the verb do not share a stem). Benchmark unchanged; held-out
-  (78 questions) precision 88.1 → 95.2 %, recall 75.6 → 76.9 %, on-topic kept 90.0 → 96.2 %, recall@3 89.7 → 96.2 %,
-  hit@1 89.7 → 96.2 %.
 - Host names, review #26: the punctuation IDNA2008 allows in context is accepted (the Catalan middle dot between two
   l's, `il·lustracio.cat`; the katakana middle dot in a label with kana or kanji; the Greek keraia; the Hebrew geresh
   and gershayim), and the error for a host or domain that cannot be a hostname names the character
@@ -113,44 +94,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   redirects out of scope counts as unavailable, for that request only), so an excluded host is never asked for its
   robots.txt either. A partial site-query note no longer repeats a bare reason ("2 of 3 site queries timed out;
   results are incomplete").
-- `web_research` relevance, review #27: the review #26 spellings found a katakana name inside ordinary Japanese
-  text (オランダ in 読んだ / 住んだ, so a 日本の歴史 page passed for オランダの歴史; イタリア in 書いた本, ドイツ in
-  どいつもこいつも, トマト in キャベツとまとめて). Another katakana spelling now counts only as a whole katakana word
-  (ウィルス, バイオリン, ﾗｰﾒﾝ, a dash typed for ー; a ー inside a word or at the end of a short one is kept, so ビール is
-  not ビル, スキー not スキ), and hiragana and kanji forms only from a short list of words a page writes that way
-  (たばこ, じゃがいも / じゃが芋, 玉ねぎ, 人参, しょうが, …), as a whole word (a particle may follow: たばこの, not
-  しょうがない; 人参を, not 100人参加); there is no generic half-kanji rule any more. PC / TV also match full-width
-  ＰＣ / ＴＶ. The review's cases and ten more (いくら for イクラ, ぶら下がる for ブラジル, 見たい for ネクタイ, …) are
-  unit tests next to the spellings that must still match; nine of them were added to the held-out set. Polish: a
-  genitive name in the question also matches a nominative page for names in "-sk" (Gdańska ~ Gdańsk), and the
-  k/c, g/dz change of the locative is undone (w Polsce ~ Polska, w Pradze ~ Praga); "Mario" is no longer a case
-  form of "Maria". Other names that drop a soft ending in the nominative are still a miss (Wrocławia ~ Wrocław,
-  Berlina ~ Berlin). Benchmark unchanged; held-out (87 questions; before the change) precision 93.8 → 95.8 %,
-  recall 70.1 → 79.3 %, on-topic kept 95.5 → 96.6 %, recall@3 95.4 → 96.6 %, hit@1 93.1 → 96.6 %.
-- `web_research` relevance, review #28 (ablation): every rule added since 86b0a3a was switched on and off over the
-  three sets, and the hard name gates were also tried as soft penalties (×0.6 decides nothing differently, ×0.7 and
-  up lets more off-topic pages through than it keeps on-topic ones, so the gates stay hard). Rules that did not
-  decide at least two of the 191 questions were removed, reverting parts of the entries above: the short-passage
-  penalty (one benchmark hit@1), names compared without hyphens (only the held-out Wi-Fi 7 page; U+2010/U+2011 are
-  still read as "-"), the how-word of "how does X work" (only "Jak działa fotowoltaika?"), the English "used /
-  matter / mean" frame verbs (two benchmark questions against one held-out question the other way), the Polish
-  bare-stem exceptions for "-ów" and "-sk" and the k/c, g/dz locative (none needed; "w Polsce" matched the
-  adjective "Polski" on an off-topic probe), and the katakana middle-dot part check. Kept, each deciding 2–21
-  questions: the Latin/Arabic stem rule, the other frame words and the German frame word, the Chinese/Korean/Arabic
-  how-it-works verbs, kana/Hangul grouping, both name gates, no stem rule for names, Polish case endings, USA/UK
-  aliases and the katakana spellings. Fixed from the probes: a katakana compound ending with the question's word
-  counts (コロナウィルス for ウイルス; 4+ letters, so マインド is not インド); the abbreviation test needs the rest of the
-  word in order, not just the first bigram (スマホ ~ スマートフォン, but no longer スペース ~ スペイン, フライト ~ フランス,
-  アメーバ ~ アメリカ, オンライン ~ インド); emphasis katakana match their usual forms (キレイ / きれい / 綺麗, オススメ /
-  おすすめ, イライラ, カワイイ, ステキ); a Polish plural name's locative matches it (w Niemczech ~ Niemcy, we Włoszech ~
-  Włochy, na Węgrzech ~ Węgry). Benchmark 92.3 / 87.3 / 95.5 / 94.3 → 88.7 / 85.5 / 93.2 / 92.0 %, held-out 95.8 /
-  79.3 / 96.6 / 96.6 → 94.6 / 80.5 / 95.5 / 96.0 %, probes 42.9 / 66.7 / 61.9 / 61.9 → 68.0 / 94.4 / 81.0 / 81.0 %
-  (precision / recall / on-topic kept / recall@3).
 - Host names, review #27: the katakana long-vowel mark is of no script (RFC 5892), so it does not allow a middle
   dot (`ー・ー.jp` is rejected); Arabic-Indic and extended Arabic-Indic digits may not be mixed in one label (A.8,
   A.9); a second trailing dot is an empty label (`example.com..` is rejected, one trailing dot is still dropped). A
   robots.txt that redirects out of a scoped `web_research` call's scope is remembered for the rest of that call,
   so its other pages on the host do not ask for robots.txt again.
+- Host names, review #29: an all-ASCII host gets the same character check as an internationalised
+  one, so a backslash, "%" or a space in it is refused with the character named; IPv6 addresses are
+  left to the address check.
 
 ### Security
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.

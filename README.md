@@ -162,10 +162,10 @@ The relevance rules were developed on that benchmark, so it alone would flatter 
 - a **held-out set** (87 questions in the same 14 languages, 176 pages, each with an off-topic page) written by reviewers
   to catch rules that only fit the benchmark: names that look like other names or words (Indiana / India, Colombia /
   Colombo), titles made of common words, Japanese katakana names and Polish names in other cases;
-- the **probes** (`bench/probes`, 60 questions, one page each, on- or off-topic) of a later review: 39 Japanese katakana
-  words against their other spellings (ウイルス / コロナウィルス, キレイ / きれい) and near-misses (スペイン / スペース,
-  インド / オンライン), 7 Polish case forms (w Niemczech / Niemcy), and German, Russian, English, Spanish and French
-  controls.
+- the **probes** (`bench/probes`, 63 questions, one page each, on- or off-topic) of two later reviews: 39 Japanese
+  katakana words against their other spellings (ウイルス / コロナウィルス, キレイ / きれい) and near-misses (スペイン / スペース,
+  インド / オンライン), 10 Polish case forms (w Niemczech / Niemcy, Gdańska / Gdańsk), and German, Russian, English,
+  Spanish and French controls.
 
 **None of the three is an untouched test set: all of them were used during development.** Reviews #24–#27 added rules
 for the held-out set's misses; they reached 95.8 % precision there but made the probes worse than the rules of 86b0a3a
@@ -176,15 +176,19 @@ short-passage penalty, hyphen-less names, the how-word of "how does X work", the
 verbs, the bare-stem and k/c locative exceptions for Polish names, the middle-dot part check for katakana), and the
 defects the probes found were fixed (katakana compounds, abbreviations that keep the rest of the word in order, emphasis
 katakana such as キレイ, Polish -czech/-szech/-rzech locatives). The benchmark and held-out numbers went down a little
-with the removed rules, and their test floors were lowered to match; the probes, written last, are the least tuned.
+with the removed rules, and their test floors were lowered to match. The next review (#29) replaced the katakana
+abbreviation rule with a short list (the generic one took スマイルホーム for スマホ), counted a katakana word only inside
+one katakana word of the page (インデックスファンド is not インド), and restored three Polish forms (Gdańska / Gdańsk, w
+Pradze / Praga, w Polsce / Polska but not "Polski Fiat"), adding its three Polish questions to the probes. The probes
+were used for these fixes too, so they are not less tuned than the other two sets.
 
-| Measure | Benchmark (44 q, 143 pages) | Held-out (87 q, 176 pages) | Probes (60 q, 60 pages) | All three (191 q) |
+| Measure | Benchmark (44 q, 143 pages) | Held-out (87 q, 176 pages) | Probes (63 q, 63 pages) | All three (194 q) |
 |---|---|---|---|---|
 | Off-topic filter precision (dropped pages that were off-topic) | 88.7 % | 94.6 % | 68.0 % | 88.2 % |
 | Off-topic filter recall (off-topic pages dropped) | 85.5 % | 80.5 % | 94.4 % | 83.8 % |
-| On-topic pages kept | 93.2 % | 95.5 % | 81.0 % | 91.8 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 92.0 % | 96.0 % | 81.0 % | 91.3 % |
-| Hit@1 (best passage contains an answer) | 97.7 % | 96.6 % | 81.0 % | 93.1 % |
+| On-topic pages kept | 93.2 % | 95.5 % | 82.2 % | 91.9 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 92.0 % | 96.0 % | 82.2 % | 91.5 % |
+| Hit@1 (best passage contains an answer) | 97.7 % | 96.6 % | 82.2 % | 93.2 % |
 
 Precision / recall / on-topic kept / recall@3 of the rules of 86b0a3a (before the benchmark existed), of 9af51f7
 (before the ablation) and now, on the same sets:
@@ -193,15 +197,16 @@ Precision / recall / on-topic kept / recall@3 of the rules of 86b0a3a (before th
 |---|---|---|---|
 | Benchmark | 78.4 / 72.7 / 87.5 / 87.5 % | 92.3 / 87.3 / 95.5 / 94.3 % | 88.7 / 85.5 / 93.2 / 92.0 % |
 | Held-out | 84.8 / 64.4 / 88.8 / 88.5 % | 95.8 / 79.3 / 96.6 / 96.6 % | 94.6 / 80.5 / 95.5 / 96.0 % |
-| Probes | 50.0 / 83.3 / 64.3 / 64.3 % | 42.9 / 66.7 / 61.9 / 61.9 % | 68.0 / 94.4 / 81.0 / 81.0 % |
-| All three | 75.5 / 69.4 / 83.6 / 82.4 % | 84.9 / 80.6 / 89.5 / 87.6 % | 88.2 / 83.8 / 91.8 / 91.3 % |
+| Probes | 46.9 / 83.3 / 62.2 / 62.2 % | 42.9 / 66.7 / 64.4 / 64.4 % | 68.0 / 94.4 / 82.2 / 82.2 % |
+| All three | 74.5 / 69.4 / 82.9 / 81.5 % | 84.9 / 80.6 / 89.6 / 87.8 % | 88.2 / 83.8 / 91.9 / 91.5 % |
 
 **A blind check.** After the ablation, 80 more questions in 12 languages (282 pages, 60 % on-topic, realistic
 confusers) were written by someone who never saw the code, and the result was measured once. That set is kept out of
 the repository so it cannot be tuned on. Precision / recall / on-topic kept / recall@3 there: 86b0a3a 64.6 / 56.1 /
-79.2 / 79.0 %, now 67.7 / 58.8 / 81.0 / 79.0 %. So the rules help a little on unseen questions, much less than the
-tables above suggest, and a lexical filter still lets roughly two in five off-topic pages through: treat
-`web_research` passages as candidates to check, not as verified answers.
+79.2 / 79.0 %, after the ablation 67.7 / 58.8 / 81.0 / 79.0 % (it was not measured again after review #29). So the
+rules help a little on unseen questions, much less than the tables above suggest, and a lexical filter still lets
+roughly two in five off-topic pages through: treat `web_research` passages as candidates to check, not as verified
+answers.
 
 The held-out recall is the realistic weak spot: the filter still lets through off-topic pages that share most of the
 question's words (a dark-energy page for "Who discovered dark matter?"). Five of the probes' eight on-topic misses are
@@ -210,7 +215,7 @@ dictionary would fix.
 
 Run it with `python -m fresh_web.bench` (all three sets, per-language and per-hard-case tables; `--set held-out` or
 `--set probes` for one set, `-v` lists every miss, `--json` for scripts). It takes well under a second and needs no
-network; a unit test fails if any number of any set drops below its floor (one more miss than now).
+network; a unit test fails if any number of any set drops below its floor (exactly one more miss than now).
 
 ## Limitations
 
