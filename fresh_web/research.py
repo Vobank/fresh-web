@@ -765,7 +765,6 @@ def _katakana_names(question: str, groups: List[List[str]]) -> Dict[int, str]:
 _KANA_LETTER = "ァ-ヺヽヾー"  # after NFKC: full-width katakana and the long-vowel mark
 _KANA_DASHES = "\\-‐-―−"  # dashes a page may type for ー or between the parts of a name
 _KANA_WORD = re.compile(f"[{_KANA_LETTER}](?:[{_KANA_LETTER}]|[・゠{_KANA_DASHES}](?=[{_KANA_LETTER}]))*")
-_KANA_PARTS = re.compile(f"[・゠{_KANA_DASHES}]")
 _KANA_SMALL = str.maketrans({**dict(zip("ァィゥェォヮヵヶヂヅ", "アイウエオワカケジズ")), "・": None, "゠": None})
 _VU = re.compile("ヴ([アイエオ]?)")
 _VU_ROW = {"": "ブ", "ア": "バ", "イ": "ビ", "エ": "ベ", "オ": "ボ"}
@@ -808,17 +807,17 @@ def _kana_fold_word(m: "re.Match[str]") -> str:
 
 def _kana_spelled(word: str, text: str) -> bool:
     """Whether a page passage *text* spells the question's katakana *word* (in its _kana_fold form) some other
-    way, always as a whole word: another katakana spelling that is a whole katakana word or a part of one
-    between middle dots (ウィルス, バイオリン, ニンテンドー・スイッチ), a common Latin alias (PC, ＴＶ), or a hiragana
-    or kanji form from _KANA_FORMS (たばこ, 玉ねぎ, じゃが芋)."""
+    way, always as a whole word: another katakana spelling of the whole katakana word (ウィルス, バイオリン), or of
+    its end when the word has 4+ letters, since Japanese compounds loanwords without a space (コロナウィルス,
+    ニンテンドー・スイッチ; インド is not the end of マインド), a common Latin alias (PC, ＴＶ), or a hiragana or kanji
+    form from _KANA_FORMS (たばこ, 玉ねぎ, じゃが芋)."""
     text = unicodedata.normalize("NFKC", text)
     alias = _KANA_ALIASES.get(word)
     if alias and alias.search(text):
         return True
     for m in _KANA_WORD.finditer(text):
-        whole = m.group()
-        if _kana_fold(whole) == word or (_KANA_PARTS.search(whole) and
-                                         any(_kana_fold(p) == word for p in _KANA_PARTS.split(whole))):
+        whole = _kana_fold(m.group())
+        if whole == word or (len(word) >= 4 and whole.endswith(word)):
             return True
     return any(_kana_form(form).search(text) for form in _KANA_FORMS.get(word, ()))
 
