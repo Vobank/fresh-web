@@ -196,6 +196,13 @@ Precision / recall / on-topic kept / recall@3 of the rules of 86b0a3a (before th
 | Probes | 50.0 / 83.3 / 64.3 / 64.3 % | 42.9 / 66.7 / 61.9 / 61.9 % | 68.0 / 94.4 / 81.0 / 81.0 % |
 | All three | 75.5 / 69.4 / 83.6 / 82.4 % | 84.9 / 80.6 / 89.5 / 87.6 % | 88.2 / 83.8 / 91.8 / 91.3 % |
 
+**A blind check.** After the ablation, 80 more questions in 12 languages (282 pages, 60 % on-topic, realistic
+confusers) were written by someone who never saw the code, and the result was measured once. That set is kept out of
+the repository so it cannot be tuned on. Precision / recall / on-topic kept / recall@3 there: 86b0a3a 64.6 / 56.1 /
+79.2 / 79.0 %, now 67.7 / 58.8 / 81.0 / 79.0 %. So the rules help a little on unseen questions, much less than the
+tables above suggest, and a lexical filter still lets roughly two in five off-topic pages through: treat
+`web_research` passages as candidates to check, not as verified answers.
+
 The held-out recall is the realistic weak spot: the filter still lets through off-topic pages that share most of the
 question's words (a dark-energy page for "Who discovered dark matter?"). Five of the probes' eight on-topic misses are
 katakana words a page writes in Latin letters, hiragana or kanji (グーグル / Google, カツオ / かつお, ホタル / 蛍), which only a
