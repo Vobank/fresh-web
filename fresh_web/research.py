@@ -371,6 +371,12 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
         specific = [t for t in content if t not in frame or t in names]
         if len(specific) >= 2:
             content = specific
+        else:
+            # A frame verb goes even when one term is left (review #29): "¿Para qué sirve el ibuprofeno?", "What is
+            # Kubernetes used for?" ask about ibuprofen and Kubernetes. A time unit stays: "leap year" is a topic.
+            specific = [t for t in content if t not in frame or t not in _FRAME_VERBS or t in names]
+            if specific:
+                content = specific
     # German writes every noun with a capital: a lower-case word right after the question word is a verb or
     # an adjective that frames the question ("Wie hoch ist …", "Was verdient ein …", "Wie alt ist …"). Only in a
     # question that reads as German: "Was oxygen discovered …" is English, "oxygen" its topic.
@@ -419,7 +425,11 @@ _FRAME_WORDS: Dict[Optional[str], frozenset] = {lang: frozenset(words.split()) f
     "pl": "rok roku sezon sluzy oznacza",
 }.items()}
 # English "used", "matter" and "mean" are no frame words: they are as often the topic ("used cars", "dark
-# matter", "the mean in Excel").
+# matter", "the mean in Excel"). Only a question that ends in "used for" ("What is Kubernetes used for?") is framed.
+_EN_USED_FOR = re.compile(r"(?i)\bused\s+for\W*$")
+# The frame words that are verbs ("sirve", "означает", "used" in "used for"), not time units ("year", "temporada").
+_FRAME_VERBS = frozenset("""используется означает використовується означає usa usan sirve significa serve sert signifie
+    verwendet bedeutet servono yarar sluzy oznacza used""".split())
 
 
 def _frame_words(question: str) -> Set[str]:
@@ -427,6 +437,8 @@ def _frame_words(question: str) -> Set[str]:
     question_language, or, for a question too short for that, by one of the language's own function words
     ("hangi", "cosa") or two shared ones ("para que") - English ones and the Cyrillic ones."""
     words = set(_FRAME_WORDS[None]) | _FRAME_WORDS["en"]
+    if _EN_USED_FOR.search(question):
+        words.add("used")
     for lg in _question_languages(question):
         words |= _FRAME_WORDS.get(lg, frozenset())
     return words

@@ -99,8 +99,13 @@ class TextTests(unittest.TestCase):
     def test_question_frame_words_are_not_required(self):
         for question, terms in (("Who won La Liga in the 2024-25 season?", ["won", "la", "liga", "2024-25"]),
                                 ("Istanbul hangi yil fethedildi", ["istanbul", "fethedildi"]),
-                                # kept while fewer than two other terms are left
+                                # a time unit is kept while fewer than two other terms are left...
                                 ("Does size matter?", ["size", "matter"]), ("leap year", ["leap", "year"]),
+                                # ...a frame verb goes while one is left (review #29)
+                                ("¿Para qué sirve el ibuprofeno?", ["ibuprofeno"]),
+                                ("What is Kubernetes used for?", ["kubernete"]),
+                                ("What is Matter used for?", ["matter"]),
+                                ("Что означает слово?", ["слово"]), ("¿Qué significa?", ["significa"]),
                                 # before another word they are the topic
                                 ("where to buy used cars in berlin", ["buy", "used", "car", "berlin"]),
                                 ("what is dark matter made of", ["dark", "matter", "made"]),
