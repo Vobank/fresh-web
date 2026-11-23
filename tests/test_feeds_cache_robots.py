@@ -238,6 +238,18 @@ class RobotsTests(unittest.TestCase):
         self.assertEqual(resp.status, 200)
         self.assertEqual(asked, ["https://in.test/robots.txt", "https://in.test/page"])  # out.test never asked
         self.assertEqual(policy._mem, {})  # not remembered: a request without the scope reads it
+        # ...but remembered for the same scope check, that is one research call (review #27): its next page on
+        # the host does not ask for robots.txt again; another scope check (another call) does
+        asked.clear()
+        fetcher.get("https://in.test/other", check_robots=True, url_check=out_of_scope)
+        self.assertEqual(asked, ["https://in.test/other"])
+        asked.clear()
+        fetcher.get("https://in.test/page", check_robots=True, url_check=lambda url: out_of_scope(url))
+        self.assertEqual(asked, ["https://in.test/robots.txt", "https://in.test/page"])
+        del out_of_scope
+        import gc
+        gc.collect()
+        self.assertEqual(len(policy._out_of_scope), 0)  # gone with the call's scope check
         asked.clear()
         with self.assertRaises(FetchError) as caught:
             fetcher.get("https://in.test/page", check_robots=True)

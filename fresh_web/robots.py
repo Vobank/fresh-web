@@ -16,7 +16,8 @@ import logging
 import re
 import threading
 import time
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
+import weakref
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote, urlsplit
 
 from .cache import DiskCache
@@ -182,6 +183,10 @@ class RobotsPolicy:
         self.enabled = enabled
         self.fetcher: Optional["Fetcher"] = None
         self._mem: Dict[str, Tuple[float, float, Optional[RobotsRules], str]] = {}  # origin -> (at, ttl, rules, why)
+        # Origins whose robots.txt redirects out of a request's scope, by that scope check (one per research
+        # call): remembered while the call's check lives, so its other pages on the host do not ask again.
+        self._out_of_scope: "weakref.WeakKeyDictionary[Callable[[str], Optional[str]], Set[str]]" = \
+            weakref.WeakKeyDictionary()
         self._lock = threading.Lock()
 
     def check(self, url: str, max_wait: float,
@@ -215,12 +220,14 @@ class RobotsPolicy:
                 url_check: Optional[Callable[[str], Optional[str]]] = None) -> Tuple[Optional[RobotsRules], str, float]:
         """The origin's rules, or (None, reason, seconds left) while its robots.txt is unreachable. A robots.txt
         that redirects out of the request's scope is not followed and counts as unavailable (allow all), for
-        this request only: nothing is remembered, so a request without that scope still reads it."""
+        requests with the same *url_check* only (one research call): a request without that scope still reads it."""
         now = time.time()
         with self._lock:
             hit = self._mem.get(origin)
             if hit and now - hit[0] < hit[1]:
                 return hit[2], hit[3], hit[1] - (now - hit[0])
+            if url_check is not None and origin in self._scope_misses(url_check):
+                return build_parser(None), "", 0.0
         cached = self.cache.get("robots", origin, _TTL)
         ttl, why = float(_TTL), ""
         parser: Optional[RobotsRules]
@@ -230,6 +237,11 @@ class RobotsPolicy:
             try:
                 text = self._download(origin, max_wait, url_check)
             except _OutOfScope:
+                with self._lock:
+                    try:
+                        self._out_of_scope.setdefault(url_check, set()).add(origin)
+                    except TypeError:  # a check that cannot be weakly referenced is not remembered
+                        pass
                 return build_parser(None), "", 0.0
             except _Unreachable as exc:
                 parser, ttl, why = None, float(_UNREACHABLE_TTL), str(exc)
@@ -241,6 +253,12 @@ class RobotsPolicy:
             if len(self._mem) > 1024:
                 self._mem.pop(next(iter(self._mem)))
         return parser, why, ttl
+
+    def _scope_misses(self, url_check: Callable[[str], Optional[str]]) -> Set[str]:
+        try:
+            return self._out_of_scope.get(url_check, set())
+        except TypeError:
+            return set()
 
     def _download(self, origin: str, max_wait: float,
                   url_check: Optional[Callable[[str], Optional[str]]] = None) -> Optional[str]:
