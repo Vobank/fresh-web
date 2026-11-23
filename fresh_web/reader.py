@@ -319,7 +319,10 @@ class Reader:
                      f"{result.browser} (its network traffic went through fresh-web's address guard{refused})")
         if result.truncated:
             notes.append(f"rendered DOM truncated at {self.config.max_bytes:,} bytes (size cap)")
-        return rendered, "", False
+        if result.incomplete:
+            # It added text, but the page had not finished loading: more may be missing, and the next read may do better.
+            notes.append(f"rendered page may be incomplete: {result.incomplete}")
+        return rendered, "", bool(result.incomplete)
 
     def _fetch_and_parse(self, url: str, links: str, timeout: Optional[float],
                          url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:

@@ -362,12 +362,33 @@ class GuardProxy:
                 return
         # Response: rewrite the head to close the client connection after it, then stream the rest.
         try:
-            resp_head, resp_rest = _read_head(upstream, time.monotonic() + self.idle_timeout)
+            head_deadline = time.monotonic() + self.idle_timeout
+            resp_head, resp_rest = _read_head(upstream, head_deadline)
+            lines = resp_head.decode("latin-1").split("\r\n")
+            status = _STATUS.match(lines[0])
+            # 1xx interim heads (100 Continue, 103 Early Hints) come before the real answer: pass them on and record
+            # the FINAL status (a 103 followed by a 302 or 404 must not look like a 103). 101 is final.
+            interim = 0
+            while status and 100 <= int(status.group(1)) < 200 and int(status.group(1)) != 101:
+                interim += 1
+                if interim > 8:
+                    raise _Refused(0, "too many interim responses")
+                if not self._send(client, ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")):
+                    return
+                buf = resp_rest
+                while b"\r\n\r\n" not in buf:
+                    if len(buf) > _HEAD_LIMIT or time.monotonic() > head_deadline:
+                        raise _Refused(0, "no final response head")
+                    chunk = upstream.recv(_CHUNK)
+                    if not chunk:
+                        raise _Refused(0, "no final response head")
+                    buf += chunk
+                head_bytes, _, resp_rest = buf.partition(b"\r\n\r\n")
+                lines = head_bytes.decode("latin-1").split("\r\n")
+                status = _STATUS.match(lines[0])
         except _Refused:
             self._outcome(*meta, 502, "proxy")
             raise _Refused(502, "upstream sent no valid response head") from None
-        lines = resp_head.decode("latin-1").split("\r\n")
-        status = _STATUS.match(lines[0])
         if status:
             self._outcome(*meta, int(status.group(1)), "upstream")
         kept = [lines[0]] + [ln for ln in lines[1:]

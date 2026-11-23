@@ -570,7 +570,11 @@ def browser_args(proxy_url: str, profile: str, budget_ms: int, lang: str = "en-U
         "--metrics-recording-only",
         "--deny-permission-prompts",
         "--disable-features=Translate,OptimizationHints,MediaRouter,DialMediaRouteProvider,"
-        "AutofillServerCommunication,CertificateTransparencyComponentUpdater,InterestFeedContentSuggestions",
+        "AutofillServerCommunication,CertificateTransparencyComponentUpdater,InterestFeedContentSuggestions,"
+        # no silent http -> https upgrade: the page is loaded over the scheme fresh-web fetched it with, so the proxy's
+        # record of the plain-http document request exists and is checked (and http-only hosts do not fail to load)
+        "HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2ForTypicallySecureUsers,"
+        "HttpsFirstModeIncognito,HttpsFirstModeV2",
         "--mute-audio",
         "--hide-scrollbars",
         "--window-size=1280,2000",
@@ -625,7 +629,8 @@ def _host_key(host: Optional[str]) -> str:
 # Hosting suffixes whose subdomains belong to different tenants: a tenant is NOT the same site as the suffix (or its
 # parent domain). A small built-in list, not a public-suffix list: other shared suffixes are still treated as one site.
 SHARED_SUFFIXES = ("s3.amazonaws.com", "github.io", "vercel.app", "netlify.app", "herokuapp.com", "pages.dev",
-                   "blogspot.com", "appspot.com", "web.app", "firebaseapp.com", "azurewebsites.net", "cloudfront.net")
+                   "blogspot.com", "appspot.com", "web.app", "firebaseapp.com", "azurewebsites.net", "cloudfront.net",
+                   "gitlab.io", "workers.dev", "wordpress.com", "onrender.com", "fly.dev", "glitch.me")
 
 
 def _is_ip(host: str) -> bool:
@@ -750,6 +755,13 @@ def _page_host_check(url: str, outcomes: Sequence[Tuple[str, int, str, int, str]
     mine = [o for o in outcomes if _host_key(o[0]) == want and o[1] == port]
     mine_sent = [s for s in sent if _host_key(s[0]) == want and s[1] == port]
     if not mine and not mine_sent:
+        if parts.scheme == "http":
+            # Fail closed: nothing at all for the page's host and port. A browser that upgraded the plain-http URL to
+            # https (an HTTPS-Upgrades policy or setting) loaded something the plain-http checks (redirect, HTTP >= 400,
+            # missing record) never saw, so the DOM is not shown to be the fetched page. Deterministic for a complete
+            # render; a render that did not finish may just not have sent the request yet.
+            return ("the browser did not load the page over plain http (no request for it reached the proxy; "
+                    "it may have been upgraded to https)"), None
         return "", None
     if parts.scheme == "http":
         wanted = _target_key((parts.path or "/") + (f"?{parts.query}" if parts.query else ""))
@@ -1063,11 +1075,12 @@ class Renderer:
                 incomplete = "the browser reached its time limit before the page finished loading"
             elif proxy.unanswered():
                 incomplete = "a request of the page got no answer"
-            elif _near_empty(dom):
-                incomplete = "the rendered page is empty"
+            # A (near) empty DOM from a render that finished cleanly (no time limit, every request answered) is the
+            # page's real content (an empty app): not incomplete, so the reader can cache that. It only makes
+            # problems of the navigation check (a missing script tag, ...) retryable, as before.
             problem, transient = navigation_verdict(url, list(proxy.requests), dom, fingerprint,
                                                     list(proxy.outcomes), known_targets, list(proxy.sent),
-                                                    bool(incomplete))
+                                                    bool(incomplete) or _near_empty(dom))
             if problem:
                 raise RenderError(problem + "; its text is not used", transient=transient)
             return Rendered(dom, self.name(), len(proxy.refused), overflow.is_set(),

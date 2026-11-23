@@ -11,6 +11,7 @@ The behaviour is chosen by the ``mode`` query parameter of the URL (the last arg
   stop      like Chrome's --timeout: wait that many milliseconds, then print an empty page
 Parameters for any mode: ``lead=<host:port>`` makes the browser CONNECT there first (a navigation to another host),
 ``inject=<html>`` adds markup to the dump, ``pidfile=<path>`` records the pid of a browser that was started,
+``upgrade=1`` loads an http URL over https instead (CONNECT host:443, like Chrome's HTTPS-Upgrades),
 ``noproxy=1`` makes it ignore --proxy-server (a browser policy that overrides it), ``nowait=1`` sends the page request and
 does not wait for an answer (a host that never replies), ``show=1`` adds the body of the
 page's own document response to the dump (what Chrome does with an error page).
@@ -80,11 +81,12 @@ if proxy and mode not in ("hang", "fail"):
     try:
         if query.get("lead"):
             ask(proxy, f"CONNECT {query['lead']} HTTP/1.1\r\nHost: {query['lead']}\r\n\r\n".encode())
-        elif parts.scheme == "http":
+        elif parts.scheme == "http" and not query.get("upgrade"):
             status, body = fetch(proxy, f"GET {url} HTTP/1.1\r\nHost: {parts.netloc}\r\n\r\n".encode())
             shown = body if query.get("show") else ""
         else:
-            first = parts.netloc + ("" if ":" in parts.netloc else ":443")
+            first = ((parts.hostname or "") + ":443") if parts.scheme == "http" else (
+                parts.netloc + ("" if ":" in parts.netloc else ":443"))
             status, body = fetch(proxy, f"CONNECT {first} HTTP/1.1\r\nHost: {first}\r\n\r\n".encode())
             shown = body if query.get("show") else ""
     except OSError:

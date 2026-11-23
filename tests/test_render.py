@@ -192,6 +192,39 @@ class EchoServer:
         self.sock.close()
 
 
+class RawServer:
+    """Answers every request with the given raw bytes (interim 1xx heads and all)."""
+
+    def __init__(self, reply: bytes):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.addr = self.sock.getsockname()
+        self.reply = reply
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    data = b""
+                    while b"\r\n\r\n" not in data:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        data += chunk
+                    conn.sendall(self.reply)
+                except OSError:
+                    pass
+
+    def close(self):
+        self.sock.close()
+
+
 class StatusServer:
     """Answers every request with the given status (and a small body), like a page host that errors."""
 
@@ -366,6 +399,31 @@ class ProxyPolicyTests(unittest.TestCase):
             read_all(s)
             s.close()
             self.assertEqual(statused.outcomes, [("public.test", 80, "/x", 404, "upstream")])
+
+    def test_interim_1xx_heads_are_skipped_and_the_final_status_is_recorded(self):
+        final = b"HTTP/1.1 %d X\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+        hints = b"HTTP/1.1 103 Early Hints\r\nLink: </a.js>; rel=preload\r\n\r\n"
+        cont = b"HTTP/1.1 100 Continue\r\n\r\n"
+        for name, reply, want in (("103 then 302", hints + final % 302, 302), ("103 then 404", hints + final % 404, 404),
+                                  ("100 then 200", cont + final % 200, 200),
+                                  ("103 103 200", hints + hints + final % 200, 200)):
+            with self.subTest(name), _closing(RawServer(reply)) as srv:
+                proxy = GuardProxy(FakeGuard(srv.addr), idle_timeout=5).start()
+                self.addCleanup(proxy.stop)
+                s, head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+                body = head + read_all(s)
+                s.close()
+                self.assertEqual(proxy.outcomes, [("public.test", 80, "/x", want, "upstream")])
+                self.assertTrue(body.endswith(b"ok"), body)
+                self.assertIn(b"103" if b"103" in reply else b"100", body)  # interim heads are still passed on
+        # an endless run of interim heads is bounded and recorded as a proxy failure
+        with _closing(RawServer(hints * 12 + final % 200)) as srv:
+            proxy = GuardProxy(FakeGuard(srv.addr), idle_timeout=5).start()
+            self.addCleanup(proxy.stop)
+            s, _head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+            read_all(s)
+            s.close()
+            self.assertEqual(proxy.outcomes, [("public.test", 80, "/x", 502, "proxy")])
 
     def test_the_proxys_error_page_starts_with_the_marker(self):
         from fresh_web.guardproxy import PROXY_MARKER
@@ -770,14 +828,15 @@ class RendererProcessTests(unittest.TestCase):
         # app.example-site.test with a canonical to the apex (verified live): not a navigation
         url = "http://app.example-site.test/p"
         req = [("app.example-site.test", 80)]
+        done = [("app.example-site.test", 80, "/p", 200, "upstream")]
         for target in ("https://example-site.test/p", "https://www.example-site.test/p",
                        "https://deep.app.example-site.test/p", "http://app.example-site.test/other"):
             with self.subTest(target=target):
-                self.assertEqual(navigation_problem(url, req, f"<link rel='canonical' href='{target}'>"), "")
+                self.assertEqual(navigation_problem(url, req, f"<link rel='canonical' href='{target}'>", outcomes=done), "")
         for target in ("https://example-site.test.evil.test/p", "https://evil-example-site.test/p",
                        "https://other.test/p"):
             with self.subTest(target=target):
-                self.assertIn("another site", navigation_problem(url, req, f"<link rel='canonical' href='{target}'>"))
+                self.assertIn("another site", navigation_problem(url, req, f"<link rel='canonical' href='{target}'>", outcomes=done))
 
     def test_same_site_ip_literals_and_shared_hosting_suffixes(self):
         self.assertTrue(_same_site("1.2.3.4", "1.2.3.4"))
@@ -855,7 +914,11 @@ class RendererProcessTests(unittest.TestCase):
         # or only for other paths): not the page
         self.assertIn("gave no answer", page_host_problem(http, [("app.test", 80, "/other", 200, "upstream")]))
         self.assertIn("gave no answer", page_host_problem(http, [], sent=[("app.test", 80, "/x?y=1")]))
-        self.assertEqual(page_host_problem(http, []), "")  # nothing recorded for the host at all: not this check's call
+        # nothing at all for the page's host and port (an https upgrade by the browser, or a browser sent elsewhere):
+        # the plain-http checks never ran, so the DOM is not shown to be the page
+        self.assertIn("did not load the page over plain http", page_host_problem(http, []))
+        self.assertIn("did not load the page over plain http", page_host_problem(http, [("app.test", 443, "", 200, "upstream")]))
+        self.assertIn("did not load the page over plain http", page_host_problem(http, [("app.test", 8080, "/x?y=1", 200, "upstream")]))
         self.assertEqual(page_host_problem("http://app.test", [("app.test", 80, "/", 500, "upstream")]).count("500"), 1)
 
     def test_the_proxys_own_error_text_is_never_the_page(self):
@@ -917,9 +980,28 @@ class RendererProcessTests(unittest.TestCase):
                 self.assertIn("time limit", res.incomplete)
         self.assert_no_profiles_left()
 
+    def test_https_upgrades_are_disabled_and_an_upgraded_plain_http_page_is_refused(self):
+        feats = next(s for s in browser_args("http://127.0.0.1:1", "p", 5000) if s.startswith("--disable-features="))
+        for name in ("HttpsUpgrades", "HttpsFirstBalancedModeAutoEnable", "HttpsFirstModeV2ForTypicallySecureUsers"):
+            self.assertIn(name, feats)
+        srv = StatusServer(200, b"ok")
+        self.addCleanup(srv.sock.close)
+        renderer = self.renderer(guard_factory=lambda: FakeGuard(srv.addr))
+        # the normal plain-http page (an absolute-form GET at port 80) is checked and rendered as before
+        self.assertIn("This text exists", renderer.render("http://public.test/p?mode=dump", 20).html)
+        # a browser that loads it over https anyway (CONNECT :443, no port-80 record) is not trusted, and that repeats
+        with self.assertRaises(RenderError) as ctx:
+            renderer.render("http://public.test/p?mode=dump&upgrade=1", 20)
+        self.assertIn("did not load the page over plain http", str(ctx.exception))
+        self.assertFalse(ctx.exception.transient)
+        # https pages are untouched
+        self.assertIn("This text exists", renderer.render("https://public.test/p?mode=dump", 20).html)
+        self.assert_no_profiles_left()
+
     def test_an_empty_dom_is_incomplete_and_a_normal_page_is_not(self):
+        # a render that finished cleanly with nothing in it is the page's real (empty) content, not incomplete
         res = self.renderer().render("https://public.test/?mode=empty", 20)
-        self.assertEqual(res.incomplete, "the rendered page is empty")
+        self.assertEqual(res.incomplete, "")
         with self.assertRaises(RenderError) as ctx:
             self.renderer().render("https://public.test/?mode=empty", 20, ["/static/js/main.abc123.js"])
         self.assertTrue(ctx.exception.transient)
@@ -1597,6 +1679,21 @@ class ReaderWiringTests(unittest.TestCase):
         pages, fetches = self.cached_run(FakeRenderer(empty), reads=2)
         self.assertEqual(fetches, 1)
         self.assertFalse(any("temporary" in n for n in pages[0].notes))
+
+    def test_an_incomplete_render_that_added_text_is_noted_and_not_cached(self):
+        why = "a request of the page got no answer"
+        fake = FakeRenderer(shell(f"<main><h1>Dashboard</h1>{ARTICLE}</main>"), incomplete=why)
+        pages, fetches = self.cached_run(fake, reads=2)
+        self.assertEqual(fetches, 2)
+        self.assertEqual(len(fake.calls), 2)
+        self.assertIn("A genuine paragraph", pages[0].text)
+        self.assertIn(f"rendered page may be incomplete: {why}", pages[0].notes)
+        self.assertFalse(any("served from cache" in n for p in pages for n in p.notes))
+        # a complete render is cached and carries no such note
+        ok = FakeRenderer(shell(f"<main><h1>Dashboard</h1>{ARTICLE}</main>"))
+        pages, fetches = self.cached_run(ok, reads=2)
+        self.assertEqual(fetches, 1)
+        self.assertFalse(any("rendered page may be incomplete" in n for p in pages for n in p.notes))
 
     def test_an_unusable_browser_is_explained_in_the_note(self):
         fake = FakeRenderer(available=False, problem="a browser policy sets the proxy (HKLM ...: ProxyMode); it would "

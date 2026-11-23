@@ -56,6 +56,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     `/etc/brave`). Outcomes caused by this machine (no browser, a policy) are no longer cached. The same-site test
     ignores IP literals and treats a built-in list of shared hosting suffixes (`github.io`, `vercel.app`, ...) as
     separate sites per tenant. The fallback `mkdtemp` profile root is removed after use and swept later.
+  - Review round 4: Chrome's HTTPS upgrades are switched off (`HttpsUpgrades`, `HttpsFirstBalancedModeAutoEnable`,
+    `HttpsFirstModeV2ForTypicallySecureUsers` and related features in `--disable-features`), so an http-only host whose
+    port 443 answers no longer yields an empty dump, and a plain-http page is loaded over plain http. A plain-http page
+    with no request at all for its host and port in the proxy record (the browser loaded it over https anyway, or went
+    elsewhere) is dropped, so the redirect, HTTP 400+ and missing-record checks cannot be skipped; that is
+    deterministic for a finished render and transient only for an unfinished one. The proxy skips 1xx interim heads
+    (100, 103 Early Hints; at most 8, passed on to the browser) and records the final status, so `103` then `302` or
+    `404` is a dropped render. A render that added text but did not finish loading (time limit, unanswered request)
+    gets the note "rendered page may be incomplete: ..." and is not cached. A finished render of an empty or
+    near-empty page is a result (cached as "no more text"); only an unfinished one is transient. The shared-suffix
+    list gained `gitlab.io`, `workers.dev`, `wordpress.com`, `onrender.com`, `fly.dev` and `glitch.me` (other shared
+    suffixes are still treated as one site).
   - The proxy rejects bare CR/LF in header lines, more than one or a non-numeric Content-Length, and
     Transfer-Encoding together with Content-Length.
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10

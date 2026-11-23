@@ -100,7 +100,9 @@ the proxy never saw the browser at all (see below), when the page host's own doc
 (for https: every `CONNECT` to the page's host; for plain http: the page's own request), or for plain http answered
 with HTTP 400 or more or with any redirect (fresh-web's own fetch already followed the redirects, so another answer is
 another page; over https the status is inside the tunnel and invisible), or no answer, or when it has no recorded
-answer at all (the document request is matched by its percent-decoded path, the first request for it counts), when
+answer at all, or when nothing at all was recorded for its host and port (Chrome's HTTPS upgrades are switched off
+with `--disable-features`; a browser that loaded the page over https anyway, or went elsewhere, was not checked)
+(the document request is matched by its percent-decoded path, the first request for it counts), when
 the DOM is the proxy's own error text (`fresh-web proxy: ...`), when the dumped DOM has a `<base>`, `<link
 rel=canonical>` or meta refresh pointing to another site that the fetched shell did not already contain, or when none
 of the fetched page's own specific `<script src>` / `<link href>` values is left in the DOM (it is the DOM of another
@@ -109,7 +111,8 @@ such as `/` or `favicon.ico` are ignored). "Another site" is judged without a pu
 (ignoring `www.`) or a subdomain of the other counts as the same site, which is too generous for hosts under a shared
 suffix that is not in the built-in list. That list (a few hosting suffixes whose tenants are different sites, not a
 public-suffix list) is `s3.amazonaws.com`, `github.io`, `vercel.app`, `netlify.app`, `herokuapp.com`, `pages.dev`,
-`blogspot.com`, `appspot.com`, `web.app`, `firebaseapp.com`, `azurewebsites.net` and `cloudfront.net`: a tenant is not
+`blogspot.com`, `appspot.com`, `web.app`, `firebaseapp.com`, `azurewebsites.net`, `cloudfront.net`, `gitlab.io`,
+`workers.dev`, `wordpress.com`, `onrender.com`, `fly.dev` and `glitch.me`: a tenant is not
 the same site as the suffix, its parent or another tenant. IP literals are the same site only when equal. A check that the browser contacted the page's host at all exists, but it
 rarely fires: the browser asks the page's own host first, before any redirect, so it only catches a browser that never
 loaded the page, not a redirect. Over https the proxy sees only host names, and the order of its requests cannot tell
@@ -119,9 +122,13 @@ not detected and its text is labelled with the original URL. The page's own subr
 challenge is never rendered.
 
 **A render that may not have finished.** A slow page host or CDN (it accepts the connection and never answers) makes the
-browser stop at its own time limit and dump an empty or half-loaded DOM. When the browser reached that limit, the DOM
-is empty or almost empty, or a request got no answer before the end, the result is treated as transient: not cached
+browser stop at its own time limit and dump an empty or half-loaded DOM. When the browser reached that limit, or
+or a request got no answer before the end, the result is treated as transient: not cached
 (the next read tries again), and neither "no more text" nor "a different page" is recorded as a fact about the page.
+A render that added text but is incomplete in this way is returned with the note "rendered page may be incomplete"
+and is not cached either. A render that finished cleanly with an empty page is a result and is cached (only the
+navigation checks treat an empty DOM as unfinished). Interim 1xx responses (103 Early Hints) are skipped by the
+proxy, so the recorded status of the page is its final one.
 Only clearly deterministic outcomes are cached for `FRESH_WEB_READ_TTL`. Outcomes that depend on this machine (no
 browser found, a proxy policy) are never cached, so installing a browser or removing a policy takes effect at once.
 
