@@ -147,3 +147,35 @@ class TruncateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HiddenCharacterClassTests(unittest.TestCase):
+    def test_fillers_and_joiner_like_marks_removed(self):
+        for ch in "ᅟᅠㅤﾠ͏឴឵᠎­؜⁠⁡⁢⁣⁤￹￺￻":
+            self.assertEqual(strip_invisible("a" + ch + "b"), "ab", hex(ord(ch)))
+
+    def test_line_separators_become_breaks(self):
+        self.assertEqual(strip_invisible("a b c"), "a\nb\n\nc")
+
+    def test_joiner_runs_cannot_carry_bits(self):
+        self.assertEqual(strip_invisible("न‍‌‍व"), "नव")
+
+    def test_multilingual_text_survives(self):
+        for s in ("日本語のテキスト、漢字", "中文文本", "한국어 텍스트", "مرحبا بالعالم", "नमस्ते दुनिया", "👍🏽 🇯🇵 ❤️ 😀", "Привет мир"):
+            self.assertEqual(strip_invisible(s), s)
+
+    def test_hidden_counter(self):
+        from fresh_web.sanitize import hidden_removed, reset_hidden
+        reset_hidden()
+        strip_invisible("plain text with soft­hyphen")
+        self.assertEqual(hidden_removed(), 0)
+        strip_invisible("x" + "".join(chr(0xE0000 + ord(c)) for c in "hi") + "ㅤ")
+        self.assertEqual(hidden_removed(), 3)
+
+    def test_linear_on_large_input(self):
+        import time
+        text = ("ab​ㅤ" * 1_000_000)[:4_000_000]
+        t = time.monotonic()
+        out = strip_invisible(text)
+        self.assertEqual(len(out), 2_000_000)
+        self.assertLess(time.monotonic() - t, 15)
