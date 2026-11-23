@@ -34,7 +34,7 @@ _HEAD_LIMIT = 64 * 1024
 _CHUNK = 64 * 1024
 _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,32}")
 PROXY_MARKER = "fresh-web proxy:"  # starts every error page the proxy itself writes (see GuardProxy._handle)
-_STATUS = re.compile(r"HTTP/1[.][01] ([0-9]{3})")
+_STATUS = re.compile(r"HTTP/1[.][01] ([0-9]{3})(?![0-9])")
 _HOP_BY_HOP = {"connection", "proxy-connection", "keep-alive", "proxy-authorization", "proxy-authenticate", "te",
                "trailer", "upgrade"}
 
@@ -46,18 +46,32 @@ class _Refused(Exception):
         self.reason = reason
 
 
+class _TooManyInterim(_Refused):
+    def __init__(self) -> None:
+        super().__init__(0, "too many interim responses")
+
+
 def _read_head(sock: socket.socket, deadline: float) -> Tuple[bytes, bytes]:
     """Read up to the blank line ending an HTTP head; returns (head, bytes already read past it)."""
     buf = b""
-    while b"\r\n\r\n" not in buf:
-        if len(buf) > _HEAD_LIMIT:
-            raise _Refused(431, "request head too large")
-        if time.monotonic() > deadline:
-            raise _Refused(408, "request head timed out")
-        chunk = sock.recv(_CHUNK)
-        if not chunk:
-            raise _Refused(0, "client closed the connection")
-        buf += chunk
+    original = sock.gettimeout()
+    try:
+        while b"\r\n\r\n" not in buf:
+            if len(buf) > _HEAD_LIMIT:
+                raise _Refused(431, "request head too large")
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise _Refused(408, "request head timed out")
+            sock.settimeout(left)  # the deadline is the worst case, not deadline + one idle wait
+            try:
+                chunk = sock.recv(_CHUNK)
+            except socket.timeout:
+                raise _Refused(408, "request head timed out") from None
+            if not chunk:
+                raise _Refused(0, "client closed the connection")
+            buf += chunk
+    finally:
+        sock.settimeout(original)
     head, _, rest = buf.partition(b"\r\n\r\n")
     return head, rest
 
@@ -367,25 +381,41 @@ class GuardProxy:
             lines = resp_head.decode("latin-1").split("\r\n")
             status = _STATUS.match(lines[0])
             # 1xx interim heads (100 Continue, 103 Early Hints) come before the real answer: pass them on and record
-            # the FINAL status (a 103 followed by a 302 or 404 must not look like a 103). 101 is final.
+            # the FINAL status (a 103 followed by a 302 or 404 must not look like a 103). 101 too: Upgrade is stripped
+            # from every forwarded request (WebSockets use CONNECT), so a 101 here is never a real upgrade, and a
+            # browser keeps reading after it.
             interim = 0
-            while status and 100 <= int(status.group(1)) < 200 and int(status.group(1)) != 101:
+            while status and 100 <= int(status.group(1)) < 200:
                 interim += 1
                 if interim > 8:
-                    raise _Refused(0, "too many interim responses")
+                    raise _TooManyInterim()
                 if not self._send(client, ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")):
                     return
                 buf = resp_rest
                 while b"\r\n\r\n" not in buf:
                     if len(buf) > _HEAD_LIMIT or time.monotonic() > head_deadline:
                         raise _Refused(0, "no final response head")
-                    chunk = upstream.recv(_CHUNK)
+                    left = head_deadline - time.monotonic()
+                    if left <= 0:
+                        raise _Refused(0, "no final response head")
+                    original = upstream.gettimeout()
+                    upstream.settimeout(left)
+                    try:
+                        chunk = upstream.recv(_CHUNK)
+                    except socket.timeout:
+                        raise _Refused(0, "no final response head") from None
+                    finally:
+                        upstream.settimeout(original)
                     if not chunk:
                         raise _Refused(0, "no final response head")
                     buf += chunk
                 head_bytes, _, resp_rest = buf.partition(b"\r\n\r\n")
                 lines = head_bytes.decode("latin-1").split("\r\n")
                 status = _STATUS.match(lines[0])
+        except _TooManyInterim:
+            # deterministic: the host will do it again (the origin tells render.py not to retry)
+            self._outcome(*meta, 502, "interim-flood")
+            raise _Refused(502, "upstream sent no valid response head") from None
         except _Refused:
             self._outcome(*meta, 502, "proxy")
             raise _Refused(502, "upstream sent no valid response head") from None

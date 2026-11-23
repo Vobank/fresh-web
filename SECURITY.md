@@ -127,8 +127,11 @@ or a request got no answer before the end, the result is treated as transient: n
 (the next read tries again), and neither "no more text" nor "a different page" is recorded as a fact about the page.
 A render that added text but is incomplete in this way is returned with the note "rendered page may be incomplete"
 and is not cached either. A render that finished cleanly with an empty page is a result and is cached (only the
-navigation checks treat an empty DOM as unfinished). Interim 1xx responses (103 Early Hints) are skipped by the
-proxy, so the recorded status of the page is its final one.
+navigation checks treat an empty DOM as unfinished). Interim 1xx responses (103 Early Hints, and 101 too: Upgrade is stripped from forwarded
+requests, WebSockets go through CONNECT) are skipped by the proxy, so the recorded status of the page is its final one;
+more than 8 in a row is a deterministic failure. Plain-http pages on HSTS-preloaded TLDs (`.app`, `.dev`, `.page`,
+including `web.app`, `pages.dev`, `workers.dev`, `fly.dev`) cannot be rendered: Chrome upgrades them to https
+internally, so the proxy never sees the plain-http request. That outcome is deterministic and cached, not retried.
 Only clearly deterministic outcomes are cached for `FRESH_WEB_READ_TTL`. Outcomes that depend on this machine (no
 browser found, a proxy policy) are never cached, so installing a browser or removing a policy takes effect at once.
 

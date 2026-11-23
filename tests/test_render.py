@@ -24,7 +24,7 @@ from fresh_web import render as render_mod
 from fresh_web.render import (RenderError, Rendered, Renderer, browser_args, browser_name, find_browser,
                               looks_js_rendered, navigation_problem, navigation_verdict, page_host_problem, proxy_policy_problem,
                               shell_fingerprint, shell_targets, sweep_stale_profiles, user_profile_root)
-from fresh_web.render import _same_site, is_fallback_root, sweep_fallback_roots
+from fresh_web.render import _page_host_check, _same_site, is_fallback_root, sweep_fallback_roots
 from fresh_web.runtime import Runtime
 
 from .helpers import FIXTURES, FakeFetcher, LocalServer, temp_dir, test_config
@@ -423,7 +423,55 @@ class ProxyPolicyTests(unittest.TestCase):
             s, _head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
             read_all(s)
             s.close()
-            self.assertEqual(proxy.outcomes, [("public.test", 80, "/x", 502, "proxy")])
+            self.assertEqual(proxy.outcomes, [("public.test", 80, "/x", 502, "interim-flood")])
+
+    def test_101_on_the_forward_path_is_interim_and_the_final_status_is_recorded(self):
+        # Upgrade is stripped from forwarded requests, so a 101 is never a real upgrade (WebSockets use CONNECT)
+        final = b"HTTP/1.1 %d X\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+        sw = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+        for name, reply, want in (("101 then 302", sw + final % 302, 302), ("101 then 404", sw + final % 404, 404),
+                                  ("101 then 200", sw + final % 200, 200)):
+            with self.subTest(name), _closing(RawServer(reply)) as srv:
+                proxy = GuardProxy(FakeGuard(srv.addr), idle_timeout=5).start()
+                self.addCleanup(proxy.stop)
+                s, head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+                body = head + read_all(s)
+                s.close()
+                self.assertEqual(proxy.outcomes, [("public.test", 80, "/x", want, "upstream")])
+                self.assertTrue(body.endswith(b"ok"), body)
+
+    def test_a_four_digit_status_is_not_read_as_an_interim_one(self):
+        reply = b"HTTP/1.1 1000 X\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+        with _closing(RawServer(reply)) as srv:
+            proxy = GuardProxy(FakeGuard(srv.addr), idle_timeout=5).start()
+            self.addCleanup(proxy.stop)
+            s, _head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+            read_all(s)
+            s.close()
+            self.assertEqual(proxy.outcomes, [])
+
+    def test_an_endless_run_of_interim_heads_and_hsts_preloaded_hosts_are_deterministic(self):
+        flood = [("public.test", 80, "/x", 502, "interim-flood")]
+        self.assertIs(_page_host_check("http://public.test/x", flood)[1], False)
+        self.assertIs(_page_host_check("http://public.test/x", [("public.test", 80, "/x", 502, "proxy")])[1], True)
+        for host in ("site.app", "x.web.app", "x.pages.dev", "a.workers.dev", "a.fly.dev"):
+            problem, transient = _page_host_check(f"http://{host}/", [])
+            self.assertIn("HSTS", problem)
+            self.assertIs(transient, False)
+        self.assertIsNone(_page_host_check("http://site.test/", [])[1])
+
+    def test_the_head_deadline_bounds_a_slowly_dripping_head(self):
+        from fresh_web.guardproxy import _read_head
+
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.settimeout(30)
+        start = time.monotonic()
+        with self.assertRaises(Exception):
+            _read_head(a, time.monotonic() + 0.5)
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertEqual(a.gettimeout(), 30)
 
     def test_the_proxys_error_page_starts_with_the_marker(self):
         from fresh_web.guardproxy import PROXY_MARKER

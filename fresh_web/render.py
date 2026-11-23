@@ -743,6 +743,13 @@ def _target_key(path_query: str) -> Tuple[str, str]:
     return unquote(path) or "/", unquote(query)
 
 
+_HSTS_PRELOADED_TLDS = ("app", "dev", "page")  # whole TLDs on Chrome's HSTS preload list (web.app, pages.dev, ...)
+
+
+def _hsts_preloaded(host: str) -> bool:
+    return host.rstrip(".").rpartition(".")[2].lower() in _HSTS_PRELOADED_TLDS
+
+
 def _page_host_check(url: str, outcomes: Sequence[Tuple[str, int, str, int, str]],
                      sent: Sequence[Tuple[str, int, str]] = ()) -> Tuple[str, Optional[bool]]:
     """(problem, transient) for page_host_problem; transient None: only when the render was incomplete."""
@@ -760,6 +767,10 @@ def _page_host_check(url: str, outcomes: Sequence[Tuple[str, int, str, int, str]
             # https (an HTTPS-Upgrades policy or setting) loaded something the plain-http checks (redirect, HTTP >= 400,
             # missing record) never saw, so the DOM is not shown to be the fetched page. Deterministic for a complete
             # render; a render that did not finish may just not have sent the request yet.
+            if _hsts_preloaded(want):
+                # Chrome upgrades plain http to https internally on these TLDs (HSTS preload): it will every time
+                return ("the browser upgraded the plain-http page to https (its host is on an HSTS-preloaded "
+                        "domain); it cannot be rendered"), False
             return ("the browser did not load the page over plain http (no request for it reached the proxy; "
                     "it may have been upgraded to https)"), None
         return "", None
@@ -771,6 +782,8 @@ def _page_host_check(url: str, outcomes: Sequence[Tuple[str, int, str, int, str]
             # connection and never replied), so nothing says that the DOM is the page.
             return "the page's host gave no answer to the browser's request for the page", True
         _h, _p, _path, status, origin = docs[0]  # the first one is the navigation itself
+        if origin == "interim-flood":
+            return "the page's host sent an endless run of interim responses", False
         if origin == "proxy":
             return f"the proxy could not load the page from its host ({status})", True
         if status >= 400:

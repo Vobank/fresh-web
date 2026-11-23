@@ -62,8 +62,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     with no request at all for its host and port in the proxy record (the browser loaded it over https anyway, or went
     elsewhere) is dropped, so the redirect, HTTP 400+ and missing-record checks cannot be skipped; that is
     deterministic for a finished render and transient only for an unfinished one. The proxy skips 1xx interim heads
-    (100, 103 Early Hints; at most 8, passed on to the browser) and records the final status, so `103` then `302` or
-    `404` is a dropped render. A render that added text but did not finish loading (time limit, unanswered request)
+    (100, 101, 103 Early Hints; at most 8, passed on to the browser; 101 too, as Upgrade is stripped from forwarded
+    requests and WebSockets use CONNECT; more than 8 is deterministic) and records the final status, so `103` or `101`
+    then `302` or `404` is a dropped render. The status line must be exactly three digits. The response head deadline
+    bounds each read (worst case the deadline, not twice the idle timeout). Plain-http pages on HSTS-preloaded TLDs
+    (`.app`, `.dev`, `.page`) cannot be rendered (Chrome upgrades them internally): a deterministic, cached outcome. A render that added text but did not finish loading (time limit, unanswered request)
     gets the note "rendered page may be incomplete: ..." and is not cached. A finished render of an empty or
     near-empty page is a result (cached as "no more text"); only an unfinished one is transient. The shared-suffix
     list gained `gitlab.io`, `workers.dev`, `wordpress.com`, `onrender.com`, `fly.dev` and `glitch.me` (other shared
