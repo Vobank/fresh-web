@@ -12,6 +12,8 @@ fresh-web is a Claude Code plugin that adds three tools: `web_search`, `web_read
 | `web_read` | Fetch a URL and return clean Markdown of HTML, RSS/Atom, JSON, plain text or simple PDFs, with published/modified dates. Long pages are paginated with `start`. |
 | `web_research` | One call: search, read the top sources in parallel, return the most relevant **verbatim** passages with `[n]` citations and dates. Off-topic sources are skipped and replaced by the next result. No AI summarisation: Claude writes the answer. |
 
+A fourth tool, `web_verify`, checks a single claim (see [Checking a claim](#checking-a-claim)).
+
 Everything a web page or search engine controls (text, title, author, site name, redirect target, result titles and
 snippets, server error messages) is untrusted: it is wrapped in `<untrusted-web-content>` envelopes, invisible
 characters are stripped, URLs are printed percent-encoded, and lines that look like prompt injection are flagged. Private network addresses are blocked,
@@ -115,6 +117,22 @@ Its searches bypass the cache, so it shows the backends' current state.
 - `web_research`: `question` (required), `freshness`, `max_sources` (1-8, default 5), `kind`
   (`auto`|`web`|`news`|`tech`, default `auto`), `max_chars` (2000-30000, default 9000), `include_domains`,
   `exclude_domains`.
+
+- `web_verify`: `claim` (required, one factual statement), `max_sources` (1-8, default 5).
+
+### Checking a claim
+
+`web_verify` builds 2-3 searches from the claim (the claim itself, its names, numbers and dates, and a contrasting
+query such as "... myth OR false"), reads the top sources through the same reader as `web_read`, and returns passages
+that address the claim, each labelled `supports`, `contradicts` or `unclear` with the source URL and date.
+
+The labels come from conservative lexical rules only, with no model call: a passage `supports` the claim when it
+covers most of its words and its numbers, years, months and negation agree; it `contradicts` when a year, month or
+number differs about the same subject or when it negates the claim (or states it without the claim's negation);
+hedged wording ("may", "reportedly"), partial overlap, reference lists and tables stay `unclear` or are skipped.
+The evidence summary only counts sources ("2 sources appear to support, 1 contradicts: read them") and never says
+a claim is true or false. Several sources can repeat one origin, and the rules do not understand paraphrase, so
+read the passages and prefer primary sources.
 
 Domain scoping (`web_search` and `web_research`):
 

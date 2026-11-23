@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- `web_verify(claim, max_sources=5)`: checks one claim against the live web. It runs 2-3 searches (the claim, its
+  entities/numbers/dates, a contrasting query), reads the top sources through the existing reader, and returns
+  verbatim passages labelled `supports` / `contradicts` / `unclear` by lexical rules only (numbers, years, months and
+  negation agreement; hedged wording, reference lists and tables stay unclear or are skipped; no model calls), each
+  with URL and date inside an untrusted-content envelope. The evidence summary counts sources and never claims
+  certainty. New `fresh_web/verify.py`; tests in `tests/test_verify.py`.
 - JavaScript fallback for app-shell pages (`FRESH_WEB_RENDER=auto`, the default; `off` disables it). When an HTML page
   yields almost no text and looks like an empty JavaScript app (an empty `#root` / `#app` / `#__next` / `<app-root>`
   mount point, an "enable JavaScript" notice, or nothing but a front-end bundle), `web_read` and `web_research` render
