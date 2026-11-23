@@ -35,7 +35,8 @@ MINIMUM = {
 # With the four review #25 probes (65 questions; before its rules 93.6 / 67.7 / 95.5 / 95.4 / 95.4 %) and the
 # katakana-name and Polish name rules of that review: 95.9 / 72.3 / 97.0 / 96.9 / 96.9 %. With the thirteen review
 # #26 probes (78 questions; before its rules 88.1 / 75.6 / 90.0 / 89.7 / 89.7 %) and its katakana spelling and
-# Polish case-ending rules: 95.2 / 76.9 / 96.2 / 96.2 / 96.2 %.
+# Polish case-ending rules: 95.2 / 76.9 / 96.2 / 96.2 / 96.2 %. With the nine review #27 probes (87 questions; before
+# its rules 93.8 / 70.1 / 95.5 / 95.4 / 93.1 %) and its whole-word katakana spellings: 95.8 / 79.3 / 96.6 / 96.6 / 96.6 %.
 MINIMUM_HOLDOUT = {
     "filter_precision": 0.93,
     "filter_recall": 0.75,
