@@ -202,7 +202,12 @@ class RobotsPolicy:
         origin = f"{parts.scheme}://{parts.netloc}".lower()
         if (parts.path or "/") == "/robots.txt":
             return None
-        parser, why, left = self._parser(origin, max_wait, url_check)
+        try:
+            parser, why, left = self._parser(origin, max_wait, url_check)
+        except _OutOfScope:
+            # Not followed, and not taken as "no robots.txt" either: the host's rules are unknown, so the host is
+            # skipped for this research call (review #30); a request without that scope still reads it.
+            return f"robots.txt redirected outside the domain scope: {origin} is skipped for this research call"
         if parser is None:
             return (
                 f"robots.txt at {origin} could not be fetched ({why}); RFC 9309 says to treat the whole site as "
@@ -219,15 +224,15 @@ class RobotsPolicy:
     def _parser(self, origin: str, max_wait: float,
                 url_check: Optional[Callable[[str], Optional[str]]] = None) -> Tuple[Optional[RobotsRules], str, float]:
         """The origin's rules, or (None, reason, seconds left) while its robots.txt is unreachable. A robots.txt
-        that redirects out of the request's scope is not followed and counts as unavailable (allow all), for
-        requests with the same *url_check* only (one research call): a request without that scope still reads it."""
+        that redirects out of the request's scope is not followed and raises _OutOfScope, also for the later
+        requests with the same *url_check* (one research call): a request without that scope still reads it."""
         now = time.time()
         with self._lock:
             hit = self._mem.get(origin)
             if hit and now - hit[0] < hit[1]:
                 return hit[2], hit[3], hit[1] - (now - hit[0])
             if url_check is not None and origin in self._scope_misses(url_check):
-                return build_parser(None), "", 0.0
+                raise _OutOfScope()
         cached = self.cache.get("robots", origin, _TTL)
         ttl, why = float(_TTL), ""
         parser: Optional[RobotsRules]
@@ -242,7 +247,7 @@ class RobotsPolicy:
                         self._out_of_scope.setdefault(url_check, set()).add(origin)
                     except TypeError:  # a check that cannot be weakly referenced is not remembered
                         pass
-                return build_parser(None), "", 0.0
+                raise
             except _Unreachable as exc:
                 parser, ttl, why = None, float(_UNREACHABLE_TTL), str(exc)
             else:

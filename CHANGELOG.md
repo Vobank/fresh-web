@@ -112,6 +112,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Host names, review #29: an all-ASCII host gets the same character check as an internationalised
   one, so a backslash, "%" or a space in it is refused with the character named; IPv6 addresses are
   left to the address check.
+- robots.txt, review #30: a robots.txt that redirects out of a scoped `web_research` call's scope no longer counts
+  as unavailable (allow all), since the host's rules are then unknown: the host is skipped for the rest of that
+  call and its pages are listed under failures ("robots.txt redirected outside the domain scope: … is skipped for
+  this research call"). A request without that scope still reads it.
 
 ### Security
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.

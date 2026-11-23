@@ -234,18 +234,23 @@ class RobotsTests(unittest.TestCase):
 
         fetcher._one = one
         out_of_scope = lambda url: "outside the scope" if "out.test" in url else None  # noqa: E731
-        resp = fetcher.get("https://in.test/page", check_robots=True, url_check=out_of_scope)
-        self.assertEqual(resp.status, 200)
-        self.assertEqual(asked, ["https://in.test/robots.txt", "https://in.test/page"])  # out.test never asked
+        # review #30: the host's rules are unknown, so the host is skipped for the call (not "allow all")
+        skipped = "robots.txt redirected outside the domain scope: https://in.test is skipped for this research call"
+        with self.assertRaises(FetchError) as caught:
+            fetcher.get("https://in.test/page", check_robots=True, url_check=out_of_scope)
+        self.assertEqual((caught.exception.kind, str(caught.exception)), ("robots", skipped))
+        self.assertEqual(asked, ["https://in.test/robots.txt"])  # out.test never asked, the page not read
         self.assertEqual(policy._mem, {})  # not remembered: a request without the scope reads it
         # ...but remembered for the same scope check, that is one research call (review #27): its next page on
         # the host does not ask for robots.txt again; another scope check (another call) does
         asked.clear()
-        fetcher.get("https://in.test/other", check_robots=True, url_check=out_of_scope)
-        self.assertEqual(asked, ["https://in.test/other"])
-        asked.clear()
-        fetcher.get("https://in.test/page", check_robots=True, url_check=lambda url: out_of_scope(url))
-        self.assertEqual(asked, ["https://in.test/robots.txt", "https://in.test/page"])
+        with self.assertRaises(FetchError) as caught:
+            fetcher.get("https://in.test/other", check_robots=True, url_check=out_of_scope)
+        self.assertEqual(str(caught.exception), skipped)
+        self.assertEqual(asked, [])
+        with self.assertRaises(FetchError):
+            fetcher.get("https://in.test/page", check_robots=True, url_check=lambda url: out_of_scope(url))
+        self.assertEqual(asked, ["https://in.test/robots.txt"])
         del out_of_scope
         import gc
         gc.collect()
