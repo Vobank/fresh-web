@@ -7,6 +7,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- JavaScript fallback for app-shell pages (`FRESH_WEB_RENDER=auto`, the default; `off` disables it). When an HTML page
+  yields almost no text and looks like an empty JavaScript app (an empty `#root` / `#app` / `#__next` / `<app-root>`
+  mount point, an "enable JavaScript" notice, or nothing but a front-end bundle), `web_read` and `web_research` render
+  it once more with a locally installed Chrome, Edge or Chromium (`--headless=new --dump-dom`, virtual-time budget) and
+  extract the rendered DOM; a note says so. Pages with a password field, a meta refresh or a bot challenge are never
+  rendered, and every other page takes exactly the old path (no browser is looked for or started). Without a browser
+  the page is read as before, with a hint.
+  - All browser traffic goes through a proxy on `127.0.0.1` (random port, alive for one render) that applies the
+    NetGuard policy to every `CONNECT` and plain-http request: resolve once, refuse non-public addresses, connect to
+    the checked address. Loopback is not bypassed (`--proxy-bypass-list=<-loopback>`), QUIC is off, WebRTC may not use
+    non-proxied UDP. Plain-http requests are forwarded one per connection (`Connection: close`).
+  - Fresh temporary profile (deleted afterwards; downloads stay inside it), no extensions, sync, first-run or
+    background networking, sandbox always on. A hard deadline (`FRESH_WEB_TIMEOUT`) kills the whole process tree (Job
+    object on Windows, process group on POSIX); output capped at `FRESH_WEB_MAX_BYTES`, proxy traffic capped, at most
+    two renders at once.
+  - Browser discovery: `FRESH_WEB_BROWSER`, then Chrome, Edge and Chromium in their standard Windows, macOS and Linux
+    install locations, then `PATH` (on Windows only an `.exe` is accepted). `doctor` prints the browser used.
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   exclusion wins). The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.

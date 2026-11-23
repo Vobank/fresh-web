@@ -53,8 +53,9 @@ Typical flows:
 
 ## Limits to keep in mind
 
-- No JavaScript rendering: single-page apps may come back nearly empty; try the site's docs, RSS feed or an article
-  page instead.
+- JavaScript: a page that is an empty app shell is re-rendered with the user's local headless Chrome/Edge when one is
+  installed (a note says so); other script-heavy pages are read as served. If a page still comes back nearly empty,
+  try the site's docs, RSS feed or an article page instead.
 - Private network addresses (localhost, 192.168.x.x, …) are blocked by default; `robots.txt` is respected.
 - Google News links are redirects that cannot be read; the result shows the publisher, so search the publisher's site.
 - Diagnose problems with `python -m fresh_web doctor` (shows which search backends answer).

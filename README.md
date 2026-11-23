@@ -145,9 +145,30 @@ Optional, only if you configure them: Brave Search API, Tavily API, or your own 
 
 Everything is optional and read from environment variables: timeouts, size limits, robots.txt handling, cache, region, backend allow/deny lists, optional Brave / Tavily / SearXNG backends and more. Full table with defaults and ranges: [docs/configuration.md](docs/configuration.md).
 
+## JavaScript pages
+
+Some sites send an empty page (`<div id="root"></div>` plus scripts) and build the content in the browser. When a
+page fetched the normal way yields almost no text and looks like such an app shell (an empty mount point, an "enable
+JavaScript" notice or nothing but a front-end bundle; never a page with a password field or a meta refresh),
+fresh-web renders it once more with a Chrome, Edge or Chromium already installed on your computer, in headless mode,
+and reads the rendered page. A note in the output says so. Every other page takes exactly the old path: no browser is
+looked for or started.
+
+- The browser reaches the network only through a proxy that fresh-web starts on `127.0.0.1` for that one render and
+  that applies the same address check as every other fetch: the page's scripts, images, iframes, fetch/XHR calls and
+  websockets cannot reach localhost, your LAN or cloud metadata addresses. Details:
+  [SECURITY.md](SECURITY.md#javascript-rendering).
+- It runs with a fresh temporary profile (your own browser profile, cookies and logins are never used) and its sandbox
+  on; it is killed together with all its child processes when `FRESH_WEB_TIMEOUT` runs out, and the profile is
+  deleted afterwards.
+- `FRESH_WEB_RENDER=off` turns this off; `FRESH_WEB_BROWSER` points to a specific browser executable. Without a
+  browser, pages are read as before and the note says how to enable rendering. `python -m fresh_web doctor` shows
+  which browser is used.
+
 ## How it compares
 
-fresh-web needs no API key and has no runtime dependencies, but it does not render JavaScript. A table against the reference `fetch` MCP server, Brave Search MCP, Tavily, Exa, Firecrawl and DuckDuckGo MCP servers, with advice on when another tool is the better pick: [docs/comparison.md](docs/comparison.md).
+fresh-web needs no API key and has no runtime dependencies; it renders JavaScript only as a fallback, with a browser
+you already have (see [JavaScript pages](#javascript-pages)). A table against the reference `fetch` MCP server, Brave Search MCP, Tavily, Exa, Firecrawl and DuckDuckGo MCP servers, with advice on when another tool is the better pick: [docs/comparison.md](docs/comparison.md).
 
 ## Research quality
 
@@ -224,7 +245,9 @@ network; a unit test fails if any number of any set drops below its floor (exact
 
 ## Limitations
 
-- **No JavaScript rendering.** Single-page apps may come back nearly empty. Try the site's RSS feed, docs or an article page.
+- **JavaScript is a fallback, not a browser session.** Only pages that look like empty app shells are rendered, and only
+  when Chrome, Edge or Chromium is installed; content behind clicks, scrolling or a login stays out of reach, and other
+  script-heavy pages are read as served. If a page comes back nearly empty, try the site's RSS feed, docs or an article page.
 - **Search backends are scraped.** DuckDuckGo HTML and Bing/Google News pages are not stable APIs and can change or start
   blocking. Run `python -m fresh_web doctor` to see which backends answer; use `FRESH_WEB_BACKENDS` /
   `FRESH_WEB_DISABLE_BACKENDS`, or add a Brave/Tavily key or a SearXNG instance for resilience.
@@ -243,6 +266,7 @@ network; a unit test fails if any number of any set drops below its floor (exact
 | "every backend failed" / no results | Run `python -m fresh_web doctor`. Retry later, switch `kind`, or configure an extra backend. |
 | `blocked` error for a URL | The host resolves to a private/local address. Set `FRESH_WEB_ALLOW_PRIVATE=1` only if you really want that. |
 | `robots` error | Either the site's `robots.txt` disallows automated reading (choose another source, or set `FRESH_WEB_ROBOTS=ignore` if you have the right to), or its `robots.txt` answered with a server error or timed out, so RFC 9309 treats the whole site as disallowed for a short while: the message says how long; retry after that. In a `web_research` call with `include_domains` / `exclude_domains`, a host whose `robots.txt` redirects outside that scope is skipped for the call ("robots.txt redirected outside the domain scope"): loosen the domain lists or read the page with `web_read`. |
+| Note "no local Chrome or Edge was found" | Install Chrome, Edge or Chromium, or set `FRESH_WEB_BROWSER` to its executable. On Linux as root, Chrome refuses to start with its sandbox on, and fresh-web never turns the sandbox off: run as a normal user. |
 | Stale answers | Lower `FRESH_WEB_READ_TTL` / `FRESH_WEB_SEARCH_TTL` or run `python -m fresh_web clear-cache`. |
 | `Python 3.9+ not found` | Install Python and make sure `python3` or `python` is on `PATH`. |
 | Garbled output on Windows terminal | Use `python -X utf8`; the MCP server itself always speaks UTF-8. |
@@ -256,6 +280,9 @@ fresh-web has no telemetry and no accounts. It makes requests only on behalf of 
   `hn.algolia.com` (tech), `<lang>.wikipedia.org` (encyclopedic queries and fallback).
 - Optional, only when configured: `api.search.brave.com` (your Brave key), `api.tavily.com` (your Tavily key), your SearXNG URL.
 - Reading: the page URLs themselves, plus `/robots.txt` of each origin read.
+- JavaScript rendering (only for app-shell pages, see above): the local browser loads the page's scripts, images and
+  API calls from whatever public hosts the page uses, and the browser may contact its vendor's own services (Google's
+  for Chrome, Microsoft's for Edge); all of it through fresh-web's address guard, with a throw-away profile.
 
 Your query text is sent to the search engines above. The default User-Agent identifies the tool and version.
 A local cache (search results, pages, robots.txt) is kept in the cache directory; `python -m fresh_web clear-cache` deletes it.
@@ -266,7 +293,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-335 tests; they use local servers on `127.0.0.1` and fakes, no internet. CI runs them on Linux, macOS and Windows with
+372 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank

@@ -78,6 +78,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | Кількість перенаправлень, за якими йде клієнт (0-20); кожен перехід перевіряється повторно. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | Дозволяє адреси localhost / приватні / link-local. Типово вимкнено. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` або `ignore`: чи дотримуватися `robots.txt` під час читання сторінок. |
+| `FRESH_WEB_RENDER` | `auto` | `auto`: сторінки, вміст яких з'являється лише після JavaScript (порожні оболонки застосунків), рендерить локальний Chrome/Edge у headless-режимі; увесь його трафік іде через фільтр адрес. `off` вимикає. Шлях до браузера: `FRESH_WEB_BROWSER`. |
 | `FRESH_WEB_CACHE` | `1` | Вмикає дисковий кеш. |
 | `FRESH_WEB_CACHE_DIR` | каталог кешу користувача | Шлях до кешу. |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | Обмеження розміру кешу (1-100000; старі записи видаляються). |

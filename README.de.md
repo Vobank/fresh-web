@@ -78,6 +78,7 @@ Alles ist optional und wird aus Umgebungsvariablen gelesen. Werte außerhalb des
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | Gefolgte Weiterleitungen (0-20); jeder Sprung wird neu geprüft. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | Erlaubt localhost-, private und Link-Local-Adressen. Standardmäßig aus. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` oder `ignore`: `robots.txt` beim Lesen beachten. |
+| `FRESH_WEB_RENDER` | `auto` | `auto`: Seiten, deren Inhalt erst JavaScript erzeugt (leere App-Hüllen), rendert ein lokal installiertes Chrome/Edge headless; sein gesamter Verkehr läuft durch den Adressfilter. `off` schaltet das ab. Browserpfad: `FRESH_WEB_BROWSER`. |
 | `FRESH_WEB_CACHE` | `1` | Aktiviert den Festplatten-Cache. |
 | `FRESH_WEB_CACHE_DIR` | Cache-Verzeichnis des Benutzers | Pfad des Caches. |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | Maximale Cache-Größe (1-100000; alte Einträge werden entfernt). |

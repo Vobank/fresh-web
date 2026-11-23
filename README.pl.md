@@ -78,6 +78,7 @@ Wszystko jest opcjonalne i odczytywane ze zmiennych środowiskowych. Liczby spoz
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | Liczba obsługiwanych przekierowań (0-20); każdy przeskok jest weryfikowany ponownie. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | Zezwala na adresy localhost / prywatne / link-local. Domyślnie wyłączone. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` lub `ignore`: czy przestrzegać `robots.txt` przy czytaniu stron. |
+| `FRESH_WEB_RENDER` | `auto` | `auto`: strony, których treść pokazuje dopiero JavaScript (puste powłoki aplikacji), renderuje lokalny Chrome/Edge w trybie headless; cały jego ruch przechodzi przez filtr adresów. `off` wyłącza. Ścieżka przeglądarki: `FRESH_WEB_BROWSER`. |
 | `FRESH_WEB_CACHE` | `1` | Włącza pamięć podręczną na dysku. |
 | `FRESH_WEB_CACHE_DIR` | katalog pamięci podręcznej użytkownika | Ścieżka pamięci podręcznej. |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | Limit rozmiaru pamięci podręcznej (1-100000; stare wpisy są usuwane). |

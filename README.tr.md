@@ -78,6 +78,7 @@ Her şey isteğe bağlıdır ve ortam değişkenlerinden okunur. Aralık dışı
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | İzlenen yönlendirme sayısı (0-20); her adım yeniden doğrulanır. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | localhost / özel / link-local adreslere izin verir. Varsayılan olarak kapalı. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` veya `ignore`: sayfa okurken `robots.txt`'e uyulup uyulmayacağı. |
+| `FRESH_WEB_RENDER` | `auto` | `auto`: içeriği yalnızca JavaScript ile oluşan sayfaları (boş uygulama kabukları) yerel Chrome/Edge headless modda işler; tüm trafiği adres filtresinden geçer. `off` kapatır. Tarayıcı yolu: `FRESH_WEB_BROWSER`. |
 | `FRESH_WEB_CACHE` | `1` | Disk önbelleğini etkinleştirir. |
 | `FRESH_WEB_CACHE_DIR` | kullanıcıya özel önbellek dizini | Önbellek yolu. |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | Önbellek boyutu sınırı (1-100000; eski girdiler temizlenir). |

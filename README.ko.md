@@ -78,6 +78,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | 따라가는 리다이렉트 횟수(0-20). 각 단계는 다시 검증됩니다. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | localhost / 사설 / 링크 로컬 주소를 허용합니다. 기본값은 꺼짐. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` 또는 `ignore`: 페이지를 읽을 때 `robots.txt`를 따를지 여부. |
+| `FRESH_WEB_RENDER` | `auto` | `auto`: JavaScript로만 내용이 표시되는 페이지(빈 앱 셸)를 로컬 Chrome/Edge 헤드리스 모드로 렌더링합니다. 모든 통신은 주소 필터를 거칩니다. `off`로 끕니다. 브라우저 경로: `FRESH_WEB_BROWSER`. |
 | `FRESH_WEB_CACHE` | `1` | 디스크 캐시를 활성화합니다. |
 | `FRESH_WEB_CACHE_DIR` | 사용자별 캐시 디렉터리 | 캐시 경로. |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | 캐시 크기 상한(1-100000, 오래된 항목은 정리됨). |

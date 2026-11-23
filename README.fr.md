@@ -78,6 +78,7 @@ Tout est facultatif et lu depuis des variables d'environnement. Les valeurs hors
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | Redirections suivies (0-20) ; chaque saut est revalidé. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | Autorise les adresses localhost / privées / link-local. Désactivé par défaut. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` ou `ignore` : respecter `robots.txt` lors de la lecture. |
+| `FRESH_WEB_RENDER` | `auto` | `auto` : les pages dont le contenu n'apparaît qu'avec JavaScript (coquilles d'application vides) sont rendues par le Chrome/Edge local en mode headless ; tout son trafic passe par le filtre d'adresses. `off` le désactive. Chemin du navigateur : `FRESH_WEB_BROWSER`. |
 | `FRESH_WEB_CACHE` | `1` | Active le cache sur disque. |
 | `FRESH_WEB_CACHE_DIR` | dossier de cache de l'utilisateur | Chemin du cache. |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | Taille maximale du cache (1-100000 ; les anciennes entrées sont purgées). |

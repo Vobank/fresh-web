@@ -78,6 +78,7 @@ Todo es opcional y se lee de variables de entorno. Los números fuera de rango s
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | Saltos de redirección permitidos (0-20); cada salto se revalida. |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | Permite direcciones localhost / privadas / link-local. Desactivado por defecto. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` o `ignore`: respetar `robots.txt` al leer páginas. |
+| `FRESH_WEB_RENDER` | `auto` | `auto`: las páginas cuyo contenido solo aparece con JavaScript (carcasas de apps vacías) se renderizan con Chrome/Edge local en modo headless; todo su tráfico pasa por el filtro de direcciones. `off` lo desactiva. Ruta del navegador: `FRESH_WEB_BROWSER`. |
 | `FRESH_WEB_CACHE` | `1` | Activa la caché en disco. |
 | `FRESH_WEB_CACHE_DIR` | directorio de caché del usuario | Ruta de la caché. |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | Tamaño máximo de la caché (1-100000; se eliminan las entradas antiguas). |

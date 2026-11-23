@@ -14,8 +14,8 @@ what this repository's code does.
 | Cited multi-source research in one call | Yes (verbatim passages, `[n]`) | No | No | Search with answers/extract | Search with contents | Separate crawl/extract/search | No |
 | Prompt-injection defenses | Envelope (text and page metadata), invisible-text stripping, line flagging | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature | Not documented as a feature |
 | Private-IP / SSRF blocking | Yes (resolve-once guard) | The reference server warns about local access; it is not blocked by default | n/a (hosted API) | n/a (hosted API) | n/a (hosted API) | n/a (hosted API) | Varies |
-| JavaScript rendering | No | No | n/a | Hosted extraction | Hosted | Yes | No |
+| JavaScript rendering | Fallback only: empty app shells, with a locally installed Chrome/Edge behind the same address guard | No | n/a | Hosted extraction | Hosted | Yes | No |
 | Runtime dependencies | None (stdlib, Python 3.9+) | Python/Node package | Node package | Hosted service | Hosted service | Hosted service or self-host | Package-dependent |
 
-When another tool is the better pick: you need JavaScript-rendered pages, a large commercial index, or SLAs
+When another tool is the better pick: you need interactive or logged-in JavaScript pages, a large commercial index, or SLAs
 (use a hosted service); you only need to fetch known URLs (the reference fetch server is simpler).

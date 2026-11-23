@@ -78,6 +78,7 @@ Web ページや検索エンジンが制御するもの（本文、タイトル�
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | 追従するリダイレクト数（0-20）。各ホップは再検証されます。 |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | localhost／プライベート／リンクローカルアドレスを許可します。既定ではオフ。 |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` または `ignore`。ページ読み取り時に `robots.txt` を尊重するか。 |
+| `FRESH_WEB_RENDER` | `auto` | `auto`：JavaScript でしか内容が表示されないページ（空のアプリシェル）を、ローカルの Chrome／Edge のヘッドレスモードで描画します。通信はすべてアドレスフィルターを経由します。`off` で無効。ブラウザーのパス：`FRESH_WEB_BROWSER`。 |
 | `FRESH_WEB_CACHE` | `1` | ディスクキャッシュを有効にします。 |
 | `FRESH_WEB_CACHE_DIR` | ユーザーごとのキャッシュディレクトリ | キャッシュの保存先。 |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | キャッシュサイズの上限（1-100000。古いエントリは削除されます）。 |

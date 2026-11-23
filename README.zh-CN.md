@@ -78,6 +78,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | 跟随的重定向次数（0-20），每一跳都会重新校验。 |
 | `FRESH_WEB_ALLOW_PRIVATE` | `0` | 允许 localhost / 私有 / 链路本地地址。默认关闭。 |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` 或 `ignore`：读取页面时是否遵守 `robots.txt`。 |
+| `FRESH_WEB_RENDER` | `auto` | `auto`：内容只靠 JavaScript 生成的页面（空的应用外壳）由本机 Chrome／Edge 以无头模式渲染，其全部流量都经过地址过滤；`off` 关闭。浏览器路径：`FRESH_WEB_BROWSER`。 |
 | `FRESH_WEB_CACHE` | `1` | 启用磁盘缓存。 |
 | `FRESH_WEB_CACHE_DIR` | 每用户缓存目录 | 缓存路径。 |
 | `FRESH_WEB_CACHE_MAX_MB` | `200` | 缓存大小上限（1-100000，旧条目会被清理）。 |
