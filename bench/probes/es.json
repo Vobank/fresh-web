@@ -27,6 +27,48 @@
      "text": "Barcelona tiene 1,6 millones de habitantes.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante."
     }
    ]
+  },
+  {
+   "id": "probe-s30a",
+   "question": "¿Cuál es el salario mínimo en España?",
+   "note": "España vía españoles",
+   "pages": [
+    {
+     "url": "https://probe-s30a.example/p0",
+     "title": "Salarios",
+     "on_topic": true,
+     "text": "El salario mínimo de los trabajadores españoles es de 1.184 euros al mes.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.",
+     "golden": "El salario mínimo de los trabajadores españoles es de 1.184 euros al mes"
+    }
+   ]
+  },
+  {
+   "id": "probe-s30b",
+   "question": "¿Cuál es la tasa de paro en España?",
+   "note": "España vía española",
+   "pages": [
+    {
+     "url": "https://probe-s30b.example/p0",
+     "title": "Empleo",
+     "on_topic": true,
+     "text": "La tasa de paro de la economía española bajó al 11,2 % en el tercer trimestre.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.",
+     "golden": "La tasa de paro de la economía española bajó al 11,2 % en el tercer trimestre"
+    }
+   ]
+  },
+  {
+   "id": "probe-s30c",
+   "question": "¿Cuál es el salario mínimo en México?",
+   "note": "México vía mexicanos",
+   "pages": [
+    {
+     "url": "https://probe-s30c.example/p0",
+     "title": "Salarios",
+     "on_topic": true,
+     "text": "El salario mínimo de los trabajadores mexicanos es de 278,80 pesos diarios.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.",
+     "golden": "El salario mínimo de los trabajadores mexicanos es de 278,80 pesos diarios"
+    }
+   ]
   }
  ]
 }

@@ -31,7 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 - `web_research` relevance (measured with the benchmark above; the rules below are what ships after reviews
-  #23–#29, including the review #28 ablation that removed every rule deciding fewer than two of its questions):
+  #23–#30, including the review #28 ablation that removed every rule deciding fewer than two of its questions):
   - inflected and derived words match by a shared beginning of 5+ letters and three quarters of the word (Turkish
     paneli ~ panelleri, Polish fotowoltaika ~ fotowoltaiczna, Portuguese descobriu ~ descobrimento; a shorter page
     word only as the term without a final vowel, so nüfusu ~ nüfus but capital is not capita), and Arabic ta marbuta
@@ -65,6 +65,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     Praga) and "-ce" (w Polsce ~ Polska, but not the adjective in "Polski Fiat"). A page's bare stem counts only for a
     name in "-sk" (Gdańska ~ Gdańsk), so Indiana is not Indian, Jacka not Jack, Mario not Maria; a genitive question
     against a page that has only "Kraków" is still a miss;
+  - a name also matches its adjective or demonym (review #30: since names lost the stem rule, "German minimum wage"
+    was dropped for "minimum wage in Germany"): the name, or the name without its final vowel or "y", plus a demonym
+    ending (English -an, -ian, -ean, -ine, -ese, -ish; Spanish, Italian and Portuguese -ano/-ana, -eño, -eiro, -ol/-ola,
+    -és/-esa; French -ais, -ois, -ien; German -isch; Scandinavian -isk), always a longer word (Mexico ~ Mexican,
+    mexicanos; España ~ española, españoles; Brasil ~ brasileiro), the bare name without "-y" only for a name in "-y"
+    (Germany ~ German) and "-e" only for a name in "-ina" (Argentina ~ Argentine); a name in "-o" takes no "-i…"
+    ending (Colombo is not Colombian). Russian and Ukrainian names match their "-ский" / "-ський" adjective (России ~
+    российский, Китае ~ китайских, Україні ~ українських), and a capitalised English demonym in the question matches
+    the name (Ukrainian ~ Ukraine). Indiana is still not Indian, Colombia not Colombo, Romania not romance, Austria
+    not Australian; Polish "-ski" adjectives stay out ("Krakowskie Przedmieście" is in Warsaw);
   - U+2010 and U+2011 in names read as "-" (Wi‑Fi = Wi-Fi).
 - Domain scoping, review #24: internationalised names follow IDNA2008 instead of Python's IDNA2003 codec
   (`straße.de` is no longer `strasse.de`, Greek final ς no longer σ); a name with invisible joiners (ZWJ, ZWNJ), a

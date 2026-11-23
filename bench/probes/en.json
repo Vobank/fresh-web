@@ -54,6 +54,100 @@
      "golden": "Bill Gates and Paul Allen founded Microsoft in 1975 in Albuquerque"
     }
    ]
+  },
+  {
+   "id": "probe-e30a",
+   "question": "What is the minimum wage in Germany?",
+   "note": "Germany via German",
+   "pages": [
+    {
+     "url": "https://probe-e30a.example/p0",
+     "title": "Wages",
+     "on_topic": true,
+     "text": "The German minimum wage rose to 12.82 euros per hour in January 2025.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.",
+     "golden": "The German minimum wage rose to 12.82 euros per hour in January 2025"
+    }
+   ]
+  },
+  {
+   "id": "probe-e30b",
+   "question": "What is the minimum wage in Mexico?",
+   "note": "Mexico via Mexican",
+   "pages": [
+    {
+     "url": "https://probe-e30b.example/p0",
+     "title": "Wages",
+     "on_topic": true,
+     "text": "The Mexican minimum wage rose to 278.80 pesos a day in January 2025.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.",
+     "golden": "The Mexican minimum wage rose to 278.80 pesos a day in January 2025"
+    }
+   ]
+  },
+  {
+   "id": "probe-e30c",
+   "question": "Who won the presidential election in Argentina?",
+   "note": "Argentina via Argentine",
+   "pages": [
+    {
+     "url": "https://probe-e30c.example/p0",
+     "title": "Politics",
+     "on_topic": true,
+     "text": "The Argentine presidential election was won by Javier Milei with 55.7% of the vote.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.",
+     "golden": "The Argentine presidential election was won by Javier Milei with 55.7% of the vote"
+    }
+   ]
+  },
+  {
+   "id": "probe-e30d",
+   "question": "What is the population of Indiana?",
+   "note": "Indiana vs Indian",
+   "pages": [
+    {
+     "url": "https://probe-e30d.example/p0",
+     "title": "Population",
+     "on_topic": false,
+     "text": "The Indian population is about 1.4 billion people.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later."
+    }
+   ]
+  },
+  {
+   "id": "probe-e30e",
+   "question": "What is the capital of Colombia?",
+   "note": "Colombia vs Colombo",
+   "pages": [
+    {
+     "url": "https://probe-e30e.example/p0",
+     "title": "Capitals",
+     "on_topic": false,
+     "text": "Colombo is the commercial capital of Sri Lanka.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later."
+    }
+   ]
+  },
+  {
+   "id": "probe-e30f",
+   "question": "When did Romania join the European Union?",
+   "note": "Romania vs romance",
+   "pages": [
+    {
+     "url": "https://probe-e30f.example/p0",
+     "title": "History",
+     "on_topic": false,
+     "text": "The romance novel joined the European bestseller lists in the 1970s.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later."
+    }
+   ]
+  },
+  {
+   "id": "probe-e30g",
+   "question": "What is the capital of Austria?",
+   "note": "Austria vs Australian",
+   "pages": [
+    {
+     "url": "https://probe-e30g.example/p0",
+     "title": "Capitals",
+     "on_topic": false,
+     "text": "The Australian capital is Canberra.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later."
+    }
+   ]
   }
  ]
 }

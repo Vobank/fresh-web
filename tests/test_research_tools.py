@@ -389,6 +389,46 @@ class TextTests(unittest.TestCase):
             self.assertFalse(_has_term(term, {word}, stem=False), (term, word))
         self.assertTrue(_has_term("romania", {"romanian"}, stem=False))
 
+    def test_names_match_their_demonyms(self):
+        # review #30: a page that names the country only by its adjective is on-topic, both ways round
+        pairs = (("germany", "german"), ("mexico", "mexican"), ("argentina", "argentine"), ("espana", "espanola"),
+                 ("espana", "espanole"), ("mexico", "mexicano"), ("brasil", "brasileiro"), ("canada", "canadian"),
+                 ("italy", "italian"), ("ukraine", "ukrainian"), ("france", "francais"), ("china", "chinese"),
+                 ("osterreich", "osterreichisch"), ("россии", "российской"), ("китае", "китайских"),
+                 ("германии", "германская"), ("україні", "українських"))
+        for name, word in pairs:
+            self.assertTrue(_has_term(name, {word}, stem=False), (name, word))
+            self.assertTrue(_has_term(name, {word}, stem=False, name_stem=True), (name, word))
+        for word, name in (("ukrainian", "ukraine"), ("german", "germany"), ("mexican", "mexico"),
+                           ("indian", "india"), ("argentine", "argentina"), ("chinese", "china")):
+            self.assertTrue(_has_term(word, {name}, stem=False), (word, name))
+        negatives = (("colombia", "colombo"), ("romania", "romance"), ("austria", "australian"),
+                     ("australia", "austrian"), ("mali", "male"), ("колумб", "колумбийский"),
+                     ("индиана", "индийский"))
+        for a, b in negatives:
+            self.assertFalse(_has_term(a, {b}, stem=False), (a, b))
+            self.assertFalse(_has_term(b, {a}, stem=False), (b, a))
+        self.assertFalse(_has_term("indiana", {"indian"}, stem=False))  # ("indian" ~ "indiana": the beginning rule)
+        self.assertFalse(_has_term("indiana", {"india"}, stem=False))  # not the Spanish feminine "indiana"
+        self.assertFalse(_has_term("krakowa", {"krakowskiego"}, stem=False))  # no Polish "-ski"
+        self.assertFalse(_has_term("colombo", {"colombian"}, stem=False))
+
+        def coverage(question, title, text):
+            src = SourcePassages(0, SearchResult(title, "https://x.test/"), page("https://x.test/", text, title=title))
+            return topic_coverage(question, [src], {0: split_passages(text)})[0]
+
+        for question, text in (
+                ("What is the minimum wage in Germany?", "The German minimum wage rose to 12.82 euros per hour."),
+                ("¿Cuál es el salario mínimo en España?", "El salario mínimo de los trabajadores españoles sube."),
+                ("Qual é o salário mínimo no Brasil?", "O salário mínimo brasileiro sobe para R$ 1.518."),
+                ("Какой ВВП у России?", "ВВП российской экономики вырос на 4,1 %."),
+                ("How big is the Ukrainian army?", "Ukraine's army has about 800,000 soldiers in service.")):
+            self.assertTrue(on_topic(coverage(question, "News", text * 2)), question)
+        for question, text in (("What is the population of Indiana?", "The Indian population is about 1.4 billion."),
+                               ("What is the capital of Colombia?", "Colombo is the commercial capital of Sri Lanka."),
+                               ("What is the capital of Austria?", "The Australian capital is Canberra.")):
+            self.assertFalse(on_topic(coverage(question, "News", text * 2)), question)
+
     def test_foreign_stopwords_that_are_english_words(self):
         # Kept in English questions...
         for question, term in (("YAML comment syntax", "comment"), ("best OS for programming", "os"),

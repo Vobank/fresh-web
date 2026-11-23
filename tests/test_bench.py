@@ -6,8 +6,8 @@ better, raise them to one miss below the new numbers printed by ``python -m fres
 
 All three sets were used while the rules were developed: the benchmark from the start, the held-out set
 (bench/holdout, written by reviewers) for the rules of reviews #24-#27, and the probes (bench/probes, review
-#28, three more from review #29) for the ablation that removed rules without a clear benefit and for the
-katakana and Polish fixes of reviews #28 and #29.
+#28, three more from review #29, eleven from review #30) for the ablation that removed rules without a clear
+benefit, for the katakana and Polish fixes of reviews #28 and #29 and for the demonym rule of review #30.
 None of them is an untouched test set; a change that helps one set and hurts another is fitting cases.
 """
 
@@ -25,9 +25,9 @@ LANGUAGES = {"en", "ru", "de", "es", "fr", "pt", "it", "ja", "zh", "ko", "ar", "
 # golden recall@3 87.5 %, hit@1 97.7 %. After the relevance work that followed: precision 92.3 %, recall
 # 87.3 %, on-topic kept 95.5 %, recall@3 94.3 %, hit@1 100 %. After the review #28 ablation, which removed rules
 # that only this set needed (how-word, English frame verbs, short-passage penalty): 88.7 / 85.5 / 93.2 / 92.0 /
-# 97.7 %, unchanged by review #29. Each floor is the value with exactly one more miss of its kind (47/54 dropped
-# pages off-topic, 46/55 off-topic pages dropped, 81/88 on-topic kept, 39.5/44 and 42/44 answered), rounded
-# down: two more misses fail.
+# 97.7 %, unchanged by reviews #29 and #30. Each floor is the value with exactly one more miss of its kind (47/54
+# dropped pages off-topic, 46/55 off-topic pages dropped, 81/88 on-topic kept, 39.5/44 and 42/44 answered),
+# rounded down: two more misses fail.
 MINIMUM = {
     "filter_precision": 0.87,
     "filter_recall": 0.83,
@@ -38,8 +38,8 @@ MINIMUM = {
 # Held-out set, measured when it was added (57 questions, relevance rules of 0c4c668): precision 90.6 %, recall
 # 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1 94.7 %. It grew with the probes of reviews #24-#27 (87
 # questions) and their rules; after the review #28 ablation (hyphen-less names removed: the Wi-Fi 7 page is a
-# miss again): 94.6 / 80.5 / 95.5 / 96.0 / 96.6 %, unchanged by review #29. Each floor is the value with exactly
-# one more miss of its kind (70/75, 69/87, 84/89, 82.5/87, 83/87), rounded down: two more misses fail.
+# miss again): 94.6 / 80.5 / 95.5 / 96.0 / 96.6 %, unchanged by reviews #29 and #30. Each floor is the value with
+# exactly one more miss of its kind (70/75, 69/87, 84/89, 82.5/87, 83/87), rounded down: two more misses fail.
 MINIMUM_HOLDOUT = {
     "filter_precision": 0.93,
     "filter_recall": 0.79,
@@ -50,14 +50,15 @@ MINIMUM_HOLDOUT = {
 # Probes (review #28: 60 questions, one page each), measured at 86b0a3a: 50.0 / 83.3 / 64.3 / 64.3 / 64.3 %; before
 # the ablation (9af51f7): 42.9 / 66.7 / 61.9 / 61.9 / 61.9 %; after it: 68.0 / 94.4 / 81.0 / 81.0 / 81.0 %. Review #29
 # added its three Polish probes (63 questions; before its rules 60.7 / 94.4 / 75.6 / 75.6 / 75.6 %), after them:
-# 68.0 / 94.4 / 82.2 / 82.2 / 82.2 %. Each floor is the value with exactly one more miss of its kind (17/26, 16/18,
-# 36/45, 36/45, 36/45), rounded down: two more misses fail.
+# 68.0 / 94.4 / 82.2 / 82.2 / 82.2 %. Review #30 added eleven demonym probes (74 questions; before its rule 58.3 /
+# 95.5 / 71.2 / 71.2 / 71.2 %), after it: 72.4 / 95.5 / 84.6 / 84.6 / 84.6 %. Each floor is the value with exactly one
+# more miss of its kind (21/30, 20/22, 43/52, 43/52, 43/52), rounded down: two more misses fail.
 MINIMUM_PROBES = {
-    "filter_precision": 0.65,
-    "filter_recall": 0.88,
-    "on_topic_kept": 0.80,
-    "recall_at_3": 0.80,
-    "hit_at_1": 0.80,
+    "filter_precision": 0.70,
+    "filter_recall": 0.90,
+    "on_topic_kept": 0.82,
+    "recall_at_3": 0.82,
+    "hit_at_1": 0.82,
 }
 
 

@@ -570,6 +570,8 @@ def _has_term(term: str, vocab: set, stem: bool = True, name_stem: bool = False)
         return True
     if any(c.isdigit() for c in term):  # "3.14" also matches "3.14.0"
         return any(v.startswith(term + ".") for v in vocab)
+    if not stem and len(term) >= 4 and term.isalpha() and (_demonyms(term) & vocab or _demonym_places(term) & vocab):
+        return True  # a name also matches its adjective or demonym ("German minimum wage" for Germany), and back
     if len(term) >= 4 and _CYRILLIC.match(term):
         # Russian and Ukrainian inflect the ending ("населения" ~ "население", "численность" ~
         # "численности", "цена" ~ "цены"): the stem is the word without its last two letters (6+ letters)
@@ -603,6 +605,70 @@ def _has_term(term: str, vocab: set, stem: bool = True, name_stem: bool = False)
         return any(v.startswith(head) and len(v) - need <= 6
                    and (len(v) >= len(term) or (len(v) == len(term) - 1 and term[-1] in "aeiouy")) for v in vocab)
     return False
+
+
+# Endings that make the adjective or demonym of a place name from the name without its final vowel or "y", or from
+# the whole name: English (Mexican, Italian, Korean, Argentine, Chinese, Turkish), Spanish, Italian and Portuguese
+# (mexicano, española, españoles, italiani, brasileiro, japonés, francesa), French (français, chinoise, canadien),
+# German (österreichisch) and Scandinavian (-isk), as they read after _fold. Not Polish "-ski": "Krakowskie
+# Przedmieście" is a street in Warsaw and the "Polski Fiat" a car, so a Polish adjective stays a different word.
+_DEMONYM_ENDINGS = ("an", "ian", "ean", "ine", "ese", "esi", "ish", "ano", "ana", "anos", "anas", "ani", "ane",
+                    "eno", "ena", "enos", "enas", "eiro", "eira", "eiros", "eiras", "ol", "ola", "oles", "olas",
+                    "ais", "aise", "aises", "ois", "oise", "oises", "es", "esa", "eses", "esas", "ien", "ienne",
+                    "isch", "ische", "ischen", "ischer", "isches", "ischem", "isk", "iske", "iska")
+_EN_DEMONYM_ENDINGS = ("an", "ian", "ean", "ine", "ese", "ish")
+# Russian and Ukrainian adjectives of a place name: the name's stem (without its case ending: the final vowels and
+# "й"), the "-и"/"-і"/"-а" of that ending with "й" when it has one, "-ск" (Ukrainian "-ськ") and an adjective ending:
+# России → российский, Германии → германский, Китая → китайский, Канады → канадская, Україна → український.
+_CYRILLIC_VOWELS = "аеёиоуыэюяіїєй"
+_CYRILLIC_ADJECTIVE_ENDINGS = ("ий", "ый", "ой", "ая", "ое", "ие", "ые", "ого", "ому", "им", "ым", "ом", "их", "ых",
+                               "ими", "ыми", "ую", "ей", "а", "е", "і", "ій", "ім", "ої", "ою", "у")
+
+
+@functools.lru_cache(maxsize=4096)
+def _demonyms(name: str) -> frozenset:
+    """The page words (as tokenize returns them) that are the adjective or demonym of *name*: the name, or the name
+    without its final vowel or "y", and a demonym ending (_DEMONYM_ENDINGS), a word longer than the name ("Mexico" →
+    "mexican", "mexicano"; "España" → "española"; "Brasil" → "brasileiro"). The bare name without its final letter
+    counts only for a name in "-y" ("Germany" → "German") and the "-e" form only for a name in "-ina" ("Argentina" →
+    "Argentine"): "Indiana" is not "Indian", "Colombia" not "Colombo", "Romania" not "romance". In Cyrillic, the
+    adjective in "-ский" ("России" → "российский"; "Колумб", Columbus, is not "колумбийский", Colombian)."""
+    out: Set[str] = set()
+    if _CYRILLIC.match(name):
+        stem = name.rstrip(_CYRILLIC_VOWELS)
+        tail = name[len(stem):]
+        if len(stem) >= 3:
+            heads = {stem} | ({stem + tail[0] + "й"} if tail[:1] in ("и", "і", "а") else set())
+            out.update(h + s + e for h in heads for s in ("ск", "ськ") for e in _CYRILLIC_ADJECTIVE_ENDINGS)
+        return frozenset(out)
+    if name[0] >= "Ѐ":
+        return frozenset()
+    out.update(_stem(name + e) for e in _DEMONYM_ENDINGS)
+    if name[-1] in "aeiuy":
+        out.update(_stem(name[:-1] + e) for e in _DEMONYM_ENDINGS)
+    elif name[-1] == "o":  # "Mexico" → "Mexican", but "Colombo" is not "Colombian"
+        out.update(_stem(name[:-1] + e) for e in _DEMONYM_ENDINGS if e[0] != "i")
+    out = {w for w in out if len(w) > len(name)}
+    if name.endswith("y"):
+        out.add(name[:-1])  # "Germany" → "German", "Germans"
+    if name.endswith("ina"):
+        out.add(name[:-1] + "e")  # "Argentina" → "Argentine", "Argentines"
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=4096)
+def _demonym_places(word: str) -> frozenset:
+    """The other way round: the names *word* (a capitalised word in the question, "Ukrainian") is the adjective or
+    demonym of, as _demonyms makes them ("ukraine"; "Indian" gives "india", not "indiana"). Only English endings
+    (_EN_DEMONYM_ENDINGS): the other languages write adjectives in lower case, and "Indiana" is not the Spanish
+    feminine of "India"."""
+    if word[0] >= "Ѐ":
+        return frozenset()
+    bases = {word[:-len(e)] for e in _EN_DEMONYM_ENDINGS if word.endswith(e) and len(word) - len(e) >= 3} | {word}
+    out = {b + v for b in bases for v in ("", "a", "e", "i", "o", "y")}
+    if word.endswith("ine"):
+        out.add(word[:-1] + "a")
+    return frozenset(n for n in out if n != word and len(n) >= 4 and word in _demonyms(n))
 
 
 # Polish case endings of nouns and adjectives in names (Konkurs Chopinowski, Zielona Góra), longest first, as they

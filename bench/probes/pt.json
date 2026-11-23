@@ -1,0 +1,19 @@
+{
+ "lang": "pt",
+ "questions": [
+  {
+   "id": "probe-p30a",
+   "question": "Qual é o salário mínimo no Brasil?",
+   "note": "Brasil via brasileiro",
+   "pages": [
+    {
+     "url": "https://probe-p30a.example/p0",
+     "title": "Salários",
+     "on_topic": true,
+     "text": "O salário mínimo brasileiro é de R$ 1.518 por mês desde janeiro.\n\nEste artigo foi preparado pela redação. Reflete a informação disponível no momento da publicação e pode ser revisto mais tarde.\n\nEste artigo foi preparado pela redação. Reflete a informação disponível no momento da publicação e pode ser revisto mais tarde.",
+     "golden": "O salário mínimo brasileiro é de R$ 1.518 por mês desde janeiro"
+    }
+   ]
+  }
+ ]
+}
