@@ -386,7 +386,9 @@ def format_research(res: ResearchResult, flag: bool = True, now: Optional[dateti
     now = now or _now()
     searched = []
     for o in res.outcomes:
-        ok = ", ".join(f"{k} {v}" for k, v in sorted(o.succeeded.items())) or "no backend succeeded"
+        ok = ", ".join(f"{k} {v}" for k, v in sorted(o.succeeded.items()))
+        if not ok:
+            ok = "no backend succeeded" if getattr(o, "failed", None) else "not searched"
         searched.append(f"{o.kind}: {ok}")
     attempted = len(res.sources) + len(res.failures) + len(res.off_topic)
     head = [
