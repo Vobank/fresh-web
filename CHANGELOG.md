@@ -18,6 +18,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   "[hidden page text removed: N chars]". Screen-reader-only labels (`sr-only`...) are dropped and counted too.
 
 ### Added
+- `package_intel` tool: dependency vulnerabilities and versions with dated citations. Reads `requirements*.txt` /
+  `constraints*.txt`, `pyproject.toml` (PEP 621, PEP 735 groups, Poetry tables), `poetry.lock`, `uv.lock`,
+  `Pipfile.lock`, `package-lock.json` / `npm-shrinkwrap.json` (v1-v3), `Cargo.lock` and `go.sum` (with `go.mod`) from
+  an absolute `path` (a project directory, not recursive, or one file) or from `content` + `filename`; sizes are
+  bounded and only names and versions matching strict per-ecosystem patterns are kept. Per package: version in use
+  vs latest stable, deprecated (npm message, Go `// Deprecated:`), yanked (PyPI, crates.io), retracted (Go),
+  "Inactive" classifier (PyPI), and OSV.dev advisories (one `querybatch` call per 1000 packages, then the advisory
+  documents): id with CVE alias (duplicates such as GHSA/PYSEC pairs folded), severity with the CVSS 3.x base score
+  computed locally, published/modified dates, fixed version and the `osv.dev` URL. Direct dependencies come first;
+  output is grouped (vulnerable, deprecated/yanked, outdated, not fully checked, unpinned, fine), budgeted by
+  `max_chars` and enveloped as untrusted. Requests go through the shared fetcher with the fresh-web User-Agent,
+  paced at most 10 per second per API host, on small worker pools under a 60-second call budget; the crates.io
+  sparse index is used instead of the rate-limited crates.io API. Cached: registry data 6 h, OSV answers 1 h,
+  advisory documents by (id, modified) a week. Packages from private registries/indexes and `GOPRIVATE` modules are
+  never sent; a failed OSV query is reported as unknown. CLI: `python -m fresh_web packages <path>`. Repository
+  archive status is not checked (no cheap keyless source).
 - `web_verify(claim, max_sources=5)`: checks one claim against the live web. It runs 2-3 searches (the claim, its
   entities/numbers/dates, a contrasting query), reads the top sources through the existing reader, and returns
   verbatim passages labelled `supports` / `contradicts` / `unclear` by lexical rules only (numbers, years, months and

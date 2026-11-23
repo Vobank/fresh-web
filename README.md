@@ -4,13 +4,14 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web is a Claude Code plugin that adds three tools: `web_search`, `web_read` and `web_research`. It is written in pure Python standard library (3.9+) and runs as a stdio [MCP](https://modelcontextprotocol.io) server, so it also works in other MCP clients.
+fresh-web is a Claude Code plugin that adds four tools: `web_search`, `web_read`, `web_research` and `package_intel`. It is written in pure Python standard library (3.9+) and runs as a stdio [MCP](https://modelcontextprotocol.io) server, so it also works in other MCP clients.
 
 | Tool | What it does |
 |---|---|
 | `web_search` | Search the live web (`kind`: `web`, `news`, `tech`; `freshness`: `day`, `week`, `month`, `year`). Results carry ISO dates when known. |
 | `web_read` | Fetch a URL and return clean Markdown of HTML, RSS/Atom, JSON, plain text or simple PDFs, with published/modified dates. Long pages are paginated with `start`. |
 | `web_research` | One call: search, read the top sources in parallel, return the most relevant **verbatim** passages with `[n]` citations and dates. Off-topic sources are skipped and replaced by the next result. No AI summarisation: Claude writes the answer. |
+| `package_intel` | Check a project's dependencies (Python, npm, Rust, Go lockfiles): known vulnerabilities from OSV.dev with dated advisory links, latest version, deprecated / yanked flags. Sends only package names and versions. See [Dependency check](#dependency-check). |
 
 A fourth tool, `web_verify`, checks a single claim (see [Checking a claim](#checking-a-claim)).
 
@@ -117,6 +118,9 @@ Its searches bypass the cache, so it shows the backends' current state.
 - `web_research`: `question` (required), `freshness`, `max_sources` (1-8, default 5), `kind`
   (`auto`|`web`|`news`|`tech`, default `auto`), `max_chars` (2000-30000, default 9000), `include_domains`,
   `exclude_domains`.
+- `package_intel`: `path` (absolute path of a project directory or dependency file) or `content` + `filename`,
+  `registry` (default `true`; `false` asks OSV.dev only), `max_lookups` (1-300, default 100), `max_chars`
+  (2000-60000, default 12000).
 
 - `web_verify`: `claim` (required, one factual statement), `max_sources` (1-8, default 5).
 
@@ -194,6 +198,30 @@ looked for or started.
 - `FRESH_WEB_RENDER=off` turns this off; `FRESH_WEB_BROWSER` points to a specific browser executable. Without a
   browser, pages are read as before and the note says how to enable rendering. `python -m fresh_web doctor` shows
   which browser is used.
+
+## Dependency check
+
+`package_intel` reads a project's dependency files and reports, per package, the version in use against the latest
+stable release, deprecated / yanked / retracted flags, and known vulnerabilities from [OSV.dev](https://osv.dev)
+(advisory id with its CVE, severity with the CVSS 3.x base score computed locally, published and modified dates, the
+fixed version and the `osv.dev` URL to cite). Pass `path` (absolute: a project directory, whose top level and
+`requirements/` folder are scanned, or one file) or `content` with `filename`.
+
+| Ecosystem | Files | Advisories | Registry facts |
+|---|---|---|---|
+| PyPI | `requirements*.txt`, `constraints*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`, `Pipfile.lock` | OSV.dev | `pypi.org` JSON (yanked, release date, "Inactive" classifier) and release RSS (latest) |
+| npm | `package-lock.json`, `npm-shrinkwrap.json` (v1-v3) | OSV.dev | `registry.npmjs.org` dist-tags (latest) and version document (deprecation message) |
+| crates.io | `Cargo.lock` | OSV.dev | `index.crates.io` sparse index (latest, yanked), the CDN files cargo reads, not the rate-limited web API |
+| Go | `go.sum` (and `go.mod` beside it) | OSV.dev | `proxy.golang.org` (latest, `// Deprecated:` and `retract` of the latest `go.mod`) |
+
+Only package names and exact versions are sent; ranges from a manifest (`flask>=2`) get a registry lookup but no
+advisory check (pass the lockfile). Packages from another registry or index (a private npm registry, a Poetry/uv/Pipenv
+source other than PyPI, a non-crates.io source) and Go modules matching `GOPRIVATE` / `GONOPROXY` / `GONOSUMDB` are
+never sent. Requests are paced (at most 10 per second per API host), cached (registry data 6 h, OSV answers 1 h,
+advisory documents by id and modification date for a week) and bounded (one 60-second budget per call, at most 80
+advisory documents, `max_lookups` registry lookups with direct dependencies first, files up to 10 MB). Repository
+archive status is not checked: GitHub's keyless API allows 60 requests an hour. From a terminal:
+`python -m fresh_web packages path/to/project`.
 
 ## How it compares
 
@@ -311,6 +339,11 @@ fresh-web has no telemetry and no accounts. It makes requests only on behalf of 
   `hn.algolia.com` (tech), `<lang>.wikipedia.org` (encyclopedic queries and fallback).
 - Optional, only when configured: `api.search.brave.com` (your Brave key), `api.tavily.com` (your Tavily key), your SearXNG URL.
 - Reading: the page URLs themselves, plus `/robots.txt` of each origin read.
+- `package_intel`: package names and exact versions (nothing else from your files: no paths, project names or file
+  contents) to `api.osv.dev` and, unless `registry: false`, to `pypi.org`, `registry.npmjs.org`, `index.crates.io` and
+  `proxy.golang.org`. These services learn which packages a project uses, which can reveal internal package names:
+  packages from private registries and `GOPRIVATE` modules are skipped, but a private package published under a
+  public-looking name in a requirements file is sent. Pass `content` with the private names removed if that matters.
 - JavaScript rendering (only for app-shell pages, see above): the local browser loads the page's scripts, images and
   API calls from whatever public hosts the page uses, and the browser may contact its vendor's own services (Google's
   for Chrome, Microsoft's for Edge); all of it through fresh-web's address guard, with a throw-away profile.
@@ -324,7 +357,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-483 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
+533 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank
