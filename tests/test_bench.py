@@ -1,12 +1,13 @@
 """The offline research-relevance benchmark (python -m fresh_web.bench): bench/relevance, bench/holdout, bench/probes.
 
-The thresholds sit just below what the current algorithm measures (one more miss of each kind still
-passes), so an improvement needs no change here and a regression fails. When the algorithm gets better,
-raise them to the new numbers printed by ``python -m fresh_web.bench``.
+The thresholds sit just below what the current algorithm measures (exactly one more miss of each kind still
+passes, two fail), so an improvement needs no change here and a regression fails. When the algorithm gets
+better, raise them to one miss below the new numbers printed by ``python -m fresh_web.bench``.
 
 All three sets were used while the rules were developed: the benchmark from the start, the held-out set
 (bench/holdout, written by reviewers) for the rules of reviews #24-#27, and the probes (bench/probes, review
-#28) for the ablation that removed rules without a clear benefit and fixed the katakana and Polish defects.
+#28, three more from review #29) for the ablation that removed rules without a clear benefit and for the
+katakana and Polish fixes of reviews #28 and #29.
 None of them is an untouched test set; a change that helps one set and hurts another is fitting cases.
 """
 
@@ -24,7 +25,9 @@ LANGUAGES = {"en", "ru", "de", "es", "fr", "pt", "it", "ja", "zh", "ko", "ar", "
 # golden recall@3 87.5 %, hit@1 97.7 %. After the relevance work that followed: precision 92.3 %, recall
 # 87.3 %, on-topic kept 95.5 %, recall@3 94.3 %, hit@1 100 %. After the review #28 ablation, which removed rules
 # that only this set needed (how-word, English frame verbs, short-passage penalty): 88.7 / 85.5 / 93.2 / 92.0 /
-# 97.7 %; the floors were lowered to one more miss below that.
+# 97.7 %, unchanged by review #29. Each floor is the value with exactly one more miss of its kind (47/54 dropped
+# pages off-topic, 46/55 off-topic pages dropped, 81/88 on-topic kept, 39.5/44 and 42/44 answered), rounded
+# down: two more misses fail.
 MINIMUM = {
     "filter_precision": 0.87,
     "filter_recall": 0.83,
@@ -33,16 +36,10 @@ MINIMUM = {
     "hit_at_1": 0.95,
 }
 # Held-out set, measured when it was added (57 questions, relevance rules of 0c4c668): precision 90.6 %, recall
-# 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1 94.7 %. After the rules were narrowed: precision 95.2 %,
-# recall 70.2 %, on-topic kept 96.6 %, recall@3 96.5 %, hit@1 94.7 %; each floor allows one more miss. With the
-# four review #24 probes (61 questions) and the frame-word rules of that review: 95.6 / 70.5 / 96.8 / 96.7 / 96.7 %.
-# With the four review #25 probes (65 questions; before its rules 93.6 / 67.7 / 95.5 / 95.4 / 95.4 %) and the
-# katakana-name and Polish name rules of that review: 95.9 / 72.3 / 97.0 / 96.9 / 96.9 %. With the thirteen review
-# #26 probes (78 questions; before its rules 88.1 / 75.6 / 90.0 / 89.7 / 89.7 %) and its katakana spelling and
-# Polish case-ending rules: 95.2 / 76.9 / 96.2 / 96.2 / 96.2 %. With the nine review #27 probes (87 questions; before
-# its rules 93.8 / 70.1 / 95.5 / 95.4 / 93.1 %) and its whole-word katakana spellings: 95.8 / 79.3 / 96.6 / 96.6 / 96.6 %.
-# After the review #28 ablation (hyphen-less names removed: the Wi-Fi 7 page is a miss again): 94.6 / 80.5 / 95.5 /
-# 96.0 / 96.6 %; each floor one more miss below (recall raised from 75 %, on-topic kept lowered from 95 %).
+# 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1 94.7 %. It grew with the probes of reviews #24-#27 (87
+# questions) and their rules; after the review #28 ablation (hyphen-less names removed: the Wi-Fi 7 page is a
+# miss again): 94.6 / 80.5 / 95.5 / 96.0 / 96.6 %, unchanged by review #29. Each floor is the value with exactly
+# one more miss of its kind (70/75, 69/87, 84/89, 82.5/87, 83/87), rounded down: two more misses fail.
 MINIMUM_HOLDOUT = {
     "filter_precision": 0.93,
     "filter_recall": 0.79,
@@ -51,14 +48,16 @@ MINIMUM_HOLDOUT = {
     "hit_at_1": 0.95,
 }
 # Probes (review #28: 60 questions, one page each), measured at 86b0a3a: 50.0 / 83.3 / 64.3 / 64.3 / 64.3 %; before
-# the ablation (9af51f7): 42.9 / 66.7 / 61.9 / 61.9 / 61.9 %; after it: 68.0 / 94.4 / 81.0 / 81.0 / 81.0 %. Each floor
-# allows one more miss.
+# the ablation (9af51f7): 42.9 / 66.7 / 61.9 / 61.9 / 61.9 %; after it: 68.0 / 94.4 / 81.0 / 81.0 / 81.0 %. Review #29
+# added its three Polish probes (63 questions; before its rules 60.7 / 94.4 / 75.6 / 75.6 / 75.6 %), after them:
+# 68.0 / 94.4 / 82.2 / 82.2 / 82.2 %. Each floor is the value with exactly one more miss of its kind (17/26, 16/18,
+# 36/45, 36/45, 36/45), rounded down: two more misses fail.
 MINIMUM_PROBES = {
     "filter_precision": 0.65,
-    "filter_recall": 0.89,
-    "on_topic_kept": 0.78,
-    "recall_at_3": 0.78,
-    "hit_at_1": 0.78,
+    "filter_recall": 0.88,
+    "on_topic_kept": 0.80,
+    "recall_at_3": 0.80,
+    "hit_at_1": 0.80,
 }
 
 
