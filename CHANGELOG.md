@@ -11,14 +11,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   recorded questions in 14 languages (143 pages labelled on/off-topic, with the passage that answers each question;
   hard cases include accent-less questions, "how does X work", CJK without spaces, Arabic articles, Turkish suffixes,
   acronyms and names made of common words) and prints off-topic filter precision/recall, golden recall@3, hit@1,
-  per-language and per-hard-case tables and the time taken. Current numbers: precision 92.3 %, recall 87.3 %,
-  on-topic pages kept 95.5 %, recall@3 94.3 %, hit@1 100 % (first measured: 78.4 / 72.7 / 87.5 / 87.5 / 97.7 %).
+  per-language and per-hard-case tables and the time taken. Current numbers: precision 88.7 %, recall 85.5 %,
+  on-topic pages kept 93.2 %, recall@3 92.0 %, hit@1 97.7 % (first measured: 78.4 / 72.7 / 87.5 / 87.5 / 97.7 %;
+  92.3 / 87.3 / 95.5 / 94.3 / 100 % before the review #28 ablation removed rules fitted to it).
   A held-out set (`bench/holdout`, now 87 questions and 176 pages), written by a reviewer after the first round of
   tuning, is evaluated alongside it (`--set` picks one set). It is not untouched: four rules were narrowed after its
   first measurement, and four rounds of reviewer probes were added to it and handled later, so its first
   measurement is the unbiased one: precision 90.6 %, recall 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1
-  94.7 % (57 questions). Now: 95.8 / 79.3 / 96.6 / 96.6 / 96.6 %. A unit test fails when any number of either set
-  drops below its floor.
+  94.7 % (57 questions). Now: 94.6 / 80.5 / 95.5 / 96.0 / 96.6 %. A third set, the review #28 probes
+  (`bench/probes`, 60 questions with one page each: katakana spellings and near-misses, Polish case forms,
+  controls), measured 50.0 / 83.3 / 64.3 / 64.3 % (precision / recall / on-topic kept / recall@3) with the rules of
+  86b0a3a, 42.9 / 66.7 / 61.9 / 61.9 % before the ablation and 68.0 / 94.4 / 81.0 / 81.0 % now; all three together
+  (191 questions) 75.5 / 69.4 / 83.6 / 82.4 → 84.9 / 80.6 / 89.5 / 87.6 → 88.2 / 83.8 / 91.8 / 91.3 %. All three sets
+  were used during development; none is an untouched test set. A unit test fails when any number of any set drops
+  below its floor (one more miss than now; the benchmark floors were lowered with the removed rules).
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   internationalised names are compared in punycode as IDNA2008 writes them; exclusion wins). Engines that support
@@ -121,6 +127,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   form of "Maria". Other names that drop a soft ending in the nominative are still a miss (Wrocławia ~ Wrocław,
   Berlina ~ Berlin). Benchmark unchanged; held-out (87 questions; before the change) precision 93.8 → 95.8 %,
   recall 70.1 → 79.3 %, on-topic kept 95.5 → 96.6 %, recall@3 95.4 → 96.6 %, hit@1 93.1 → 96.6 %.
+- `web_research` relevance, review #28 (ablation): every rule added since 86b0a3a was switched on and off over the
+  three sets, and the hard name gates were also tried as soft penalties (×0.6 decides nothing differently, ×0.7 and
+  up lets more off-topic pages through than it keeps on-topic ones, so the gates stay hard). Rules that did not
+  decide at least two of the 191 questions were removed, reverting parts of the entries above: the short-passage
+  penalty (one benchmark hit@1), names compared without hyphens (only the held-out Wi-Fi 7 page; U+2010/U+2011 are
+  still read as "-"), the how-word of "how does X work" (only "Jak działa fotowoltaika?"), the English "used /
+  matter / mean" frame verbs (two benchmark questions against one held-out question the other way), the Polish
+  bare-stem exceptions for "-ów" and "-sk" and the k/c, g/dz locative (none needed; "w Polsce" matched the
+  adjective "Polski" on an off-topic probe), and the katakana middle-dot part check. Kept, each deciding 2–21
+  questions: the Latin/Arabic stem rule, the other frame words and the German frame word, the Chinese/Korean/Arabic
+  how-it-works verbs, kana/Hangul grouping, both name gates, no stem rule for names, Polish case endings, USA/UK
+  aliases and the katakana spellings. Fixed from the probes: a katakana compound ending with the question's word
+  counts (コロナウィルス for ウイルス; 4+ letters, so マインド is not インド); the abbreviation test needs the rest of the
+  word in order, not just the first bigram (スマホ ~ スマートフォン, but no longer スペース ~ スペイン, フライト ~ フランス,
+  アメーバ ~ アメリカ, オンライン ~ インド); emphasis katakana match their usual forms (キレイ / きれい / 綺麗, オススメ /
+  おすすめ, イライラ, カワイイ, ステキ); a Polish plural name's locative matches it (w Niemczech ~ Niemcy, we Włoszech ~
+  Włochy, na Węgrzech ~ Węgry). Benchmark 92.3 / 87.3 / 95.5 / 94.3 → 88.7 / 85.5 / 93.2 / 92.0 %, held-out 95.8 /
+  79.3 / 96.6 / 96.6 → 94.6 / 80.5 / 95.5 / 96.0 %, probes 42.9 / 66.7 / 61.9 / 61.9 → 68.0 / 94.4 / 81.0 / 81.0 %
+  (precision / recall / on-topic kept / recall@3).
 - Host names, review #27: the katakana long-vowel mark is of no script (RFC 5892), so it does not allow a middle
   dot (`ー・ー.jp` is rejected); Arabic-Indic and extended Arabic-Indic digits may not be mixed in one label (A.8,
   A.9); a second trailing dot is an empty label (`example.com..` is rejected, one trailing dot is still dropped). A

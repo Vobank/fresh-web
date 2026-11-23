@@ -157,35 +157,53 @@ for on-topic pages, the passage that answers the question. Many are known hard c
 accents, "how does X work", Chinese and Japanese without spaces, Arabic articles, Turkish suffixes, acronyms (TEM, CES)
 and names made of common words (La Liga, Die Hard). The real pipeline runs on them with a fake search engine and reader.
 
-The relevance rules were developed on that benchmark, so it alone would flatter them. A second, **held-out set**
-(now 87 questions in the same 14 languages, 176 pages) was written by a reviewer after the first round of tuning, to
-catch rules that only fit the benchmark's cases: names that look like other names or words (Indiana / India,
-Colombia / Colombo), titles made of common words, hyphenated names (Wi-Fi, GPT-5). **It is not untouched:** its first
-measurement showed overfitting, and four rules were then narrowed with it in view (no stem rule for names, the German
-frame word only in German questions, "used / matter / mean" only as verbs, names without hyphens). A later review added
-four probe questions (USA vs India, dark matter, the mean in Excel, a volleyball serve), and the frame-word rules were
-changed again to handle them; a third added four more (two Japanese katakana names, a Nintendo console, a Polish
-city in the genitive), handled by treating katakana words as names and letting Polish names inflect; a fourth added
-thirteen (Japanese loanwords a page spells in hiragana, another katakana variant, half in kanji or as PC, and Polish
-names in other cases, Kolumbia next to Columbus), handled by matching those spellings and Polish case endings; a fifth
-found that those spellings matched names inside ordinary Japanese text (オランダ in 読んだ) and added nine probes,
-handled by matching other spellings only as whole words, hiragana and kanji forms only from a short list. Every change was made for a reason that holds in general, but the held-out figures are
-therefore somewhat optimistic too; the first measurement below is the one taken before the set influenced any rule.
+The relevance rules were developed on that benchmark, so it alone would flatter them. Two more sets check it:
 
-| Measure | Benchmark (143 pages) | Held-out, first measurement (57 questions) | Held-out now (87 questions) |
+- a **held-out set** (87 questions in the same 14 languages, 176 pages, each with an off-topic page) written by reviewers
+  to catch rules that only fit the benchmark: names that look like other names or words (Indiana / India, Colombia /
+  Colombo), titles made of common words, Japanese katakana names and Polish names in other cases;
+- the **probes** (`bench/probes`, 60 questions, one page each, on- or off-topic) of a later review: 39 Japanese katakana
+  words against their other spellings (ウイルス / コロナウィルス, キレイ / きれい) and near-misses (スペイン / スペース,
+  インド / オンライン), 7 Polish case forms (w Niemczech / Niemcy), and German, Russian, English, Spanish and French
+  controls.
+
+**None of the three is an untouched test set: all of them were used during development.** Reviews #24–#27 added rules
+for the held-out set's misses; they reached 95.8 % precision there but made the probes worse than the rules of 86b0a3a
+(38 of 60 right against 42). An ablation then switched every rule added since 86b0a3a on and off over all three sets,
+also with the hard name gates replaced by soft penalties (no better: ×0.6 changes nothing, ×0.7 and up lets more
+off-topic pages through than it saves). Rules that did not save at least two questions of the 191 were removed (the
+short-passage penalty, hyphen-less names, the how-word of "how does X work", the English "used / matter / mean" frame
+verbs, the bare-stem and k/c locative exceptions for Polish names, the middle-dot part check for katakana), and the
+defects the probes found were fixed (katakana compounds, abbreviations that keep the rest of the word in order, emphasis
+katakana such as キレイ, Polish -czech/-szech/-rzech locatives). The benchmark and held-out numbers went down a little
+with the removed rules, and their test floors were lowered to match; the probes, written last, are the least tuned.
+
+| Measure | Benchmark (44 q, 143 pages) | Held-out (87 q, 176 pages) | Probes (60 q, 60 pages) | All three (191 q) |
+|---|---|---|---|---|
+| Off-topic filter precision (dropped pages that were off-topic) | 88.7 % | 94.6 % | 68.0 % | 88.2 % |
+| Off-topic filter recall (off-topic pages dropped) | 85.5 % | 80.5 % | 94.4 % | 83.8 % |
+| On-topic pages kept | 93.2 % | 95.5 % | 81.0 % | 91.8 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 92.0 % | 96.0 % | 81.0 % | 91.3 % |
+| Hit@1 (best passage contains an answer) | 97.7 % | 96.6 % | 81.0 % | 93.1 % |
+
+Precision / recall / on-topic kept / recall@3 of the rules of 86b0a3a (before the benchmark existed), of 9af51f7
+(before the ablation) and now, on the same sets:
+
+| Set | 86b0a3a | 9af51f7 | Now |
 |---|---|---|---|
-| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % | 90.6 % | 95.8 % |
-| Off-topic filter recall (off-topic pages dropped) | 87.3 % | 50.9 % | 79.3 % |
-| On-topic pages kept | 95.5 % | 94.9 % | 96.6 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % | 95.6 % | 96.6 % |
-| Hit@1 (best passage contains an answer) | 100 % | 94.7 % | 96.6 % |
+| Benchmark | 78.4 / 72.7 / 87.5 / 87.5 % | 92.3 / 87.3 / 95.5 / 94.3 % | 88.7 / 85.5 / 93.2 / 92.0 % |
+| Held-out | 84.8 / 64.4 / 88.8 / 88.5 % | 95.8 / 79.3 / 96.6 / 96.6 % | 94.6 / 80.5 / 95.5 / 96.0 % |
+| Probes | 50.0 / 83.3 / 64.3 / 64.3 % | 42.9 / 66.7 / 61.9 / 61.9 % | 68.0 / 94.4 / 81.0 / 81.0 % |
+| All three | 75.5 / 69.4 / 83.6 / 82.4 % | 84.9 / 80.6 / 89.5 / 87.6 % | 88.2 / 83.8 / 91.8 / 91.3 % |
 
-The low held-out recall is the realistic figure: the filter still lets through many off-topic pages that share most of
-the question's words (a dark-energy page for "Who discovered dark matter?").
+The held-out recall is the realistic weak spot: the filter still lets through off-topic pages that share most of the
+question's words (a dark-energy page for "Who discovered dark matter?"). Five of the probes' eight on-topic misses are
+katakana words a page writes in Latin letters, hiragana or kanji (グーグル / Google, カツオ / かつお, ホタル / 蛍), which only a
+dictionary would fix.
 
-Run it with `python -m fresh_web.bench` (both sets, per-language and per-hard-case tables; `--set held-out` for one set,
-`-v` lists every miss, `--json` for scripts). It takes well under a second and needs no network; a unit test fails if
-any number of either set drops below its floor.
+Run it with `python -m fresh_web.bench` (all three sets, per-language and per-hard-case tables; `--set held-out` or
+`--set probes` for one set, `-v` lists every miss, `--json` for scripts). It takes well under a second and needs no
+network; a unit test fails if any number of any set drops below its floor (one more miss than now).
 
 ## Limitations
 
