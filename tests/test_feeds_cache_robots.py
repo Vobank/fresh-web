@@ -211,6 +211,39 @@ class RobotsTests(unittest.TestCase):
         fetcher.routes["https://down.test/robots.txt"] = (200, {"Content-Type": "text/plain"}, b"User-agent: *\nAllow: /\n")
         self.assertIsNone(policy.check("https://down.test/page", 10))  # the host is back: asked again at once
 
+    def test_robots_redirect_is_held_to_the_requests_scope(self):
+        # review #26: the robots.txt request followed its redirects with no scope check, so a scoped read could
+        # still ask an excluded host for its robots.txt
+        from fresh_web.fetcher import Fetcher
+        from fresh_web.netguard import NetGuard
+
+        from .helpers import test_config
+
+        policy = RobotsPolicy(DiskCache(None, enabled=False))
+        fetcher = Fetcher(test_config(), HostRateLimiter(0), NetGuard(False), robots_check=policy.check)
+        policy.fetcher = fetcher
+        asked = []
+
+        def one(scheme, host, port, url, method, data, headers, cap, deadline):
+            asked.append(url)
+            if url == "https://in.test/robots.txt":
+                return 302, {"location": "https://out.test/robots.txt"}, b"", False
+            if url == "https://out.test/robots.txt":
+                return 200, {"content-type": "text/plain"}, b"User-agent: *\nDisallow: /\n", False
+            return 200, {"content-type": "text/plain"}, b"page", False
+
+        fetcher._one = one
+        out_of_scope = lambda url: "outside the scope" if "out.test" in url else None  # noqa: E731
+        resp = fetcher.get("https://in.test/page", check_robots=True, url_check=out_of_scope)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(asked, ["https://in.test/robots.txt", "https://in.test/page"])  # out.test never asked
+        self.assertEqual(policy._mem, {})  # not remembered: a request without the scope reads it
+        asked.clear()
+        with self.assertRaises(FetchError) as caught:
+            fetcher.get("https://in.test/page", check_robots=True)
+        self.assertEqual(caught.exception.kind, "robots")
+        self.assertEqual(asked, ["https://in.test/robots.txt", "https://out.test/robots.txt"])
+
     def test_only_a_full_length_robots_timeout_is_remembered(self):
         from fresh_web import robots
 

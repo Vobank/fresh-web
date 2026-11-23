@@ -267,7 +267,7 @@ class Fetcher:
         config: Config,
         limiter: Optional[HostRateLimiter] = None,
         guard: Optional[NetGuard] = None,
-        robots_check: Optional[Callable[[str, float], Optional[str]]] = None,
+        robots_check: Optional[Callable[..., Optional[str]]] = None,
     ) -> None:
         self.config = config
         self.limiter = limiter or HostRateLimiter(config.host_interval)
@@ -306,7 +306,10 @@ class Fetcher:
                 if reason:
                     raise FetchError("scope", reason)
             if check_robots and self.robots_check is not None:
-                reason = self.robots_check(current, max(0.5, deadline - time.monotonic()))
+                left = max(0.5, deadline - time.monotonic())
+                # the robots.txt request's own redirect hops are held to the same scope (url_check)
+                reason = (self.robots_check(current, left, url_check=url_check) if url_check is not None
+                          else self.robots_check(current, left))
                 if reason:
                     raise FetchError("robots", reason)
             remaining = deadline - time.monotonic()

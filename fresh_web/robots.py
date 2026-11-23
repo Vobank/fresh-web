@@ -16,7 +16,7 @@ import logging
 import re
 import threading
 import time
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlsplit
 
 from .cache import DiskCache
@@ -153,6 +153,10 @@ class _Unreachable(Exception):
     """robots.txt answered with a 5xx status, or did not answer within the full robots timeout."""
 
 
+class _OutOfScope(Exception):
+    """robots.txt redirects to a host the request's scope excludes: it was not asked for."""
+
+
 def _duration(seconds: float) -> str:
     seconds = max(1, int(seconds + 0.999))
     if seconds < 90:
@@ -180,8 +184,10 @@ class RobotsPolicy:
         self._mem: Dict[str, Tuple[float, float, Optional[RobotsRules], str]] = {}  # origin -> (at, ttl, rules, why)
         self._lock = threading.Lock()
 
-    def check(self, url: str, max_wait: float) -> Optional[str]:
-        """Return None if *url* may be fetched, or a human-readable reason if not.
+    def check(self, url: str, max_wait: float,
+              url_check: Optional[Callable[[str], Optional[str]]] = None) -> Optional[str]:
+        """Return None if *url* may be fetched, or a human-readable reason if not. *url_check* (the request's
+        domain scope) is asked about every redirect hop of the robots.txt request before it is contacted.
 
         Raises the robots.txt request's FetchError when the host cannot be reached at all.
         """
@@ -191,7 +197,7 @@ class RobotsPolicy:
         origin = f"{parts.scheme}://{parts.netloc}".lower()
         if (parts.path or "/") == "/robots.txt":
             return None
-        parser, why, left = self._parser(origin, max_wait)
+        parser, why, left = self._parser(origin, max_wait, url_check)
         if parser is None:
             return (
                 f"robots.txt at {origin} could not be fetched ({why}); RFC 9309 says to treat the whole site as "
@@ -205,8 +211,11 @@ class RobotsPolicy:
             "(the operator can set FRESH_WEB_ROBOTS=ignore)"
         )
 
-    def _parser(self, origin: str, max_wait: float) -> Tuple[Optional[RobotsRules], str, float]:
-        """The origin's rules, or (None, reason, seconds left) while its robots.txt is unreachable."""
+    def _parser(self, origin: str, max_wait: float,
+                url_check: Optional[Callable[[str], Optional[str]]] = None) -> Tuple[Optional[RobotsRules], str, float]:
+        """The origin's rules, or (None, reason, seconds left) while its robots.txt is unreachable. A robots.txt
+        that redirects out of the request's scope is not followed and counts as unavailable (allow all), for
+        this request only: nothing is remembered, so a request without that scope still reads it."""
         now = time.time()
         with self._lock:
             hit = self._mem.get(origin)
@@ -219,7 +228,9 @@ class RobotsPolicy:
             parser = build_parser(cached["text"])
         else:
             try:
-                text = self._download(origin, max_wait)
+                text = self._download(origin, max_wait, url_check)
+            except _OutOfScope:
+                return build_parser(None), "", 0.0
             except _Unreachable as exc:
                 parser, ttl, why = None, float(_UNREACHABLE_TTL), str(exc)
             else:
@@ -231,7 +242,8 @@ class RobotsPolicy:
                 self._mem.pop(next(iter(self._mem)))
         return parser, why, ttl
 
-    def _download(self, origin: str, max_wait: float) -> Optional[str]:
+    def _download(self, origin: str, max_wait: float,
+                  url_check: Optional[Callable[[str], Optional[str]]] = None) -> Optional[str]:
         """robots.txt text; None when there is none (4xx: allow all); _Unreachable for 5xx or a full timeout.
 
         DNS, connection and TLS failures, and a timeout cut short by the page's budget, are raised as
@@ -249,8 +261,12 @@ class RobotsPolicy:
                 max_bytes=500_000,
                 timeout=timeout,
                 headers={"Accept": "text/plain,*/*;q=0.5"},
+                **({"url_check": url_check} if url_check is not None else {}),
             )
         except FetchError as exc:
+            if exc.kind == "scope":
+                log.info("robots.txt for %s redirects out of the request's scope (%s): not followed", origin, exc)
+                raise _OutOfScope() from None
             if exc.kind == "timeout" and timeout >= _ROBOTS_TIMEOUT:
                 log.info("robots.txt for %s timed out after %.0fs: disallowing for now", origin, timeout)
                 raise _Unreachable(f"no answer within {timeout:.0f} s") from None
