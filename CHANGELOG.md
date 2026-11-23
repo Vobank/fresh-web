@@ -7,31 +7,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
-- Offline research-relevance benchmark: `python -m fresh_web.bench` runs the real `web_research` pipeline with a
-  fake search engine and reader on three sets of recorded pages labelled on/off-topic, with the passage that answers
-  each question, and prints off-topic filter precision/recall, on-topic pages kept, golden recall@3, hit@1,
-  per-language and per-hard-case tables and the time taken (`--set` picks one set, `-v` lists the misses, `--json`).
-  The sets: the benchmark (44 questions in 14 languages, 143 pages; accent-less questions, "how does X work", CJK
-  without spaces, Arabic articles, Turkish suffixes, acronyms, names made of common words), a held-out set written
-  by reviewers (`bench/holdout`, 87 questions, 176 pages) and the reviewer probes (`bench/probes`, 74 questions with
-  one page each: katakana spellings and near-misses, Polish case forms, country names and their adjectives,
-  controls). All three were used while the rules were developed; none is an untouched test set. Precision / recall /
-  on-topic kept / recall@3 with the rules of 86b0a3a → now: benchmark 78.4 / 72.7 / 87.5 / 87.5 → 88.7 / 85.5 / 93.2
-  / 92.0 %, held-out 84.8 / 64.4 / 88.8 / 88.5 → 94.6 / 80.5 / 95.5 / 96.0 %, probes 52.8 / 86.4 / 67.3 / 67.3 →
-  72.4 / 95.5 / 84.6 / 84.6 %, all three (205 questions) 75.2 / 70.1 / 83.4 / 82.2 → 88.5 / 84.1 / 92.1 / 91.8 %.
-  A unit test fails when any number of any set drops below its floor (exactly one more miss than now).
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
-  internationalised names are compared in punycode as IDNA2008 writes them; exclusion wins). Engines that support
-  it get `site:` / `-site:` in the query (DuckDuckGo one query per site, up to 3; Bing News, Google News and Brave
-  `(site:a OR site:b)`; Tavily its `include_domains` / `exclude_domains` parameters); Wikipedia is skipped when it
-  cannot match. Results are always post-filtered, `web_research` filters candidates before reading, and an
-  empty scoped result says why (how many results were filtered out, or that every included domain is excluded).
-  The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
-
-### Changed
-- `web_research` relevance (measured with the benchmark above; the rules below are what ships after reviews
-  #23–#30, including the review #28 ablation that removed every rule deciding fewer than two of its questions):
+  exclusion wins). The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
+  - Host names follow IDNA2008 (`straße.de` is not `strasse.de`) and are compared in their ASCII (punycode) form. The
+    punctuation IDNA2008 allows in context is accepted (Catalan middle dot in `il·lustracio.cat`, katakana middle dot,
+    Greek keraia, Hebrew geresh and gershayim); the katakana long-vowel mark allows no middle dot, and Arabic-Indic
+    and extended Arabic-Indic digits may not be mixed in one label. A name with a character a hostname cannot have
+    (soft hyphen, ZWJ/ZWNJ, backslash, "%", space, ...) is rejected with the character named, not silently cleaned;
+    an IP address gets a clear error, and IPv6 addresses are left to the address check. One trailing dot is dropped
+    before connecting, as browsers do (`example.com.` is fetched from example.com); a second one is an empty label.
+  - The fetcher connects to exactly the host the scope checked. Every URL's host (also for `web_read`) is converted
+    once, with the mapping browsers apply, to the IDNA2008 ASCII form, and that name goes to the connection, the
+    address check, SNI and the Host header, so full-width or soft-hyphen look-alikes of an excluded host cannot
+    reach it. A non-ASCII result host is also judged in Python's IDNA2003 reading: excluded if either reading is
+    excluded, included only if both are.
+  - `web_research` checks every redirect hop of a page read, and of its robots.txt request, against the scope before
+    contacting it, so an excluded host and its robots.txt are never asked for. A page that redirects outside the scope
+    is listed as unread ("redirected outside the domain scope") and never cited. A robots.txt that redirects out of
+    scope is not treated as unavailable: the host is skipped for the rest of that call and its pages are listed under
+    failures ("robots.txt redirected outside the domain scope: … is skipped for this research call"). A request
+    without that scope still reads it.
+  - Engines that support it get `site:` / `-site:` in the query (DuckDuckGo one query per site, up to 3, run one after
+    another and the finished ones returned after 12.5 s; Bing News, Google News and Brave `(site:a OR site:b)`; Tavily
+    its `include_domains` / `exclude_domains` parameters); Wikipedia is skipped when it cannot match. Results are
+    always post-filtered, `web_research` filters candidates before reading, and an empty scoped result says why (how
+    many results were filtered out, or that every included domain is excluded). When some of a backend's per-site
+    queries fail or time out, its entry under "Failed" says so ("2 of 3 site queries failed or timed out: …; results
+    are incomplete") and the outcome is not cached. The search cache key does not depend on the order of the domains.
+- `web_research` relevance, measured with the offline benchmark below. The rules that ship:
   - inflected and derived words match by a shared beginning of 5+ letters and three quarters of the word (Turkish
     paneli ~ panelleri, Polish fotowoltaika ~ fotowoltaiczna, Portuguese descobriu ~ descobrimento; a shorter page
     word only as the term without a final vowel, so nüfusu ~ nüfus but capital is not capita), and Arabic ta marbuta
@@ -65,54 +69,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     Praga) and "-ce" (w Polsce ~ Polska, but not the adjective in "Polski Fiat"). A page's bare stem counts only for a
     name in "-sk" (Gdańska ~ Gdańsk), so Indiana is not Indian, Jacka not Jack, Mario not Maria; a genitive question
     against a page that has only "Kraków" is still a miss;
-  - a name also matches its adjective or demonym (review #30: since names lost the stem rule, "German minimum wage"
-    was dropped for "minimum wage in Germany"): the name, or the name without its final vowel or "y", plus a demonym
-    ending (English -an, -ian, -ean, -ine, -ese, -ish; Spanish, Italian and Portuguese -ano/-ana, -eño, -eiro, -ol/-ola,
-    -és/-esa; French -ais, -ois, -ien; German -isch; Scandinavian -isk), always a longer word (Mexico ~ Mexican,
-    mexicanos; España ~ española, españoles; Brasil ~ brasileiro), the bare name without "-y" only for a name in "-y"
-    (Germany ~ German) and "-e" only for a name in "-ina" (Argentina ~ Argentine); a name in "-o" takes no "-i…"
-    ending (Colombo is not Colombian). Russian and Ukrainian names match their "-ский" / "-ський" adjective (России ~
-    российский, Китае ~ китайских, Україні ~ українських), and a capitalised English demonym in the question matches
-    the name (Ukrainian ~ Ukraine). Indiana is still not Indian, Colombia not Colombo, Romania not romance, Austria
-    not Australian; Polish "-ski" adjectives stay out ("Krakowskie Przedmieście" is in Warsaw);
+  - a name also matches its adjective or demonym (so "German minimum wage" is kept for "minimum wage in Germany"):
+    the name, or the name without its final vowel or "y", plus a demonym ending (English -an, -ian, -ean, -ine, -ese,
+    -ish; Spanish, Italian and Portuguese -ano/-ana, -eño, -eiro, -ol/-ola, -és/-esa; French -ais, -ois, -ien; German
+    -isch; Scandinavian -isk), always a longer word (Mexico ~ Mexican, mexicanos; España ~ española, españoles; Brasil
+    ~ brasileiro), the bare name without "-y" only for a name in "-y" (Germany ~ German) and "-e" only for a name in
+    "-ina" (Argentina ~ Argentine); a name in "-o" takes no "-i…" ending (Colombo is not Colombian). Russian and
+    Ukrainian names match their "-ский" / "-ський" adjective (России ~ российский, Китае ~ китайских, Україні ~
+    українських), and a capitalised English demonym in the question matches the name (Ukrainian ~ Ukraine). Indiana is
+    still not Indian, Colombia not Colombo, Romania not romance, Austria not Australian; Polish "-ski" adjectives stay
+    out ("Krakowskie Przedmieście" is in Warsaw);
   - U+2010 and U+2011 in names read as "-" (Wi‑Fi = Wi-Fi).
-- Domain scoping, review #24: internationalised names follow IDNA2008 instead of Python's IDNA2003 codec
-  (`straße.de` is no longer `strasse.de`, Greek final ς no longer σ); a name with invisible joiners (ZWJ, ZWNJ), a
-  soft hyphen or other characters a hostname cannot have is rejected instead of having them silently deleted, and an
-  IP address gets a clear error. `web_research` no longer cites a page whose redirect leaves the domain scope: it is
-  listed as unread ("redirected outside the domain scope"). DuckDuckGo's per-site queries (up to 3, still one after
-  another) return the results of the finished ones after 12.5 s instead of all being lost to the 15-second backend
-  deadline, and the search cache key no longer depends on the order of the domains.
-- Domain scoping, review #25: the fetcher connects to exactly the host the scope checked. Python's `idna` codec
-  (IDNA2003), which `http.client` and `getaddrinfo` use, maps full-width letters to ASCII, deletes soft hyphens and
-  turns ß into ss, so `https://ｅxample.com/` and a host with a soft hyphen passed `exclude_domains: ["example.com"]`
-  and still fetched example.com. Every URL's host (also for `web_read`) is now converted once, with the mapping
-  browsers apply, to the IDNA2008 ASCII form the scope compares, and that name goes to the connection, the address
-  check, SNI and the Host header; a host with a soft hyphen, an invisible joiner or a symbol is refused with a clear
-  error. A non-ASCII result host is also judged in Python's IDNA2003 reading: excluded if either reading is
-  excluded, included only if both are. Each redirect hop of a `web_research` read is checked against the scope
-  before it is contacted, so an excluded host and its robots.txt are never asked for. When some of a backend's
-  per-site queries fail or time out, its entry under "Failed" says so ("2 of 3 site queries failed or timed out:
-  …; results are incomplete") and the outcome is not cached; a backend whose answer is no longer awaited tries no
-  further endpoint.
-- Host names, review #26: the punctuation IDNA2008 allows in context is accepted (the Catalan middle dot between two
-  l's, `il·lustracio.cat`; the katakana middle dot in a label with kana or kanji; the Greek keraia; the Hebrew geresh
-  and gershayim), and the error for a host or domain that cannot be a hostname names the character
-  ("it has U+00AD (soft hyphen), which a hostname cannot contain"). A trailing dot is dropped before connecting, as
-  browsers do, so `https://example.com./` is fetched from example.com and its certificate matches. The robots.txt
-  request of a scoped `web_research` read checks each of its redirect hops against the scope too (see review #30 for
-  what happens when it redirects out of scope), so an excluded host is never asked for its robots.txt either. A partial site-query note no longer repeats a bare reason ("2 of 3 site queries timed out;
-  results are incomplete").
-- Host names, review #27: the katakana long-vowel mark is of no script (RFC 5892), so it does not allow a middle
-  dot (`ー・ー.jp` is rejected); Arabic-Indic and extended Arabic-Indic digits may not be mixed in one label (A.8,
-  A.9); a second trailing dot is an empty label (`example.com..` is rejected, one trailing dot is still dropped).
-- Host names, review #29: an all-ASCII host gets the same character check as an internationalised
-  one, so a backslash, "%" or a space in it is refused with the character named; IPv6 addresses are
-  left to the address check.
-- robots.txt, review #30: a robots.txt that redirects out of a scoped `web_research` call's scope no longer counts
-  as unavailable (allow all), since the host's rules are then unknown: the host is skipped for the rest of that
-  call and its pages are listed under failures ("robots.txt redirected outside the domain scope: … is skipped for
-  this research call"). A request without that scope still reads it.
+- Offline research-relevance benchmark: `python -m fresh_web.bench` runs the real `web_research` pipeline with a
+  fake search engine and reader on three sets of recorded pages labelled on/off-topic, with the passage that answers
+  each question, and prints off-topic filter precision/recall, on-topic pages kept, golden recall@3, hit@1,
+  per-language and per-hard-case tables and the time taken (`--set` picks one set, `-v` lists the misses, `--json`).
+  The sets: the benchmark (44 questions in 14 languages, 143 pages; accent-less questions, "how does X work", CJK
+  without spaces, Arabic articles, Turkish suffixes, acronyms, names made of common words), a held-out set written
+  by reviewers (`bench/holdout`, 87 questions, 176 pages) and the reviewer probes (`bench/probes`, 74 questions with
+  one page each: katakana spellings and near-misses, Polish case forms, country names and their adjectives,
+  controls). All three were used while the rules were developed; none is an untouched test set. Precision / recall /
+  on-topic kept / recall@3: benchmark 88.7 / 85.5 / 93.2 / 92.0 %, held-out 94.6 / 80.5 / 95.5 / 96.0 %, probes
+  72.4 / 95.5 / 84.6 / 84.6 %, all three (205 questions) 88.5 / 84.1 / 92.1 / 91.8 %. A unit test fails when any
+  number of any set drops below its floor (exactly one more miss than now).
+
+### Changed
+- `doctor` exits with code 1 and prints a `PROBLEMS` list when a search kind has no working primary backend, also
+  when only a fallback answered (DuckDuckGo blocked, so `web` searches return Wikipedia articles alone).
+- `robots.txt` that answers 5xx, or gives no answer within the full 8-second robots timeout, now means complete
+  disallow for that origin, as RFC 9309 §2.3.1.4 asks, instead of allow; it is remembered in memory for 2 minutes
+  only and the error says how long is left. 4xx still means allow all. A DNS, connection or TLS failure is reported
+  as the page's own network error, with no robots advice, and is not remembered; a robots.txt timeout that only had
+  the page's leftover budget is the page's timeout and is not remembered either (review #6: a slow first redirect hop
+  used to lock the next origin out for 10 minutes).
+- `web_read` output: the first line is the requested `URL:`; title, author, site and `Redirected to:` are the first
+  lines inside the envelope.
+- `FRESH_WEB_USER_AGENT` is documented as not changing `robots.txt` matching, which always uses the `fresh-web` token.
+- CI starts each launcher with an MCP `initialize` request.
 
 ### Security
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
@@ -299,20 +292,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Multi-member gzip bodies are decoded completely.
 - Cancellations of finished or unknown requests are no longer kept in memory.
 - `web_read` with `start` past the end says so.
-
-### Changed
-- `doctor` exits with code 1 and prints a `PROBLEMS` list when a search kind has no working primary backend, also
-  when only a fallback answered (DuckDuckGo blocked, so `web` searches return Wikipedia articles alone).
-- `robots.txt` that answers 5xx, or gives no answer within the full 8-second robots timeout, now means complete
-  disallow for that origin, as RFC 9309 §2.3.1.4 asks, instead of allow; it is remembered in memory for 2 minutes
-  only and the error says how long is left. 4xx still means allow all. A DNS, connection or TLS failure is reported
-  as the page's own network error, with no robots advice, and is not remembered; a robots.txt timeout that only had
-  the page's leftover budget is the page's timeout and is not remembered either (review #6: a slow first redirect hop
-  used to lock the next origin out for 10 minutes).
-- `web_read` output: the first line is the requested `URL:`; title, author, site and `Redirected to:` are the first
-  lines inside the envelope.
-- `FRESH_WEB_USER_AGENT` is documented as not changing `robots.txt` matching, which always uses the `fresh-web` token.
-- CI starts each launcher with an MCP `initialize` request.
 
 ## [0.1.0] - 2026-11-21
 
