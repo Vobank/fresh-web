@@ -21,7 +21,7 @@ from .feeds import is_feed, parse_feed, strip_tags
 from .fetcher import FetchError, Fetcher, Response
 from .pdf import extract_pdf
 from .render import RenderError, Renderer, looks_js_rendered, shell_fingerprint, shell_targets
-from .sanitize import clean, collapse_ws, truncate
+from .sanitize import clean, collapse_ws, hidden_removed, reset_hidden, truncate
 from .urls import canonical, host_of
 
 _META_CHARSET = re.compile(rb"""<meta[^>]{0,200}?charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]{2,40})""", re.IGNORECASE)
@@ -325,6 +325,15 @@ class Reader:
         return rendered, "", bool(result.incomplete)
 
     def _fetch_and_parse(self, url: str, links: str, timeout: Optional[float],
+                         url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:
+        reset_hidden()
+        page = self._fetch_and_parse_inner(url, links, timeout, url_check)
+        if hidden_removed():
+            page.notes.append("[hidden characters removed] the page contained invisible characters "
+                              "(tag characters, fillers, word joiners, bidi controls...) that were stripped")
+        return page
+
+    def _fetch_and_parse_inner(self, url: str, links: str, timeout: Optional[float],
                          url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:
         started = time.monotonic()
         kwargs = {"url_check": url_check} if url_check is not None else {}

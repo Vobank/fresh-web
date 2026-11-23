@@ -147,3 +147,84 @@ class TruncateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HiddenCharacterClassTests(unittest.TestCase):
+    def test_fillers_and_joiner_like_marks_removed(self):
+        for ch in "ᅟᅠㅤﾠ͏឴឵᠎­؜⁠⁡⁢⁣⁤￹￺￻":
+            self.assertEqual(strip_invisible("a" + ch + "b"), "ab", hex(ord(ch)))
+
+    def test_line_separators_become_breaks(self):
+        self.assertEqual(strip_invisible("a b c"), "a\nb\n\nc")
+
+    def test_joiner_runs_cannot_carry_bits(self):
+        self.assertEqual(strip_invisible("न‍‌‍व"), "नव")
+
+    def test_multilingual_text_survives(self):
+        for s in ("日本語のテキスト、漢字", "中文文本", "한국어 텍스트", "مرحبا بالعالم", "नमस्ते दुनिया", "👍🏽 🇯🇵 ❤️ 😀", "Привет мир"):
+            self.assertEqual(strip_invisible(s), s)
+
+    def test_hidden_counter(self):
+        from fresh_web.sanitize import hidden_removed, reset_hidden
+        reset_hidden()
+        strip_invisible("plain text with soft­hyphen")
+        self.assertEqual(hidden_removed(), 0)
+        strip_invisible("x" + "".join(chr(0xE0000 + ord(c)) for c in "hi") + "ㅤ")
+        self.assertEqual(hidden_removed(), 3)
+
+    def test_linear_on_large_input(self):
+        import time
+        text = ("ab​ㅤ" * 1_000_000)[:4_000_000]
+        t = time.monotonic()
+        out = strip_invisible(text)
+        self.assertEqual(len(out), 2_000_000)
+        self.assertLess(time.monotonic() - t, 15)
+
+
+class JoinerSmugglingTests(unittest.TestCase):
+    E = "é"
+
+    def _hidden(self, text):
+        from fresh_web.sanitize import hidden_removed, reset_hidden
+        reset_hidden()
+        out = strip_invisible(text)
+        return out, hidden_removed()
+
+    def test_selector_chain_between_joiners_cannot_carry_bits(self):
+        vs = "".join("‍" + chr(0xFE00 + i) for i in (4, 8, 6, 1, 3))
+        out, hidden = self._hidden(self.E + chr(0xFE04) + vs + "‍" + self.E)
+        self.assertLessEqual(sum(1 for c in out if "︀" <= c <= "️"), 1)
+        self.assertLessEqual(out.count("‍"), 1)
+        self.assertGreater(hidden, 0)
+
+    def test_fillers_cannot_build_joiner_runs(self):
+        out, hidden = self._hidden(self.E + "‍ᅠ‌ᅠ‍" + self.E)
+        self.assertEqual(out, self.E * 2)
+        self.assertEqual(hidden, 5)
+
+    def test_single_joiner_between_letters_kept_and_not_counted(self):
+        out, hidden = self._hidden("न‍व")
+        self.assertEqual((out, hidden), ("न‍व", 0))
+
+    def test_emoji_zwj_sequences_survive(self):
+        for s in ("\U0001F469‍❤️‍\U0001F468", "\U0001F3F3️‍\U0001F308", "1️⃣"):
+            out, hidden = self._hidden(s)
+            self.assertEqual((out, hidden), (s, 0))
+
+    def test_selector_only_after_ordinary_character(self):
+        self.assertEqual(self._hidden("a ️ b")[0], "a  b")
+        self.assertEqual(self._hidden("❤️️️")[0], "❤️")
+        self.assertEqual(self._hidden("❤‍️‍❤")[0], "❤❤")
+
+    def test_all_stripped_format_characters_are_counted(self):
+        self.assertEqual(self._hidden("a​b")[1], 1)
+        self.assertEqual(self._hidden("a\U0001d173b")[1], 1)
+        self.assertEqual(self._hidden("a­b‎b")[1], 0)  # soft hyphen / LRM are ordinary
+
+    def test_adversarial_4mb_is_linear(self):
+        import time
+        for unit in ("é︄‍" * 1, "‍︄" , "é‍ᅠ‌ᅠ"):
+            text = (unit * (4_000_000 // len(unit)))
+            t = time.monotonic()
+            strip_invisible(text)
+            self.assertLess(time.monotonic() - t, 15)

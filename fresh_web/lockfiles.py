@@ -111,6 +111,40 @@ def _spec_text(spec: str) -> str:
     return spec[:60]
 
 
+# ---------------------------------------------------------------------------- line hygiene
+MAX_LINE = 2048          # requirements lines
+MAX_TOML_LINE = 8192     # TOML lines (lock files carry long inline tables)
+
+
+_BLANK_RUNS = re.compile(r"\n{2,}")
+MAX_LINES = 400_000      # a text dependency file with more lines than this is not a dependency file
+
+
+def squeeze_blank_lines(text: str) -> str:
+    """Runs of empty lines collapsed to one newline, and a file with an absurd number of lines refused: Python
+    spends seconds per 10 million lines however cheap each one is, so the cost is bounded here, in C."""
+    if text.count("\n") + text.count("\r") > MAX_LINES * 4:
+        raise LockfileError(f"more than {MAX_LINES * 4} line breaks; not read")
+    text = _BLANK_RUNS.sub("\n", text)
+    if text.count("\n") > MAX_LINES:
+        raise LockfileError(f"more than {MAX_LINES} lines; not read")
+    return text
+
+
+def _lines(lines: Iterable[str], cap: int, inv: Optional["Inventory"] = None) -> Iterable[str]:
+    """*lines* with those longer than *cap* dropped and counted. Every regex in the text parsers runs on a line
+    that passed through here, so one huge line cannot drive a pattern into quadratic work."""
+    skipped = 0
+    for raw in lines:
+        if len(raw) > cap:
+            skipped += 1
+            continue
+        yield raw
+    if skipped and inv is not None:
+        inv.skip(f"line longer than {cap} characters", skipped)
+        inv.notes.append(f"{skipped} line(s) longer than {cap} characters were skipped")
+
+
 # ---------------------------------------------------------------------------- Python
 _REQ_LINE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]{0,200}\])?\s*(.*)$")
 _PIN = re.compile(r"^===?\s*([^\s,;*]+)$")
@@ -136,9 +170,33 @@ def parse_requirement(text: str) -> Optional[Tuple[str, str, str]]:
     return pep503(name), "", _spec_text(rest)
 
 
-def parse_requirements(text: str) -> Iterable[Package]:
-    text = re.sub(r"\\\r?\n", " ", text)
-    for raw in text.splitlines():
+def _join_continuations(text: str, cap: int) -> Iterable[str]:
+    """Lines with backslash continuations joined. A joined line that grows past *cap* is replaced by one over-long
+    marker line, so the caller skips it and memory stays bounded."""
+    buf: List[str] = []
+    size = 0
+    for raw in squeeze_blank_lines(text).splitlines():
+        if len(raw) > cap:
+            buf, size = [], 0
+            yield raw[: cap + 1]
+            continue
+        if raw.endswith("\\"):
+            buf.append(raw[:-1])
+            size += len(raw)
+            if size > cap:
+                buf, size = [], 0
+                yield "x" * (cap + 1)
+            continue
+        if buf:
+            buf.append(raw)
+            raw, buf, size = " ".join(buf), [], 0
+        yield raw
+    if buf:
+        yield " ".join(buf)
+
+
+def parse_requirements(text: str, inv: Optional[Inventory] = None) -> Iterable[Package]:
+    for raw in _lines(_join_continuations(text, MAX_LINE), MAX_LINE, inv):
         line = re.sub(r"(^|\s)#.*$", "", raw).strip()
         if not line or line.startswith("-"):
             continue                              # -r, -c, -e, --index-url and other options
@@ -155,7 +213,7 @@ def _toml_strings(text: str) -> List[str]:
     return [a if a else b for a, b in _TOML_STR.findall(text)]
 
 
-def parse_pyproject(text: str) -> Iterable[Package]:
+def parse_pyproject(text: str, inv: Optional[Inventory] = None) -> Iterable[Package]:
     """Direct dependencies of [project], [project.optional-dependencies], [dependency-groups] and Poetry tables.
 
     A deliberately small reader for these shapes (Python 3.9 has no tomllib): arrays of PEP 508 strings, and
@@ -164,7 +222,7 @@ def parse_pyproject(text: str) -> Iterable[Package]:
     table = ""
     collecting: Optional[List[str]] = None
     collect_dev = False
-    for raw in text.splitlines():
+    for raw in _lines(squeeze_blank_lines(text).splitlines(), MAX_TOML_LINE, inv):
         line = raw.split(" #", 1)[0].strip() if not raw.lstrip().startswith("#") else ""
         if collecting is not None:
             collecting.append(line)
@@ -177,12 +235,11 @@ def parse_pyproject(text: str) -> Iterable[Package]:
             continue
         if not line:
             continue
-        header = re.match(r"^\[\s*([^\[\]]+?)\s*\]$", line)
-        if header:
-            table = header.group(1).replace('"', "").replace("'", "")
-            continue
         if line.startswith("[["):
             table = ""
+            continue
+        if line.startswith("[") and line.endswith("]") and not set("[]") & set(line[1:-1]):
+            table = line[1:-1].strip().replace('"', "").replace("'", "")
             continue
         key, sep, value = line.partition("=")
         if not sep:
@@ -222,7 +279,7 @@ def parse_pyproject(text: str) -> Iterable[Package]:
                 yield Package(PYPI, pep503(key), "", _spec_text(spec), direct=True, dev=dev)
 
 
-def _toml_package_blocks(text: str) -> Iterable[Dict[str, str]]:
+def _toml_package_blocks(text: str, inv: Optional[Inventory] = None) -> Iterable[Dict[str, str]]:
     """``[[package]]`` blocks of poetry.lock / uv.lock / Cargo.lock: top-level string keys (``dependencies`` as
     newline-joined strings), plus ``source_type`` from a ``[package.source]`` table."""
     block: Optional[Dict[str, str]] = None
@@ -230,7 +287,7 @@ def _toml_package_blocks(text: str) -> Iterable[Dict[str, str]]:
     depth = 0                                     # open brackets of a multi-line array
     array_key = ""
     array_parts: List[str] = []
-    for raw in text.splitlines():
+    for raw in _lines(squeeze_blank_lines(text).splitlines(), MAX_TOML_LINE, inv):
         line = raw.strip()
         bare = _TOML_STR.sub("", line)
         if depth:
@@ -291,7 +348,7 @@ PRIVATE = "from another registry or index (private names are not sent)"
 
 def parse_toml_lock(text: str, inv: Optional[Inventory] = None) -> Iterable[Package]:
     """poetry.lock and uv.lock."""
-    for b in _toml_package_blocks(text):
+    for b in _toml_package_blocks(text, inv):
         name, version = b.get("name", ""), b.get("version", "")
         source = b.get("source", "")
         if b.get("source_type") in ("git", "directory", "file", "url") or any(
@@ -393,7 +450,7 @@ _CRATES_SOURCES = ("registry+https://github.com/rust-lang/crates.io-index", "spa
 
 
 def parse_cargo_lock(text: str, inv: Optional[Inventory] = None) -> Iterable[Package]:
-    blocks = list(_toml_package_blocks(text))
+    blocks = list(_toml_package_blocks(text, inv))
     direct: set = set()
     for b in blocks:
         if not b.get("source"):                   # workspace members: their dependencies are direct
@@ -426,7 +483,7 @@ def parse_go_sum(text: str) -> Iterable[Package]:
     module hash (a line without ``/go.mod``: what was actually downloaded) is taken as the one in use."""
     full: Dict[str, List[str]] = {}
     modonly: Dict[str, List[str]] = {}
-    for raw in text.splitlines():
+    for raw in _lines(squeeze_blank_lines(text).splitlines(), MAX_LINE, None):
         parts = raw.split()
         if len(parts) != 3 or not parts[2].startswith("h1:"):
             continue
@@ -443,7 +500,7 @@ def parse_go_sum(text: str) -> Iterable[Package]:
 def parse_go_mod(text: str) -> Iterable[Package]:
     """``require`` lines of go.mod (exact versions MVS selected; ``// indirect`` marks transitive ones)."""
     in_block = False
-    for raw in text.splitlines():
+    for raw in _lines(squeeze_blank_lines(text).splitlines(), MAX_LINE, None):
         line = raw.strip()
         if in_block:
             if line.startswith(")"):
@@ -466,9 +523,9 @@ def parse_go_mod(text: str) -> Iterable[Package]:
 # ---------------------------------------------------------------------------- entry points
 def _parse_one(kind: str, text: str, inv: Inventory) -> List[Package]:
     if kind == "requirements":
-        return list(parse_requirements(text))
+        return list(parse_requirements(text, inv))
     if kind == "pyproject":
-        return list(parse_pyproject(text))
+        return list(parse_pyproject(text, inv))
     if kind == "toml-lock":
         return list(parse_toml_lock(text, inv))
     if kind == "pipfile-lock":

@@ -15,6 +15,7 @@ VOID = {
     "param", "source", "track", "wbr", "keygen",
 }
 # Elements whose text we never want (JSON-LD scripts are kept separately).
+MAX_STYLE_CHARS = 200_000
 RAW_DROP = {"script", "style", "noscript", "template", "textarea", "title"}
 BLOCK = {
     "address", "article", "aside", "blockquote", "body", "center", "dd", "details", "dialog",
@@ -120,6 +121,9 @@ class _TreeBuilder(HTMLParser):
         self.raw_tag: Optional[str] = None  # inside a dropped raw element
         self.raw_keep: Optional[Node] = None  # JSON-LD script being captured
         self.json_ld: List[str] = []
+        self.styles: List[str] = []  # <style> bodies, capped in total (read by the hidden-text rules)
+        self.style_parts: List[str] = []
+        self.style_size = 0
         self.title_parts: List[str] = []
         self.in_title = False
         self.title_done = False
@@ -185,6 +189,8 @@ class _TreeBuilder(HTMLParser):
             if tag == "script" and "ld+json" in attr_map.get("type", "").lower():
                 self.raw_keep = Node("script", attr_map)
             self.raw_tag = tag
+            if tag == "style":
+                self.style_parts = []
             return
         self.nodes += 1
         if self.nodes > MAX_NODES:
@@ -214,6 +220,9 @@ class _TreeBuilder(HTMLParser):
                     self.in_title = False
                     self.title_done = bool("".join(self.title_parts).strip())
                 self.raw_tag = None
+                if tag == "style" and self.style_parts:
+                    self.styles.append("".join(self.style_parts))
+                    self.style_parts = []
                 if self.raw_keep is not None:
                     self.json_ld.append("".join(c for c in self.raw_keep.children if isinstance(c, str)))
                     self.raw_keep = None
@@ -238,6 +247,9 @@ class _TreeBuilder(HTMLParser):
                     self.title_parts.append(data)
             elif self.raw_keep is not None:
                 self.raw_keep.children.append(data)
+            elif self.raw_tag == "style" and self.style_size < MAX_STYLE_CHARS:
+                self.style_parts.append(data)
+                self.style_size += len(data)
             return
         if not data:
             return
@@ -268,7 +280,9 @@ class _TreeBuilder(HTMLParser):
 class Document:
     """Parsed HTML plus the side-channel data the extractor needs."""
 
-    def __init__(self, root: Node, title: str, json_ld: List[str], base_href: Optional[str]) -> None:
+    def __init__(self, root: Node, title: str, json_ld: List[str], base_href: Optional[str],
+                 styles: Optional[List[str]] = None) -> None:
+        self.styles = styles or []
         self.root = root
         self.title = title
         self.json_ld = json_ld
@@ -286,4 +300,4 @@ def parse_html(html: str) -> Document:
     except (AssertionError, ValueError, IndexError):  # very malformed markup: keep what we have
         pass
     builder.flush_text()
-    return Document(builder.root, "".join(builder.title_parts).strip(), builder.json_ld, builder.base_href)
+    return Document(builder.root, "".join(builder.title_parts).strip(), builder.json_ld, builder.base_href, builder.styles)

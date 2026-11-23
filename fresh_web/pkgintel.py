@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote, urlsplit
 
 from .fetcher import FetchError
-from .lockfiles import CRATES, GO, NPM, PYPI, Inventory, Package, go_version_key, pep503
+from .lockfiles import CRATES, GO, NPM, PYPI, Inventory, Package, go_version_key, pep503, squeeze_blank_lines
 from .ratelimit import HostRateLimiter
 from .sanitize import clean, collapse_ws, envelope, flag_injections, truncate
 
@@ -47,7 +47,25 @@ OSV_TTL = 3600
 VULN_TTL = 7 * 86400
 
 _OSV_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{1,80}$")
-_RSS_ITEM = re.compile(r"<item>(.*?)</item>", re.S)
+
+
+def _rss_items(rss: str, limit: int = 200) -> List[str]:
+    """Bodies of ``<item>...</item>``, found with plain string search (a regex with a lazy body is quadratic on
+    many unclosed ``<item>`` tags)."""
+    out: List[str] = []
+    pos = 0
+    while len(out) < limit:
+        a = rss.find("<item>", pos)
+        if a < 0:
+            break
+        b = rss.find("</item>", a + 6)
+        if b < 0:
+            break
+        out.append(rss[a + 6:b])
+        pos = b + 7
+    return out
+
+
 _RSS_TITLE = re.compile(r"<title>\s*([^<]{1,80}?)\s*</title>")
 _RSS_DATE = re.compile(r"<pubDate>\s*([^<]{1,60}?)\s*</pubDate>")
 _PEP440 = re.compile(
@@ -63,7 +81,7 @@ class _NotFound(Exception):
 
 # ---------------------------------------------------------------------------- versions
 def pep440_key(v: str) -> Tuple:
-    m = _PEP440.match(v.strip().lower())
+    m = _PEP440.match(v.strip().lower()[:100])
     if not m:
         return (-1,)
     epoch, release, pre_l, pre_n, post_a, post_b, dev, dev_n = m.groups()
@@ -82,7 +100,7 @@ def pep440_key(v: str) -> Tuple:
 
 
 def pep440_pre(v: str) -> bool:
-    m = _PEP440.match(v.strip().lower())
+    m = _PEP440.match(v.strip().lower()[:100])
     return bool(m and (m.group(3) or m.group(7)))
 
 
@@ -405,7 +423,7 @@ class PackageIntel:
                 meta = doc.get("info") if isinstance(doc, dict) and isinstance(doc.get("info"), dict) else {}
                 info.yanked = meta.get("yanked") is True
                 if info.yanked and isinstance(meta.get("yanked_reason"), str):
-                    info.yanked_reason = meta["yanked_reason"][:200]
+                    info.yanked_reason = collapse_ws(clean(meta["yanked_reason"][:200]))
                 info.inactive = any(isinstance(c, str) and c.startswith("Development Status :: 7")
                                     for c in meta.get("classifiers") or [])
                 files = doc.get("urls") if isinstance(doc.get("urls"), list) else []
@@ -421,7 +439,7 @@ class PackageIntel:
             info.missing = True
             return info
         items = []
-        for body in _RSS_ITEM.findall(rss)[:200]:
+        for body in _rss_items(rss):
             t, d = _RSS_TITLE.search(body), _RSS_DATE.search(body)
             if t and _PEP440.match(t.group(1).strip().lower()):
                 items.append((t.group(1).strip(), _rss_date(d.group(1)) if d else ""))
@@ -446,7 +464,7 @@ class PackageIntel:
                 doc = self._json(f"https://registry.npmjs.org/{enc}/{quote(version)}", max_bytes=2_000_000)
                 dep = doc.get("deprecated") if isinstance(doc, dict) else None
                 if isinstance(dep, str) and dep.strip():
-                    info.deprecated = dep[:300]
+                    info.deprecated = collapse_ws(clean(dep[:300]))
             except _NotFound:
                 info.missing = True
         return info
@@ -498,7 +516,7 @@ class PackageIntel:
         head = mod.split("\nmodule ", 1)[0] if not mod.startswith("module ") else ""
         dep = re.search(r"//\s*Deprecated:\s*(.+(?:\n//.*)*)", head)
         if dep:
-            info.deprecated = collapse_ws(re.sub(r"\n//\s?", " ", dep.group(1)))[:300]
+            info.deprecated = collapse_ws(clean(re.sub(r"\n//\s?", " ", dep.group(1))))[:300]
         if version:
             info.retracted = _retracted(mod, version)
         return info
@@ -639,11 +657,38 @@ class PackageIntel:
 
 def _retracted(mod: str, version: str) -> bool:
     """Whether a go.mod's ``retract`` directives cover *version*."""
-    body = re.sub(r"//[^\n]*", "", mod)
     entries: List[str] = []
-    for m in re.finditer(r"^\s*retract\s*\(([^)]*)\)", body, re.M):
-        entries += [ln.strip() for ln in m.group(1).splitlines() if ln.strip()]
-    entries += [m.group(1).strip() for m in re.finditer(r"^\s*retract\s+([^(\s][^\n]*)$", body, re.M)]
+    in_block = False
+    try:
+        mod_lines = squeeze_blank_lines(mod).splitlines()   # line by line, no regex: the old patterns were quadratic
+    except ValueError:
+        return False
+    for raw in mod_lines:
+        line = raw.split("//", 1)[0].strip()
+        if len(line) > 400:
+            continue
+        if in_block:
+            if ")" in line:
+                line = line.split(")", 1)[0].strip()
+                in_block = False
+            if line:
+                entries.append(line)
+            continue
+        if not line.startswith("retract"):
+            continue
+        rest = line[len("retract"):]
+        if rest and not rest[0].isspace() and rest[0] != "(":
+            continue
+        rest = rest.strip()
+        if rest.startswith("("):
+            rest = rest[1:]
+            if ")" in rest:
+                rest = rest.split(")", 1)[0]
+            else:
+                in_block = True
+            rest = rest.strip()
+        if rest:
+            entries.append(rest)
     key = go_version_key(version)
     for e in entries:
         rng = re.match(r"^\[\s*(\S+)\s*,\s*(\S+)\s*\]$", e)

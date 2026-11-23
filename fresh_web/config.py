@@ -50,6 +50,13 @@ def _render_mode(env: Mapping[str, str]) -> str:
     return "off" if raw == "off" or raw in _FALSE else "auto"
 
 
+def _render_mem(env: Mapping[str, str]) -> int:
+    """FRESH_WEB_RENDER_MAX_MEM_MB: 0 turns the cap off; any other value is at least 256 (a browser needs that much
+    to start)."""
+    value = _int(env, "FRESH_WEB_RENDER_MAX_MEM_MB", 2048, 0, 1_048_576)
+    return value and max(256, value)
+
+
 def default_cache_dir(env: Mapping[str, str]) -> Path:
     """Per-user cache directory following platform conventions."""
     if sys.platform.startswith("win"):
@@ -88,6 +95,7 @@ class Config:
     log_level: str = "WARNING"
     render: str = "auto"  # "auto": re-render JS-only pages with a local headless browser; "off"
     browser: str = ""  # explicit browser binary (FRESH_WEB_BROWSER); empty = discover
+    render_max_mem_mb: int = 2048  # commit limit of one render's process tree (Windows job); 0 = none
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Config":
@@ -118,6 +126,7 @@ class Config:
             log_level=(env.get("FRESH_WEB_LOG_LEVEL", "").strip() or "WARNING").upper(),
             render=_render_mode(env),
             browser=env.get("FRESH_WEB_BROWSER", "").strip().strip('"'),
+            render_max_mem_mb=_render_mem(env),
         )
 
     def backend_enabled(self, name: str) -> bool:

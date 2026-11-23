@@ -13,6 +13,8 @@ fresh-web is a Claude Code plugin that adds four tools: `web_search`, `web_read`
 | `web_research` | One call: search, read the top sources in parallel, return the most relevant **verbatim** passages with `[n]` citations and dates. Off-topic sources are skipped and replaced by the next result. No AI summarisation: Claude writes the answer. |
 | `package_intel` | Check a project's dependencies (Python, npm, Rust, Go lockfiles): known vulnerabilities from OSV.dev with dated advisory links, latest version, deprecated / yanked flags. Sends only package names and versions. See [Dependency check](#dependency-check). |
 
+A fourth tool, `web_verify`, checks a single claim (see [Checking a claim](#checking-a-claim)).
+
 Everything a web page or search engine controls (text, title, author, site name, redirect target, result titles and
 snippets, server error messages) is untrusted: it is wrapped in `<untrusted-web-content>` envelopes, invisible
 characters are stripped, URLs are printed percent-encoded, and lines that look like prompt injection are flagged. Private network addresses are blocked,
@@ -120,6 +122,22 @@ Its searches bypass the cache, so it shows the backends' current state.
   `registry` (default `true`; `false` asks OSV.dev only), `max_lookups` (1-300, default 100), `max_chars`
   (2000-60000, default 12000).
 
+- `web_verify`: `claim` (required, one factual statement), `max_sources` (1-8, default 5).
+
+### Checking a claim
+
+`web_verify` builds 2-3 searches from the claim (the claim itself, its names, numbers and dates, and a contrasting
+query such as "... myth OR false"), reads the top sources through the same reader as `web_read`, and returns passages
+that address the claim, each labelled `supports`, `contradicts` or `unclear` with the source URL and date.
+
+The labels come from conservative lexical rules only, with no model call: a passage `supports` the claim when it
+covers most of its words and its numbers, years, months and negation agree; it `contradicts` when a year, month or
+number differs about the same subject or when it negates the claim (or states it without the claim's negation);
+hedged wording ("may", "reportedly"), partial overlap, reference lists and tables stay `unclear` or are skipped.
+The evidence summary only counts sources ("2 sources appear to support, 1 contradicts: read them") and never says
+a claim is true or false. Several sources can repeat one origin, and the rules do not understand paraphrase, so
+read the passages and prefer primary sources.
+
 Domain scoping (`web_search` and `web_research`):
 
 | Parameter | Value | Effect |
@@ -169,7 +187,9 @@ looked for or started.
   Fetching and rendering together stay within `FRESH_WEB_TIMEOUT`: the render gets what the fetch left, and a page that
   could not be rendered in time is read as served, with a note (a transient failure is not cached; one that will
   repeat, such as no usable browser, is). On Windows, if a Job object cannot be used, the browser is killed with
-  `taskkill /T`, which can miss a child that was already orphaned.
+  `taskkill /T`, which can miss a child that was already orphaned; with one, the browser's processes together may use
+  at most `FRESH_WEB_RENDER_MAX_MEM_MB` (default 2048) MB of memory, and a page that needs more is read as served,
+  with a note.
 - With `include_domains` / `exclude_domains` (`web_research`) nothing is rendered: the browser fetches the page again on
   its own and could be sent out of the scope. A render is also dropped, with a note, when the page sent the browser to
   another site, when its own host answered with an error, or when it did not use the proxy (detected from its DOM
@@ -337,7 +357,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-476 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
+533 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank

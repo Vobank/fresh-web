@@ -646,3 +646,72 @@ class ToolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdversarialTimingTests(unittest.TestCase):
+    """Hostile 10 MB inputs must parse in well under a second (no quadratic regexes)."""
+
+    LIMIT = 0.5
+    SIZE = 10_000_000
+
+    def _time(self, filename, text):
+        import time
+        t0 = time.monotonic()
+        build_inventory([(filename, text)])
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, self.LIMIT, f"{filename} took {elapsed:.2f}s")
+
+    def test_requirements_whitespace_and_option_runs(self):
+        n = self.SIZE
+        for line in (" " * n, "a" + " " * n + "x", "a " + " -" * (n // 2), "a" + " --" * (n // 3),
+                     "a ==1" + " " * n + "#", "a[" + "x" * n, "a" + "," * n, "a==1" + ";" * n, "#" + " " * n,
+                     "a" + " #" * (n // 2), "-" + " " * n):
+            self._time("requirements.txt", line)
+        self._time("requirements.txt", ("a" * 70 + "\\n") * (n // 72))
+        self._time("requirements.txt", "\n" * n)
+        self._time("requirements.txt", "flask==1.0\n" * (n // 11))
+
+    def test_long_requirement_line_is_skipped_with_a_note(self):
+        inv = build_inventory([("requirements.txt", "flask==1.0\n" + "x" + " " * 5000 + "--y\nrequests==2.0\n")])
+        self.assertEqual(sorted(p.name for p in inv.packages), ["flask", "requests"])
+        self.assertTrue(any("longer than" in n for n in inv.notes))
+
+    def test_toml_runs(self):
+        n = self.SIZE
+        for text in ("[" + " " * n + "x", "[" + " " * n, "[project]\ndependencies = [\n" + "  " * n,
+                     '[[package]]\nname = "' + "a" * n, '[[package]]\n' + 'a = ' + '"' * n,
+                     "[[package]]\n" + "dependencies = [" * (n // 16), "[project]\n" + "x = [" * (n // 5),
+                     "[tool.poetry.dependencies]\n" + 'a = {version = "' * (n // 16), "\n" * n):
+            for name in ("pyproject.toml", "poetry.lock", "Cargo.lock"):
+                self._time(name, text)
+
+    def test_go_and_json_inputs(self):
+        n = self.SIZE
+        self._time("go.mod", "require (\n" + " " * n)
+        self._time("go.mod", "require " + "a." * (n // 2))
+        self._time("go.sum", "a.b/c v1.0.0 h1:x\n" * (n // 18))
+        self._time("go.sum", "a" + "." * n + " v1.0.0 h1:x\n")
+        self._time("package-lock.json", '{"packages": {' + '"node_modules/a": {"version": "1.0.0"},' * 1000 + '"x":1}}')
+
+    def test_registry_text_parsers(self):
+        import time
+        from fresh_web.pkgintel import _retracted, _rss_items, pep440_key, pep440_pre
+        n = self.SIZE
+        for mod in ("\n" * n, " " * n, "retract (" * (n // 9), "retract " * (n // 8), "retract (\n" + "v1.0.0\n" * (n // 7),
+                    ("retract (" + " " * 100 + "\n") * (n // 110)):
+            t0 = time.monotonic()
+            _retracted(mod, "v1.0.0")
+            self.assertLess(time.monotonic() - t0, self.LIMIT)
+        t0 = time.monotonic()
+        self.assertEqual(_rss_items("<item>" * (n // 6)), [])
+        self.assertEqual(len(_rss_items("<item>a</item>" * 1000)), 200)
+        pep440_key("1" * n)
+        pep440_pre("1." * (n // 2))
+        self.assertLess(time.monotonic() - t0, self.LIMIT)
+
+    def test_retract_forms(self):
+        from fresh_web.pkgintel import _retracted
+        mod = "module x\nretract v1.0.0 // bad\nretract (\n  v1.1.0\n  [v1.2.0, v1.3.0]\n)\nretract(v2.0.0)\n"
+        for v in ("v1.0.0", "v1.1.0", "v1.2.5", "v2.0.0"):
+            self.assertTrue(_retracted(mod, v), v)
+        self.assertFalse(_retracted(mod, "v1.4.0"))

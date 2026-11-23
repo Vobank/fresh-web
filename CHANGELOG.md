@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- Sanitizer: joiners (ZWJ/ZWNJ) and variation selectors are judged against the output being built, not the original
+  text: at most one joiner between two ordinary non-ASCII characters, a variation selector only directly after an
+  ordinary character (one per character). Selector/filler chains such as "e FE04 ZWJ FE08 ZWJ ... e" can no longer
+  carry hidden data. Every stripped format character (U+200B, U+1D173...) now counts toward the
+  "[hidden characters removed]" note (soft hyphen and LRM/RLM excepted).
+- Extraction: text hidden by simple `<style>` rules (`.class`, `#id`, `tag.class`; at-rules skipped; size and rule
+  count capped) or by extended inline rules (zero font size, off-screen offsets, `scale(0)`, `opacity:0`, `clip`,
+  `clip-path`, zero height with `overflow:hidden`, text colour equal to background) is dropped, with a note
+  "[hidden page text removed: N chars]". Screen-reader-only labels (`sr-only`...) are dropped and counted too.
+
 ### Added
 - `package_intel` tool: dependency vulnerabilities and versions with dated citations. Reads `requirements*.txt` /
   `constraints*.txt`, `pyproject.toml` (PEP 621, PEP 735 groups, Poetry tables), `poetry.lock`, `uv.lock`,
@@ -23,6 +34,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   advisory documents by (id, modified) a week. Packages from private registries/indexes and `GOPRIVATE` modules are
   never sent; a failed OSV query is reported as unknown. CLI: `python -m fresh_web packages <path>`. Repository
   archive status is not checked (no cheap keyless source).
+- `web_verify(claim, max_sources=5)`: checks one claim against the live web. It runs 2-3 searches (the claim, its
+  entities/numbers/dates, a contrasting query), reads the top sources through the existing reader, and returns
+  verbatim passages labelled `supports` / `contradicts` / `unclear` by lexical rules only (numbers, years, months and
+  negation agreement; hedged wording, reference lists and tables stay unclear or are skipped; no model calls), each
+  with URL and date inside an untrusted-content envelope. The evidence summary counts sources and never claims
+  certainty. New `fresh_web/verify.py`; tests in `tests/test_verify.py`.
 - JavaScript fallback for app-shell pages (`FRESH_WEB_RENDER=auto`, the default; `off` disables it). When an HTML page
   yields almost no text and looks like an empty JavaScript app (an empty `#root` / `#app` / `#__next` / `<app-root>`
   mount point, an "enable JavaScript" notice, or nothing but a front-end bundle), `web_read` and `web_research` render
@@ -89,6 +106,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     suffixes are still treated as one site).
   - The proxy rejects bare CR/LF in header lines, more than one or a non-numeric Content-Length, and
     Transfer-Encoding together with Content-Length.
+  - Review round 9: every markup scan of the render path is linear. Chrome dumps the text of `<xmp>`, `<noscript>`,
+    `<iframe>`, `<noembed>` and `<noframes>` unescaped, so a page controls raw markup in the DOM: the "near-empty DOM"
+    check (a `<(script|style|head|template)\b.*?</\1>` regex) took 62 s on 49,500 `<script ` openers while holding
+    the GIL, which froze the whole server, and its `<[^>]*>` pass took about as long on 400 KB of `<`; it now finds each
+    end tag once per kind and remembers it, and strips tags only up to the last `>` (0.1 s and 0.03 s). The app-shell
+    heuristic, the shell fingerprint and the base / canonical / refresh targets scan tag by tag (a tag's attributes end
+    at the next `>`, as in an HTML tokenizer) instead of retrying windowed regexes at every opener (`<div id=root ` ×
+    30,000: 0.55 s → under 0.01 s; 200 meta tags with 2,000-letter attribute names: 8 s → 0.01 s). The DOM's
+    script / link values are read by a one-pass tokenizer instead of html.parser (400 KB of `<`: 0.5 s → 0.02 s), which also
+    skips the raw text of `<xmp>`, `<noscript>`, `<iframe>`, `<noembed>`, `<noframes>`, `<textarea>` and `<title>` as
+    well as script, style and comments, so tags a page wrote there are not taken for its own. Tests bound each scan on
+    400 KB of adversarial input to 0.5 s.
+  - On Windows the Job object also caps the memory the browser's whole process tree may commit
+    (`FRESH_WEB_RENDER_MAX_MEM_MB`, default 2048, 0 = no cap, at least 256): a page that allocates past it fails the
+    render with a note (deterministic, cached) instead of paging the machine; checked against Chrome (a 6 GB page
+    fails in about 2 s, normal pages render as before). No cap on POSIX (see SECURITY.md).
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   exclusion wins). The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.
@@ -190,6 +223,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - CI starts each launcher with an MCP `initialize` request.
 
 ### Security
+- Hidden-text ("ASCII smuggling") filter extended: Hangul filler letters (U+115F, U+1160, U+3164, U+FFA0), the combining grapheme joiner (U+034F) and Khmer inherent vowels (U+17B4/5) are removed with the other invisible characters (all format characters, tag characters, variation-selector smuggling and bidi controls were already). A ZWJ/ZWNJ is kept only between two ordinary non-ASCII characters (Persian, Indic scripts, emoji), never next to another joiner or format character. When characters of the hiding kind were removed, `web_read` adds a visible note "[hidden characters removed]". Linear time on 4 MB input; CJK, Arabic, Hindi and emoji are untouched.
+- On POSIX the cache directory and its namespace directories must belong to the current user and not be writable by group or others (a directory of ours with loose bits is tightened to 0700; anything else is refused, the per-user default is used and `doctor` says so). Entries are deleted through a descriptor of the namespace directory opened with `O_NOFOLLOW | O_DIRECTORY` (`unlink(dir_fd=)`), or after a fresh `lstat` where that is unavailable, so a namespace swapped for a symlink cannot redirect a deletion.
+- The disk cache only touches files it created. Pruning and `clear-cache` used to glob every `*.json` under `FRESH_WEB_CACHE_DIR`, so pointing it at a project or home folder (e.g. via a cloned repo's settings) could delete the user's own files. Now only `<dir>/<namespace>/<40 hex>.json` is ever pruned or cleared; a `.fresh-web-cache` marker is written into an empty or new directory; a non-empty directory without the marker is refused (the per-user default is used and `doctor` says so); symlinks and junctions are never followed.
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
   Plain strings (no escapes, no nested parentheses) are still matched by the regex engine in one step, so the hand
   scan costs nothing on ordinary PDFs (RFC 9110: 1.7 s → 1.26 s, as before the change); escapes are decoded by one
@@ -229,6 +265,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - More angle-bracket look-alikes (U+1438/U+1433, U+276C/D, U+29FC/D, U+300A/B, U+227A/B) count as fake envelope tags.
 
 ### Fixed
+- The shell fingerprint of the fetched page and the asset set of the rendered DOM are read by one tokenizer, so comments and raw text (`<noscript>` ...) count for neither: a shell with only inline scripts and a `<noscript><link href=...>` is no longer taken for a different page.
+- A cache from before markers that is accepted gets its marker at once, so `clear-cache` and pruning manage it before the server writes.
+- If only the memory limit / completion port of the Windows job object fails, the browser gets a plain kill-on-close job (retry) before the fallback to `taskkill`.
 - Review #23: in "how does X work" questions (how/wie/cómo/comment/come/jak/как/як/nasıl) the work verb is not a required topic term, so a page about X is not skipped for lacking "works"/"funktioniert" ("Wie funktioniert die Wärmepumpe?" skipped the heat-pump article).
 - Review #21: marking never-closing parentheses iterates the scan's arrays directly instead of copying them into lists (a 4 MB stream of "(" peaked at 268 MB, now 105 MB).
 - Review #20: a failed string scan also remembers the escaped "(" that never close, so a name ending in a backslash ("/x\(") cannot make later strings fail again; the failed-scan budget that then turned real strings into stray bytes is gone (the deadline inside the scan still bounds the time).

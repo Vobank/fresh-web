@@ -32,7 +32,6 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -202,12 +201,66 @@ def proxy_policy_problem(path: str, platform: Optional[str] = None,
 # An application mount point that is empty (or holds only a comment or a short "Loading..." text).
 _MOUNT_IDS = (r"root|app|__next|__nuxt|___gatsby|svelte|react-root|react-app|app-root|main-app|application|vue-app"
               r"|q-app|spa-root|ember-app")
-_EMPTY_MOUNT = re.compile(
-    r"<(div|main|section)\b[^>]{0,300}?\bid\s*=\s*[\"']?(?:" + _MOUNT_IDS + r")[\"']?(?=[\s/>])[^>]{0,300}>"
-    r"\s*(?:<!--[^<>]{0,200}-->\s*)*[^<]{0,60}</\1\s*>"
-    r"|<(app-root|ng-app)\b[^>]{0,300}>\s*(?:<!--[^<>]{0,200}-->\s*)*[^<]{0,60}</\2\s*>",
-    re.IGNORECASE,
-)
+# Markup is scanned tag by tag (_start_tags) and each pattern below only runs inside one tag's attributes or at one
+# fixed position, never as a whole-document regex retried at every opener: `<div\b[^>]{0,300}?\bid...` over 30 000
+# `<div id=root ` openers took 0.5 s on 400 KB, and an unbounded `.*?` far longer.
+_MOUNT_OPEN = re.compile(r"<(div|main|section|app-root|ng-app)\b", re.IGNORECASE)
+_MOUNT_ID = re.compile(r"\bid\s*=\s*[\"']?(?:" + _MOUNT_IDS + r")[\"']?(?=[\s/>])", re.IGNORECASE)
+_SPACE = re.compile(r"\s*")
+_SHORT_COMMENT = re.compile(r"<!--[^<>]{0,200}-->\s*")
+_CLOSE_REST = re.compile(r"\s*>")
+
+
+def _start_tags(markup: str, opener: "re.Pattern[str]"):
+    """(match, end) of every start tag *opener* finds in *markup*: *end* is the index of the tag's ``>`` (the end of
+    *markup* for a tag cut off there). Linear time: as in an HTML tokenizer a tag's attributes run to the next ``>``,
+    so an opener inside them is not a tag of its own, and no character is looked at for two tags."""
+    pos = 0
+    while True:
+        m = opener.search(markup, pos)
+        if m is None:
+            return
+        end = markup.find(">", m.end())
+        if end < 0:
+            end = len(markup)
+        yield m, end
+        pos = end + 1
+
+
+def _attr_near(pattern: "re.Pattern[str]", markup: str, start: int, end: int,
+               within: int = 300) -> Optional["re.Match[str]"]:
+    """*pattern* in the attributes ``markup[start:end]`` of one tag, starting at most *within* characters in (what
+    ``<tag\\b[^>]{0,within}PATTERN`` matched)."""
+    m = pattern.search(markup, start, end)
+    return m if m is not None and m.start() - start <= within else None
+
+
+def _empty_mount(head: str) -> bool:
+    """An application mount point that is empty: ``<div id="root">`` (or main / section with a usual mount id, or
+    ``<app-root>``) followed by whitespace, short comments and at most 60 characters of text, then its end tag."""
+    for m, end in _start_tags(head, _MOUNT_OPEN):
+        name = m.group(1).lower()
+        if end >= len(head):
+            return False  # cut off: nothing follows the tag
+        if name in ("app-root", "ng-app"):
+            if end - m.end() > 300:
+                continue
+        else:
+            # the id within the first 300 characters, the ">" at most 300 after it
+            ident = _attr_near(_MOUNT_ID, head, m.end(), end + 1)
+            if ident is None or end - ident.end() > 300:
+                continue
+        pos = _SPACE.match(head, end + 1).end()
+        while True:
+            comment = _SHORT_COMMENT.match(head, pos)
+            if comment is None:
+                break
+            pos = comment.end()
+        lt = head.find("<", pos, pos + 61)
+        close = lt + 2 + len(name)
+        if lt >= 0 and head[lt:close].lower() == "</" + name and _CLOSE_REST.match(head, close):
+            return True
+    return False
 _JS_NOTICE = re.compile(
     r"(?:enable|turn on|activate|allow|switch on)\s+(?:your\s+)?javascript"
     r"|javascript\s+(?:is\s+)?(?:required|disabled|must be enabled|needs to be enabled|is needed)"
@@ -217,16 +270,39 @@ _JS_NOTICE = re.compile(
     re.IGNORECASE,
 )
 # A front-end bundle: module scripts or the usual build-output names.
-_BUNDLE = re.compile(
-    r"<script\b[^>]{0,300}\btype\s*=\s*[\"']?module"
-    r"|<script\b[^>]{0,300}\bsrc\s*=\s*[\"']?[^\"'>\s]{0,300}(?:/_next/|/_nuxt/|/static/js/|/assets/index[-.])"
-    r"|<script\b[^>]{0,300}\bsrc\s*=\s*[\"']?(?:[^\"'>\s]{0,300}/)?"
-    r"(?:main|app|bundle|runtime|vendor|vendors|index|chunk-vendors|polyfills)[.-][^\"'>\s/]{0,120}\.js",
-    re.IGNORECASE,
-)
-_PASSWORD = re.compile(r"<input\b[^>]{0,300}\btype\s*=\s*[\"']?password", re.IGNORECASE)
-_META_REFRESH = re.compile(r"<meta\b[^>]{0,300}http-equiv\s*=\s*[\"']?refresh", re.IGNORECASE)
+_SCRIPT_OPEN = re.compile(r"<script\b", re.IGNORECASE)
+_MODULE_TYPE = re.compile(r"\btype\s*=\s*[\"']?module", re.IGNORECASE)
+_SRC_VALUE = re.compile(r"\bsrc\s*=\s*[\"']?([^\"'>\s]*)", re.IGNORECASE)
+_BUNDLE_DIR = re.compile(r"/_next/|/_nuxt/|/static/js/|/assets/index[-.]", re.IGNORECASE)
+_BUNDLE_NAME = re.compile(r"(?:[^\"'>\s]{0,300}/)?(?:main|app|bundle|runtime|vendor|vendors|index|chunk-vendors"
+                          r"|polyfills)[.-][^\"'>\s/]{0,120}\.js", re.IGNORECASE)
+_INPUT_OPEN = re.compile(r"<input\b", re.IGNORECASE)
+_PASSWORD_TYPE = re.compile(r"\btype\s*=\s*[\"']?password", re.IGNORECASE)
+_META_OPEN = re.compile(r"<meta\b", re.IGNORECASE)
+_REFRESH_EQUIV = re.compile(r"http-equiv\s*=\s*[\"']?refresh", re.IGNORECASE)
 _SCAN = 400_000  # characters of markup inspected (SPA shells are small; the signals sit near the top)
+
+
+def _has_attr(head: str, opener: "re.Pattern[str]", pattern: "re.Pattern[str]") -> bool:
+    return any(_attr_near(pattern, head, m.end(), end) for m, end in _start_tags(head, opener))
+
+
+def _bundle(head: str) -> bool:
+    """A ``<script>`` that is a module or loads a usual build output (``/_next/``, ``static/js/main.1a2b.js``)."""
+    for m, end in _start_tags(head, _SCRIPT_OPEN):
+        if _attr_near(_MODULE_TYPE, head, m.end(), end):
+            return True
+        pos = m.end()
+        while True:  # every src attribute starting in the first 300 characters, its value read once
+            src = _SRC_VALUE.search(head, pos, end)
+            if src is None or src.start() - m.end() > 300:
+                break
+            start, stop = src.span(1)
+            hit = _BUNDLE_DIR.search(head, start, min(stop, start + 320))
+            if hit is not None and hit.start() - start <= 300 or _BUNDLE_NAME.match(head, start, stop):
+                return True
+            pos = max(stop, src.end(), pos + 1)
+    return False
 
 
 def looks_js_rendered(html: str, text: str) -> bool:
@@ -241,15 +317,16 @@ def looks_js_rendered(html: str, text: str) -> bool:
     if chars >= 400:
         return False
     head = html[:_SCAN]
-    if "<script" not in head.lower():
+    lower = head.lower()
+    if "<script" not in lower:
         return False  # nothing could render it
-    if _PASSWORD.search(head) or _META_REFRESH.search(head):
+    if _has_attr(head, _INPUT_OPEN, _PASSWORD_TYPE) or _has_attr(head, _META_OPEN, _REFRESH_EQUIV):
         return False
-    if _EMPTY_MOUNT.search(head):
+    if _empty_mount(head):
         return True
-    if chars < 250 and _JS_NOTICE.search(head):
+    if chars < 250 and "javascript" in lower and _JS_NOTICE.search(head):
         return True
-    return chars < 80 and bool(_BUNDLE.search(head))
+    return chars < 80 and _bundle(head)
 
 
 # ---------------------------------------------------------------------------- process control
@@ -298,22 +375,34 @@ class _Tree:
         except subprocess.TimeoutExpired:  # pragma: no cover - the OS refused to kill it
             log.warning("browser process %s did not exit after being killed", self.proc.pid)
 
+    def memory_exceeded(self) -> bool:
+        """The tree hit its memory cap (Windows job; always False elsewhere or without a cap)."""
+        return self._job is not None and self._job.memory_exceeded()
+
     def close(self) -> None:
         if self._job is not None:
             self._job.close()  # KILL_ON_JOB_CLOSE: anything still in the job dies here
             self._job = None
 
 
-def _start_browser(args: List[str], cwd: str) -> _Tree:
+def _start_browser(args: List[str], cwd: str, memory_limit: int = 0) -> _Tree:
     """Start the browser in its own process group (POSIX) or, on Windows, suspended: it joins a kill-on-close Job
-    object BEFORE its first instruction runs, so no child it starts can ever escape the job."""
+    object BEFORE its first instruction runs, so no child it starts can ever escape the job. *memory_limit* (bytes,
+    0: none) caps the memory the whole tree may commit (Windows only, see :class:`_WinJob`)."""
     kwargs = {}
     job: Optional[_WinJob] = None
     if os.name == "nt":
         try:
-            job = _WinJob()
+            job = _WinJob(memory_limit) if memory_limit else _WinJob()
         except OSError as exc:
-            log.debug("job object unavailable (%s); falling back to taskkill", exc)
+            if memory_limit:  # only the memory limit / completion port may have failed: a plain kill-on-close job
+                log.debug("job object with a memory limit unavailable (%s); retrying without it", exc)
+                try:
+                    job = _WinJob()
+                except OSError as exc2:
+                    log.debug("job object unavailable (%s); falling back to taskkill", exc2)
+            else:
+                log.debug("job object unavailable (%s); falling back to taskkill", exc)
         kwargs["creationflags"] = 0x08000000 | (0x00000004 if job is not None else 0)  # NO_WINDOW | SUSPENDED
     else:
         kwargs["start_new_session"] = True
@@ -355,9 +444,12 @@ def _resume_process(proc: "subprocess.Popen[bytes]") -> None:
 
 
 class _WinJob:
-    """A Windows Job object with KILL_ON_JOB_CLOSE: the tree dies with the job, even if fresh-web crashes."""
+    """A Windows Job object with KILL_ON_JOB_CLOSE: the tree dies with the job, even if fresh-web crashes. With a
+    *memory_limit* (bytes) the processes in the job together cannot commit more (JOB_OBJECT_LIMIT_JOB_MEMORY): an
+    allocation past it fails, so a page that tries to use more makes its renderer (or the browser) die of
+    out-of-memory instead of paging the machine to a crawl."""
 
-    def __init__(self) -> None:
+    def __init__(self, memory_limit: int = 0) -> None:
         import ctypes
         from ctypes import wintypes
 
@@ -367,6 +459,11 @@ class _WinJob:
         k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
         k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k32.CreateIoCompletionPort.restype = wintypes.HANDLE
+        k32.CreateIoCompletionPort.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.c_size_t, wintypes.DWORD]
+        k32.GetQueuedCompletionStatus.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD),
+                                                  ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_void_p),
+                                                  wintypes.DWORD]
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
 
         class Basic(ctypes.Structure):
@@ -381,26 +478,62 @@ class _WinJob:
                                                        "OtherOperationCount", "ReadTransferCount",
                                                        "WriteTransferCount", "OtherTransferCount")]
 
+        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION: 144 bytes on x64 (ctypes adds the same padding as the C compiler:
+        # after LimitFlags, ActiveProcessLimit and SchedulingClass), 112 on 32-bit Windows.
         class Extended(ctypes.Structure):
             _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Io), ("ProcessMemoryLimit", ctypes.c_size_t),
                         ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
                         ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
+        class Port(ctypes.Structure):  # JOBOBJECT_ASSOCIATE_COMPLETION_PORT
+            _fields_ = [("CompletionKey", ctypes.c_void_p), ("CompletionPort", wintypes.HANDLE)]
+
         self._ctypes = ctypes
+        self._wintypes = wintypes
         self._k32 = k32
+        self.memory_limit = memory_limit
+        self._port = None
+        self._exceeded = False
         self.handle = k32.CreateJobObjectW(None, None)
         if not self.handle:
             raise ctypes.WinError(ctypes.get_last_error())
         info = Extended()
         info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if memory_limit:
+            info.BasicLimitInformation.LimitFlags |= 0x0200  # JOB_OBJECT_LIMIT_JOB_MEMORY
+            info.JobMemoryLimit = memory_limit
         if not k32.SetInformationJobObject(self.handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
             err = ctypes.get_last_error()
             self.close()
             raise ctypes.WinError(err)
+        if memory_limit:
+            # The job posts JOB_OBJECT_MSG_JOB_MEMORY_LIMIT to this port when an allocation hits the limit: that is
+            # how a render that failed for lack of memory is told apart from any other failure.
+            self._port = k32.CreateIoCompletionPort(wintypes.HANDLE(-1), None, 0, 1) or None
+            port = Port(None, self._port)
+            if self._port is None or not k32.SetInformationJobObject(self.handle, 7, ctypes.byref(port),
+                                                                     ctypes.sizeof(port)):
+                err = ctypes.get_last_error()
+                self.close()
+                raise ctypes.WinError(err)
 
     def assign(self, proc: "subprocess.Popen[bytes]") -> None:
         if not self._k32.AssignProcessToJobObject(self.handle, int(proc._handle)):  # type: ignore[attr-defined]
             raise self._ctypes.WinError(self._ctypes.get_last_error())
+
+    def memory_exceeded(self) -> bool:
+        """Whether a process in the job hit the memory limit (reads the messages the job has posted so far)."""
+        ctypes, wintypes = self._ctypes, self._wintypes
+        message, key, overlapped = wintypes.DWORD(), ctypes.c_size_t(), ctypes.c_void_p()
+        for _ in range(4096):  # a few per process start / exit; bounded all the same
+            if self._exceeded or self._port is None:
+                break
+            if not self._k32.GetQueuedCompletionStatus(self._port, ctypes.byref(message), ctypes.byref(key),
+                                                       ctypes.byref(overlapped), 0):
+                break  # nothing queued
+            if message.value == 10:  # JOB_OBJECT_MSG_JOB_MEMORY_LIMIT
+                self._exceeded = True
+        return self._exceeded
 
     def terminate(self) -> None:
         if self.handle:
@@ -410,6 +543,9 @@ class _WinJob:
         if self.handle:
             self._k32.CloseHandle(self.handle)
             self.handle = None
+        if self._port is not None:
+            self._k32.CloseHandle(self._port)
+            self._port = None
 
 
 def _remove_tree(path: str, attempts: int = 25, until: Optional[float] = None) -> bool:
@@ -610,8 +746,9 @@ class Rendered:
 
 # ---------------------------------------------------------------------------- navigation check
 _SCAN_DOM = 400_000
-_TAG = re.compile(r"<(base|meta|link)\b([^>]{0,2000})>", re.IGNORECASE)
-_ATTR = re.compile(r"""([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
+_TAG_OPEN = re.compile(r"<(base|meta|link)\b", re.IGNORECASE)
+# A name only where a run of name characters starts: retried inside a 2000-character run it was quadratic.
+_ATTR = re.compile(r"""(?<![a-zA-Z-])([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
 _REFRESH_URL = re.compile(r"""url\s*=\s*['"]?([^'";]+)""", re.IGNORECASE)
 # Values too generic to tell one page from another (every site has a favicon and links "/").
 _GENERIC_NAMES = {"favicon.ico", "favicon.png", "favicon.svg", "apple-touch-icon.png", "robots.txt", "manifest.json",
@@ -661,16 +798,31 @@ def _same_site(a: str, b: str) -> bool:
     return False
 
 
-_ASSET = re.compile(r"""<(?:script|link)\b[^>]{0,600}?\b(?:src|href)\s*=\s*(?:"([^"]{1,300})"|'([^']{1,300})'|([^\s"'>]{1,300}))""",
-                    re.IGNORECASE)
+_ASSET_NAME = re.compile(r"\b(?:src|href)\s*=\s*", re.IGNORECASE)
+_ASSET_VALUE = re.compile(r""""([^"]{1,300})"|'([^']{1,300})'|([^\s"'>]{1,300})""")
+
+
+def _raw_asset(markup: str, start: int, end: int) -> Optional[str]:
+    """The first non-empty ``src`` / ``href`` value starting in the first 600 characters of the tag whose attributes
+    are ``markup[start:end]``; the value itself may run past *end* (a quoted value may hold a ``>``)."""
+    pos = start
+    while True:
+        name = _ASSET_NAME.search(markup, pos, end)
+        if name is None or name.start() - start > 600:
+            return None
+        value = _ASSET_VALUE.match(markup, name.end())
+        if value is not None:
+            return value.group(1) or value.group(2) or value.group(3)
+        pos = name.end()
 
 
 def shell_fingerprint(markup: str, limit: int = 40) -> List[str]:
     """The ``src`` / ``href`` values of the script and link tags in the fetched page: an app shell keeps its own
-    tags in the DOM the browser dumps, a page the browser was sent to instead does not."""
+    tags in the DOM the browser dumps, a page the browser was sent to instead does not. Read with the tokenizer of
+    :func:`dom_assets`, so comments and raw text (noscript, ...) count for neither."""
     found: List[str] = []
-    for m in _ASSET.finditer(markup[:_SCAN_DOM]):
-        value = _html.unescape(m.group(1) or m.group(2) or m.group(3) or "").strip()
+    for raw in _iter_dom_assets(markup, raw=True):
+        value = _html.unescape(raw).strip()
         if value and not value.lower().startswith(("data:", "javascript:")) and value not in found:
             found.append(value)
             if len(found) >= limit:
@@ -684,36 +836,78 @@ def _generic(value: str) -> bool:
     return len(value) < 6 or len(path.strip("/")) < 3 or name in _GENERIC_NAMES
 
 
-class _AssetCollector(HTMLParser):
-    """The (already unescaped) src of every script and href of every link in a document."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.values: set = set()
-
-    def handle_starttag(self, tag: str, attrs) -> None:
-        wanted = "src" if tag == "script" else "href" if tag == "link" else ""
-        for name, value in attrs:
-            if name == wanted and value:
-                self.values.add(value.strip())
+# A comment, a start or end tag (its name as html.parser reads it), or a declaration / processing instruction.
+_DOM_TOKEN = re.compile(r"<!--|<(/?)([a-zA-Z][^\s/>]*)|<[!?]")
+# Elements whose content the browser serializes as raw text (noscript too: the browser runs with scripting on), so it
+# can hold any markup the page wrote; and their end tags.
+_RAW_TEXT = ("script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "textarea", "title")
+_RAW_END = {name: re.compile(r"</" + name + r"(?=[\s/>])", re.IGNORECASE) for name in _RAW_TEXT}
 
 
 def dom_assets(dom: str) -> set:
-    parser = _AssetCollector()
-    try:
-        parser.feed(dom[:_SCAN_DOM])
-        parser.close()
-    except Exception:  # html.parser is lenient, but never let a hostile DOM break the render
-        pass
-    return parser.values
+    """The set of :func:`_iter_dom_assets` values."""
+    return set(_iter_dom_assets(dom))
+
+
+def _iter_dom_assets(dom: str, raw: bool = False):
+    """The (unescaped) src of every script and href of every link tag in a serialized DOM, outside comments and
+    raw text (script, style, xmp, noscript, ... content: what the page wrote there is not a tag). Tokenized like
+    html.parser, in one linear pass (html.parser took 0.5 s on 400 KB of ``<``, and older Python versions had
+    quadratic cases). The browser writes every attribute value quoted, with ``&``, ``"``, ``<`` and ``>`` escaped,
+    so a tag ends at the first ``>``; the end of a comment or of raw text is searched for once, from where the scan
+    is, which then continues after it (none: the rest is comment or text). With *raw* (the page as fetched, not as
+    the browser serialized it) the values come unescaped-not and a quoted value may hold a ``>`` (see
+    :func:`_raw_asset`): one value per script or link tag."""
+    dom = dom[:_SCAN_DOM]
+    pos = 0
+    while True:
+        m = _DOM_TOKEN.search(dom, pos)
+        if m is None:
+            break
+        if m.group(0) == "<!--":
+            if dom.startswith(">", m.end()) or dom.startswith("->", m.end()):
+                pos = dom.find(">", m.end()) + 1  # <!--> and <!---> are empty comments
+                continue
+            at = dom.find("-->", m.end())
+            if at < 0:
+                break
+            pos = at + 3
+            continue
+        end = dom.find(">", m.end())
+        if end < 0:
+            break  # cut off at the end
+        pos = end + 1
+        name = (m.group(2) or "").lower()
+        if m.group(1) or not name:
+            continue  # an end tag, a declaration or a processing instruction
+        if raw and name in ("script", "link"):
+            value = _raw_asset(dom, m.end(), end)
+            if value:
+                yield value
+        elif name in ("script", "link"):
+            wanted = "src" if name == "script" else "href"
+            for attr, a, b, c in _ATTR.findall(dom, m.end(), end):
+                value = a or b or c
+                if attr.lower() == wanted and value:
+                    yield _html.unescape(value).strip()
+        if name == "plaintext":
+            break
+        if name in _RAW_END:
+            close = _RAW_END[name].search(dom, pos)
+            if close is None:
+                break
+            pos = close.start()  # the end tag is read as one
 
 
 def _tag_targets(markup: str, url: str) -> List[Tuple[str, str]]:
     """(tag, absolute URL) of every ``<base href>``, ``<link rel=canonical>`` and meta refresh target in *markup*."""
     found: List[Tuple[str, str]] = []
-    for m in _TAG.finditer(markup[:_SCAN_DOM]):
+    markup = markup[:_SCAN_DOM]
+    for m, end in _start_tags(markup, _TAG_OPEN):
+        if end >= len(markup) or end - m.end() > 2000:
+            continue  # cut off, or longer than any real base / meta / link tag
         tag = m.group(1).lower()
-        attrs = {k.lower(): (a or b or c) for k, a, b, c in _ATTR.findall(m.group(2))}
+        attrs = {k.lower(): (a or b or c) for k, a, b, c in _ATTR.findall(markup, m.end(), end)}
         target = ""
         if tag == "base":
             target = attrs.get("href", "")
@@ -890,27 +1084,71 @@ def navigation_verdict(url: str, requests: Sequence[Tuple[str, int]], dom: str,
     return "", False
 
 
-_STYLE_SCRIPT = re.compile(r"<(script|style|head|template)\b.*?</\1\s*>|<!--.*?-->", re.IGNORECASE | re.DOTALL)
+_HIDDEN_OPEN = re.compile(r"<(script|style|head|template)\b|<!--", re.IGNORECASE)
+_HIDDEN_CLOSE = {name: re.compile(r"</" + name + r"\s*>", re.IGNORECASE)
+                 for name in ("script", "style", "head", "template")}
 _ANY_TAG = re.compile(r"<[^>]*>")
+
+
+def _without_hidden(dom: str) -> str:
+    """*dom* without its script / style / head / template elements and comments, in linear time.
+
+    Chrome dumps the text of ``<xmp>``, ``<noscript>``, ``<iframe>``, ``<noembed>`` and ``<noframes>`` unescaped, so a
+    page controls raw ``<script`` openers in the DOM: a regex (``<(script|...)\\b.*?</\\1\\s*>``) rescanned the rest of
+    the document from each of them and took a minute on 400 KB, holding the GIL. Here the end tag after an opener is
+    looked up once per kind and remembered: a later opener before that end tag reuses it, and a missing end tag is
+    never searched for again (an opener without one stays text, as before)."""
+    out: List[str] = []
+    pos = 0
+    closers: dict = {}  # kind -> (searched from, start, end of the first end tag at or after that; -1: none)
+    while True:
+        m = _HIDDEN_OPEN.search(dom, pos)
+        if m is None:
+            break
+        kind = (m.group(1) or "--").lower()
+        known = closers.get(kind)
+        if known is None or known[0] > m.end() or 0 <= known[1] < m.end():
+            if kind == "--":
+                at = dom.find("-->", m.end())
+                known = (m.end(), at, at + 3 if at >= 0 else -1)
+            else:
+                hit = _HIDDEN_CLOSE[kind].search(dom, m.end())
+                known = (m.end(), hit.start(), hit.end()) if hit else (m.end(), -1, -1)
+            closers[kind] = known
+        if known[1] < 0:  # never closed: the opener is text, and the scan goes on after it
+            out.append(dom[pos:m.end()])
+            pos = m.end()
+            continue
+        out.append(dom[pos:m.start()])
+        out.append(" ")
+        pos = known[2]
+    out.append(dom[pos:])
+    return "".join(out)
 
 
 def _near_empty(dom: str) -> bool:
     """True when the DOM shows (almost) nothing: what a browser dumps when it was stopped before the page loaded."""
-    body = _STYLE_SCRIPT.sub(" ", dom[:_SCAN_DOM])
-    return len("".join(_html.unescape(_ANY_TAG.sub(" ", body)).split())) < 20
+    body = _without_hidden(dom[:_SCAN_DOM])
+    # `<[^>]*>` from a "<" with no ">" after it scans to the end; after the last ">" no tag can end, so it is only
+    # run up to there (linear: every scan that starts before it ends at a ">" and is consumed).
+    last = body.rfind(">") + 1
+    text = _ANY_TAG.sub(" ", body[:last]) + body[last:]
+    return len("".join(_html.unescape(text).split())) < 20
 
 
 class Renderer:
     """Renders pages with a local browser. *command* (tests) replaces the discovered binary; *guard_factory*
     makes the NetGuard the proxy enforces (default: public addresses only). *allow_private* only tells the renderer
-    that the fetcher may have read a private page: such a page is NOT rendered, and the proxy stays public-only."""
+    that the fetcher may have read a private page: such a page is NOT rendered, and the proxy stays public-only.
+    *max_memory_mb* caps the memory the browser's whole process tree may commit (Windows; 0: no cap)."""
 
     def __init__(self, allow_private: bool = False, max_bytes: int = 5_000_000, lang: str = "en-US",
                  browser_path: str = "", command: Optional[Sequence[str]] = None,
                  guard_factory: Optional[Callable[[], NetGuard]] = None, tmp_root: Optional[str] = None,
                  env: Optional[Mapping[str, str]] = None,
-                 policy_check: Callable[[str], str] = proxy_policy_problem) -> None:
+                 policy_check: Callable[[str], str] = proxy_policy_problem, max_memory_mb: int = 2048) -> None:
         self.allow_private = allow_private
+        self.max_memory_mb = max(0, int(max_memory_mb))
         self._policy_check = policy_check
         self.max_bytes = max_bytes
         self.lang = lang
@@ -928,7 +1166,8 @@ class Renderer:
     @classmethod
     def from_config(cls, config) -> "Renderer":
         return cls(allow_private=config.allow_private, max_bytes=config.max_bytes, lang=config.region,
-                   browser_path=getattr(config, "browser", ""))
+                   browser_path=getattr(config, "browser", ""),
+                   max_memory_mb=getattr(config, "render_max_mem_mb", 2048))
 
     def discovery(self) -> Discovery:
         """Found lazily (and once): pages that never need rendering never look for a browser."""
@@ -1054,7 +1293,7 @@ class Renderer:
             stop_ms = int(max(500, min(run_wall - 3.0, run_wall * 0.75) * 1000))
             args = command + browser_args(proxy.url, profile, budget_ms, self.lang, stop_ms) + [url]
             started_at = time.monotonic()
-            tree = _start_browser(args, profile)
+            tree = _start_browser(args, profile, self.max_memory_mb * 1024 * 1024)
             proc = tree.proc
 
             def pump() -> None:
@@ -1091,6 +1330,10 @@ class Renderer:
             tree.kill(min(deadline, time.monotonic() + reserve * 0.5))
             reader.join(timeout=max(0.05, min(1.0, deadline - time.monotonic() - reserve * 0.3)))
             data = bytes(out)
+            if tree.memory_exceeded():
+                # whatever it dumped (if anything) is from a page that crashed or was cut short
+                raise RenderError(f"the page needed more than the {self.max_memory_mb} MB of memory a render may use "
+                                  "(FRESH_WEB_RENDER_MAX_MEM_MB)", transient=False)
             if timed_out and not (overflow.is_set() or data.rstrip().lower().endswith(b"</html>")):
                 # (a complete dump from a browser that was merely slow to exit is still used)
                 raise RenderError(f"the browser did not finish within {wall:.0f}s")

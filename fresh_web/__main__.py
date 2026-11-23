@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import logging
+import os
 import sys
 import time
 from typing import List, Optional
@@ -43,8 +44,10 @@ def _doctor(config: Config) -> int:
     # (and an old failure that it is back).
     rt = Runtime(dataclasses.replace(config, cache_enabled=False))
     _print(f"fresh-web {__version__} on Python {sys.version.split()[0]} ({sys.platform})")
-    _print(f"cache: {'on' if config.cache_enabled and config.cache_dir else 'off'} {config.cache_dir} "
+    _print(f"cache: {'on' if config.cache_enabled and rt.cache_dir else 'off'} {rt.cache_dir} "
            "(bypassed by these checks)")
+    if rt.cache_note:
+        _print(f"cache note: {rt.cache_note}")
     _print(f"robots.txt: {'respected' if config.respect_robots else 'ignored'} · private addresses: "
            f"{'ALLOWED' if config.allow_private else 'blocked'}")
     keyed = [n for n, v in (("brave", config.brave_api_key), ("tavily", config.tavily_api_key), ("searxng", config.searxng_url)) if v]
@@ -148,10 +151,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     if command == "doctor":
         return _doctor(config)
     if command == "clear-cache":
-        from .cache import DiskCache
+        from .cache import DiskCache, choose_cache_dir
+        from .config import default_cache_dir
 
-        removed = DiskCache(config.cache_dir, True).clear()
-        _print(f"removed {removed} cache file(s) from {config.cache_dir}")
+        target, note = choose_cache_dir(config.cache_dir, default_cache_dir(os.environ))
+        if note:
+            _print(f"cache note: {note}")
+        removed = DiskCache(target, True).clear() if target else 0
+        _print(f"removed {removed} cache file(s) from {target}")
         return 0
 
     from .runtime import Runtime

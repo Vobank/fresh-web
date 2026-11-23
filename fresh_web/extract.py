@@ -42,11 +42,146 @@ _NEG = re.compile(
     re.IGNORECASE,
 )
 _POS = re.compile(r"article|body|content|entry|main|post|story|text|markdown|prose|blog|docs?\b|documentation", re.I)
-_HIDDEN_STYLE = re.compile(
-    r"display\s*:\s*none|visibility\s*:\s*(hidden|collapse)|font-size\s*:\s*0(?![.\d])|opacity\s*:\s*0(?![.\d])"
-    r"|(?:left|top|text-indent)\s*:\s*-\d{4,}px|clip\s*:\s*rect\(\s*0",
+_HIDDEN_DECL = re.compile(
+    r"(?<![\w-])(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)"
+    r"|(?:left|top|right|bottom|text-indent)\s*:\s*-\s*\d{3,}(?:\.\d+)?\s*(?:px|em|rem|vw|vh|pt|%)?\s*(?:[;!}]|$)"
+    r"|clip\s*:\s*rect\(\s*0|clip-path\s*:\s*(?:inset\(\s*(?:50|100)%|circle\(\s*0))"
+    r"|(?<![\w-])transform\s*:[^;]*scale(?:3d|x|y)?\(\s*0(?:\.0+)?\s*[,)]",
     re.IGNORECASE,
 )
+_FONT_SIZE = re.compile(r"(?<![\w-])font-size\s*:\s*(\d*\.?\d+)\s*(px|pt|em|rem|%)?\s*(?:[;!}]|$)", re.IGNORECASE)
+_OPACITY = re.compile(r"(?<![\w-])opacity\s*:\s*(\d*\.?\d+)\s*(?:[;!}]|$)", re.IGNORECASE)
+_BOX_ZERO = re.compile(r"(?<![\w-])(?:max-)?(?:height|width)\s*:\s*(?:0|1px|0px)\s*(?:[;!}]|$)", re.IGNORECASE)
+_OVERFLOW_HIDDEN = re.compile(r"(?<![\w-])overflow(?:-[xy])?\s*:\s*hidden", re.IGNORECASE)
+_FG = re.compile(r"(?<![\w-])color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]{0,40}\)|[a-z]{3,20})", re.IGNORECASE)
+_BG = re.compile(r"(?<![\w-])background(?:-color)?\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]{0,40}\)|[a-z]{3,20})", re.IGNORECASE)
+_COLOR_NAMES = {"white": "#ffffff", "black": "#000000"}
+_NOT_COLORS = {"inherit", "initial", "unset", "transparent", "currentcolor", "none", "revert"}
+_SHOWN = re.compile(r"(?<![\w-])(?:display\s*:\s*(?!none)[a-z-]+|visibility\s*:\s*visible)", re.IGNORECASE)
+_HIDING_SELECTOR = re.compile(r"^(?:[a-z][a-z0-9]*)?(?:\.[\w-]+|#[\w-]+)$|^\[hidden\]$", re.IGNORECASE)
+MAX_STYLE_RULES = 3000
+
+
+def _norm_color(value: str) -> str:
+    v = re.sub(r"\s+", "", value.lower())
+    if v in _NOT_COLORS:
+        return ""
+    v = _COLOR_NAMES.get(v, v)
+    if re.fullmatch(r"#[0-9a-f]{3}", v):
+        v = "#" + "".join(c * 2 for c in v[1:])
+    return v
+
+
+def _hidden_decl(style: str) -> bool:
+    """Whether a declaration block (inline ``style`` or the body of a rule) hides its element's text."""
+    if _HIDDEN_DECL.search(style):
+        return True
+    m = _FONT_SIZE.search(style)
+    if m:
+        size, unit = float(m.group(1)), (m.group(2) or "px").lower()
+        if size <= {"px": 1, "pt": 1, "em": 0.1, "rem": 0.1, "%": 10}[unit]:
+            return True
+    m = _OPACITY.search(style)
+    if m and float(m.group(1)) <= 0.01:
+        return True
+    if _BOX_ZERO.search(style) and _OVERFLOW_HIDDEN.search(style):
+        return True
+    fg, bg = _FG.search(style), _BG.search(style)
+    if fg and bg:
+        a, b = _norm_color(fg.group(1)), _norm_color(bg.group(1))
+        if a and a == b:
+            return True
+    return False
+
+
+def _strip_css_comments(css: str) -> str:
+    parts: List[str] = []
+    pos = 0
+    while True:
+        i = css.find("/*", pos)
+        if i < 0:
+            parts.append(css[pos:])
+            break
+        parts.append(css[pos:i])
+        j = css.find("*/", i + 2)
+        if j < 0:
+            break
+        pos = j + 2
+    return "".join(parts)
+
+
+class HideRules:
+    """Elements hidden by simple ``<style>`` rules: ``.class``, ``#id``, ``tag.class``, ``tag#id``."""
+
+    __slots__ = ("classes", "ids")
+
+    def __init__(self) -> None:
+        self.classes: Set[Tuple[Optional[str], str]] = set()  # (tag or None, class name)
+        self.ids: Set[Tuple[Optional[str], str]] = set()
+
+    def __bool__(self) -> bool:
+        return bool(self.classes or self.ids)
+
+    def matches(self, node: Node) -> bool:
+        tag = node.tag
+        ident = node.attrs.get("id")
+        if ident and ((None, ident) in self.ids or (tag, ident) in self.ids):
+            return True
+        if self.classes:
+            for c in node.attrs.get("class", "").split():
+                if (None, c) in self.classes or (tag, c) in self.classes:
+                    return True
+        return False
+
+
+def parse_style_rules(styles: List[str]) -> HideRules:
+    """Collect the selectors that hide text. Bounded: at most MAX_STYLE_RULES rules are read, at-rules are skipped
+    whole (media queries cannot be evaluated), anything but a simple selector is ignored. Linear time."""
+    rules = HideRules()
+    count = 0
+    # Later rules win: the last decision per selector is kept (a rule that shows the element undoes an earlier hide).
+    decisions: Dict[Tuple[str, Optional[str], str], bool] = {}
+    for css in styles:
+        css = _strip_css_comments(css)
+        n, pos = len(css), 0
+        while pos < n and count < MAX_STYLE_RULES:
+            open_ = css.find("{", pos)
+            if open_ < 0:
+                break
+            selector = css[pos:open_].strip()
+            if selector.startswith("@"):
+                depth, i = 1, open_ + 1
+                while i < n and depth:
+                    c = css[i]
+                    depth += (c == "{") - (c == "}")
+                    i += 1
+                pos = i
+                continue
+            close = css.find("}", open_ + 1)
+            if close < 0:
+                break
+            body = css[open_ + 1:close]
+            if "{" in body:  # malformed nesting: resume at the inner block
+                pos = open_ + 1
+                continue
+            pos = close + 1
+            count += 1
+            hide = _hidden_decl(body)
+            if not hide and not _SHOWN.search(body):
+                continue
+            for sel in selector.split(",")[:20]:
+                sel = sel.strip()
+                if not _HIDING_SELECTOR.match(sel):
+                    continue
+                if sel.lower() == "[hidden]":
+                    continue  # the attribute itself already hides
+                m = re.match(r"([a-z][a-z0-9]*)?([.#])([\w-]+)$", sel, re.IGNORECASE)
+                if m:
+                    decisions[(m.group(2), (m.group(1) or "").lower() or None, m.group(3))] = hide
+    for (kind, tag, name), hide in decisions.items():
+        if hide:
+            (rules.classes if kind == "." else rules.ids).add((tag, name))
+    return rules
 _HIDDEN_CLASSES = {
     "sr-only", "visually-hidden", "visuallyhidden", "screen-reader-text", "screen-reader-only",
     "hidden", "d-none", "is-hidden", "invisible", "hide", "u-hidden", "a11y-hidden", "offscreen",
@@ -81,14 +216,16 @@ class Extraction:
     notes: List[str] = field(default_factory=list)
 
 
-def is_hidden(node: Node) -> bool:
+def is_hidden(node: Node, rules: Optional[HideRules] = None) -> bool:
     a = node.attrs
     if "hidden" in a or a.get("aria-hidden", "").strip().lower() == "true":
         return True
     if node.tag == "input" and a.get("type", "").lower() == "hidden":
         return True
     style = a.get("style")
-    if style and _HIDDEN_STYLE.search(style):
+    if style and _hidden_decl(style):
+        return True
+    if rules and rules.matches(node):
         return True
     classes = a.get("class", "").split()
     if classes and _HIDDEN_CLASSES.intersection(c.lower() for c in classes):
@@ -200,14 +337,16 @@ def _junk_by_name(node: Node) -> bool:
     return bool(_NEG.search(ident)) and not _POS.search(ident)
 
 
-def _prune(doc: Document) -> int:
-    """Remove junk and hidden elements in place. Returns the number of hidden elements removed."""
+def _prune(doc: Document) -> Tuple[int, int]:
+    """Remove junk and hidden elements in place. Returns (hidden elements removed, characters of text they held)."""
+    rules = parse_style_rules(doc.styles)
     body = doc.find("body") or doc.root
     # Pruning is top-down, so a node's subtree is still intact when it is examined:
     # figures computed once up front stay exact for every check below.
     tlen = _TextLen(doc.root)
     total = max(1, tlen(body))
     hidden = 0
+    hidden_chars = 0
     # Inside <pre>/<code> class names are syntax-highlighting tokens ("token comment", "hljs-comment"),
     # not page furniture, and brackets are code: neither heuristic applies there.
     stack: List[Tuple[Node, bool]] = [(doc.root, False)]
@@ -231,9 +370,11 @@ def _prune(doc: Document) -> int:
             tag = child.tag
             code = in_code or tag in ("pre", "code")
             drop = False
-            if is_hidden(child):
-                if tlen(child):
+            if is_hidden(child, rules):
+                size = tlen(child)
+                if size:
                     hidden += 1
+                    hidden_chars += size
                 drop = True
             elif tag in JUNK_TAGS or child.get("role").lower() in JUNK_ROLES:
                 drop = True
@@ -253,7 +394,7 @@ def _prune(doc: Document) -> int:
             stack.append((child, code))
         if len(kept) != len(node.children):
             node.children = kept
-    return hidden
+    return hidden, hidden_chars
 
 
 def _nav_like_list(node: Node, total: int, tlen: "_TextLen") -> bool:
@@ -916,13 +1057,14 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
     base = base_url
     if doc.base_href:
         base = absolutize(base_url, doc.base_href) or base_url
-    hidden = _prune(doc)
+    hidden, hidden_chars = _prune(doc)
     main = _pick_main(doc, _TextLen(doc.root))
     renderer = _Renderer(base, links)
     markdown = _tidy(clean(renderer.block(main)))
     exhausted = renderer.exhausted
     if hidden:
-        notes.append(f"removed {hidden} hidden element(s) containing text")
+        notes.append(f"[hidden page text removed: {hidden_chars} chars] {hidden} element(s) hidden from view "
+                     f"(inline or stylesheet rules, screen-reader-only labels included) were dropped")
     if len(markdown) < 200 and not exhausted:
         # Some pages put everything in odd containers: retry with the whole body.
         body = doc.find("body") or doc.root

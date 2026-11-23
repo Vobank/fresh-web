@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from typing import Optional
 
-from .cache import DiskCache
-from .config import Config
+from .cache import DiskCache, choose_cache_dir
+from .config import Config, default_cache_dir
 from .fetcher import Fetcher
 from .netguard import NetGuard
 from .ratelimit import HostRateLimiter
@@ -20,7 +21,9 @@ class Runtime:
     def __init__(self, config: Optional[Config] = None) -> None:
         self.config = config or Config.from_env()
         c = self.config
-        self.cache = DiskCache(c.cache_dir, c.cache_enabled, c.cache_max_mb)
+        cache_dir, self.cache_note = choose_cache_dir(c.cache_dir, default_cache_dir(os.environ))
+        self.cache_dir = cache_dir
+        self.cache = DiskCache(cache_dir, c.cache_enabled, c.cache_max_mb)
         self.limiter = HostRateLimiter(c.host_interval)
         # package_intel's API hosts (OSV.dev, registries) are paced on their own: at most 10 requests per second each.
         self.pkg_limiter = HostRateLimiter(min(c.host_interval, 0.1))
