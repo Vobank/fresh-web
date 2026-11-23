@@ -186,8 +186,9 @@ class FetcherTests(unittest.TestCase):
     def test_url_check_refuses_a_hop_before_it_is_contacted(self):
         robots_asked = []
 
-        def robots(url, wait):
+        def robots(url, wait, url_check=None):
             robots_asked.append(url)
+            self.assertIs(url_check, in_scope)  # the robots.txt request's own hops are held to the scope too
             return None
 
         guard = PretendPublicGuard(False)
