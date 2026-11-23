@@ -116,6 +116,90 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(cache.clear(), 2)
 
 
+class CacheSafetyTests(unittest.TestCase):
+    HEX = "a" * 40
+
+    def _age(self, path, days):
+        old = time.time() - days * 86400
+        os.utime(path, (old, old))
+
+    def _foreign(self, d):
+        files = []
+        for rel in ("package.json", "proj/package.json", "ns/notes.json", "ns/" + "a" * 39 + ".json", "ns/deep/" + "b" * 40 + ".json"):
+            f = Path(d) / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("{}", encoding="utf-8")
+            self._age(f, 30)
+            files.append(f)
+        fresh = Path(d) / "new.json"
+        fresh.write_text("{}", encoding="utf-8")
+        files.append(fresh)
+        return files
+
+    def test_non_marker_nonempty_dir_refused(self):
+        from fresh_web.cache import choose_cache_dir
+        with temp_dir() as d, temp_dir() as default:
+            files = self._foreign(d)
+            cache = DiskCache(Path(d))
+            self.assertFalse(cache.enabled)
+            cache.set("ns", "k", 1)
+            cache.prune()
+            self.assertEqual(cache.clear(), 0)
+            self.assertTrue(all(f.exists() for f in files))
+            self.assertFalse((Path(d) / ".fresh-web-cache").exists())
+            chosen, note = choose_cache_dir(Path(d), Path(default))
+            self.assertEqual(chosen, Path(default))
+            self.assertIn("not used", note)
+
+    def test_foreign_files_survive_in_marked_cache(self):
+        with temp_dir() as d:
+            cache = DiskCache(Path(d))
+            cache.set("ns", "key", 1)
+            self.assertTrue((Path(d) / ".fresh-web-cache").exists())
+            files = self._foreign(d)
+            self._age(cache._path("ns", "key"), 30)
+            cache.prune()
+            self.assertFalse(cache._path("ns", "key").exists())
+            self.assertTrue(all(f.exists() for f in files))
+            cache.set("ns", "key2", 2)
+            self.assertEqual(cache.clear(), 1)
+            self.assertTrue(all(f.exists() for f in files))
+
+    def test_symlinked_namespace_not_followed(self):
+        with temp_dir() as d, temp_dir() as outside:
+            cache = DiskCache(Path(d))
+            cache.set("ns", "key", 1)
+            victim = Path(outside) / (self.HEX + ".json")
+            victim.write_text("{}", encoding="utf-8")
+            self._age(victim, 30)
+            link = Path(d) / "evil"
+            try:
+                os.symlink(outside, str(link), target_is_directory=True)
+            except (OSError, NotImplementedError, AttributeError):
+                self.skipTest("symlinks unavailable")
+            cache.prune()
+            cache.clear()
+            self.assertTrue(victim.exists())
+
+    def test_symlinked_cache_dir_refused(self):
+        with temp_dir() as real, temp_dir() as base:
+            link = Path(base) / "link"
+            try:
+                os.symlink(real, str(link), target_is_directory=True)
+            except (OSError, NotImplementedError, AttributeError):
+                self.skipTest("symlinks unavailable")
+            self.assertFalse(DiskCache(link).enabled)
+
+    def test_empty_and_legacy_dirs_accepted(self):
+        with temp_dir() as d:
+            self.assertTrue(DiskCache(Path(d)).enabled)
+        with temp_dir() as d:
+            f = Path(d) / "page" / (self.HEX + ".json")
+            f.parent.mkdir()
+            f.write_text("{}", encoding="utf-8")
+            self.assertTrue(DiskCache(Path(d)).enabled)
+
+
 class RateLimiterTests(unittest.TestCase):
     def test_spacing_per_host(self):
         clock = [100.0]
