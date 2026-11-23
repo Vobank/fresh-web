@@ -73,6 +73,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     suffixes are still treated as one site).
   - The proxy rejects bare CR/LF in header lines, more than one or a non-numeric Content-Length, and
     Transfer-Encoding together with Content-Length.
+  - Review round 9: every markup scan of the render path is linear. Chrome dumps the text of `<xmp>`, `<noscript>`,
+    `<iframe>`, `<noembed>` and `<noframes>` unescaped, so a page controls raw markup in the DOM: the "near-empty DOM"
+    check (a `<(script|style|head|template)\b.*?</\1>` regex) took 62 s on 49,500 `<script ` openers while holding
+    the GIL, which froze the whole server, and its `<[^>]*>` pass took about as long on 400 KB of `<`; it now finds each
+    end tag once per kind and remembers it, and strips tags only up to the last `>` (0.1 s and 0.03 s). The app-shell
+    heuristic, the shell fingerprint and the base / canonical / refresh targets scan tag by tag (a tag's attributes end
+    at the next `>`, as in an HTML tokenizer) instead of retrying windowed regexes at every opener (`<div id=root ` ×
+    30,000: 0.55 s → under 0.01 s; 200 meta tags with 2,000-letter attribute names: 8 s → 0.01 s). The DOM's
+    script / link values are read by a one-pass tokenizer instead of html.parser (400 KB of `<`: 0.5 s → 0.02 s), which also
+    skips the raw text of `<xmp>`, `<noscript>`, `<iframe>`, `<noembed>`, `<noframes>`, `<textarea>` and `<title>` as
+    well as script, style and comments, so tags a page wrote there are not taken for its own. Tests bound each scan on
+    400 KB of adversarial input to 0.5 s.
+  - On Windows the Job object also caps the memory the browser's whole process tree may commit
+    (`FRESH_WEB_RENDER_MAX_MEM_MB`, default 2048, 0 = no cap, at least 256): a page that allocates past it fails the
+    render with a note (deterministic, cached) instead of paging the machine; checked against Chrome (a 6 GB page
+    fails in about 2 s, normal pages render as before). No cap on POSIX (see SECURITY.md).
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   exclusion wins). The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.

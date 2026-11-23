@@ -108,6 +108,112 @@ class HeuristicTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2.0)
 
 
+class ScanLinearTimeTests(unittest.TestCase):
+    """Every markup scan of the render path is linear: Chrome dumps the text of <xmp>, <noscript>, <iframe>, ...
+    unescaped, so the page controls raw openers in the DOM, and a scan holds the GIL (the whole server stalls).
+    The regex versions took 62 s (_near_empty), 0.5-5 s (looks_js_rendered, shell_targets, shell_fingerprint) on
+    inputs like these; the linear ones take a few hundredths. Bounds are generous for slow machines."""
+
+    N = 400_000
+    UNITS = ["<script ", "<style ", "<head ", "<template ", "<!--", "<div id=root ", "<div id=root>", "<div id=root> ",
+             "<input ", "<input type ", "<meta ", "<meta http-equiv=", "<script src=", "<script src=src=",
+             "<script src=/", "<script type=", "<link ", "<link href=", '<link href="', "<base href=", "a", "a=",
+             'a="', "<app-root ", "<app-root>", "<", "< a", "<a ", "<1", "</script ", "id=root ", "url="]
+
+    def inputs(self):
+        for unit in self.UNITS:
+            body = unit * (self.N // len(unit))
+            yield unit, body
+            yield unit + " (in xmp)", "<html><body><xmp>" + body + "</xmp></body></html>"
+            yield unit + " (spaced)", (unit + " " * 50) * (self.N // (len(unit) + 50))
+        yield "long tag", "<script><div id=root " + "a" * self.N + ">"
+        yield "spaces after a mount", "<script><div id=root>" + " " * self.N + "x" * 70 + "</div>"
+
+    def check(self, name, fn, bound=0.5):
+        for label, markup in self.inputs():
+            started = time.perf_counter()
+            fn(markup)
+            took = time.perf_counter() - started
+            self.assertLess(took, bound, f"{name} on {label!r}: {took:.2f}s")
+
+    def test_near_empty(self):
+        self.check("_near_empty", render_mod._near_empty)
+
+    def test_looks_js_rendered(self):
+        self.check("looks_js_rendered", lambda markup: looks_js_rendered(markup, ""))
+
+    def test_shell_fingerprint_and_targets(self):
+        self.check("shell_fingerprint", shell_fingerprint)
+        self.check("shell_targets", lambda markup: shell_targets(markup, "https://a.test/"))
+
+    def test_dom_assets_and_navigation_verdict(self):
+        self.check("dom_assets", render_mod.dom_assets)
+        self.check("navigation_verdict", lambda markup: navigation_verdict(
+            "https://a.test/", REQ, markup, ["/static/js/main.abc123.js"], incomplete=True))
+
+    def test_long_attribute_runs_in_meta_tags(self):
+        # `([a-zA-Z-]+)\s*=` retried inside a 2000-letter run was quadratic in every base / meta / link tag
+        markup = ("<meta " + "a" * 1990 + ">") * 200
+        started = time.perf_counter()
+        self.assertEqual(shell_targets(markup, "https://a.test/"), [])
+        self.assertLess(time.perf_counter() - started, 0.5)
+
+    def test_near_empty_keeps_its_meaning(self):
+        near_empty = render_mod._near_empty
+        text = "<p>" + "Readable words of the page. " * 3 + "</p>"
+        self.assertTrue(near_empty("<html><head><title>T</title><script>var a = '" + "x" * 500 + "';</script></head>"
+                                   "<body><style>p{color:red}</style><template><p>" + "y" * 100 + "</p></template>"
+                                   "<!-- " + "z" * 100 + " --><div id=root></div></body></html>"))
+        self.assertFalse(near_empty("<html><body>" + text + "</body></html>"))
+        # several elements of one kind: each end tag closes its own element, the text between them counts
+        self.assertFalse(near_empty("<script>a</script>" + text + "<script>b</script><SCRIPT >c</script >"))
+        self.assertTrue(near_empty("<script>a</script><script>" + "b" * 100 + "</script><script>c</script>"))
+        # an opener without an end tag (raw text a page put in an <xmp>) stays text; later elements still go
+        self.assertFalse(near_empty("<xmp>" + "<script " * 1000 + "</xmp>" + text))
+        self.assertTrue(near_empty("<xmp><script </xmp><style>" + "s" * 100 + "</style>"))
+        self.assertFalse(near_empty("<!-- never closed " + text))
+        # a head holding scripts goes as a whole; a "<" with no ">" after it is text
+        self.assertTrue(near_empty("<head><script>x</script><title>" + "t" * 100 + "</title></head><body></body>"))
+        self.assertFalse(near_empty("<p>a</p> 1 < 2 and " + "more words " * 3))
+
+    def test_heuristic_tag_scan_keeps_its_meaning(self):
+        # a mount point with whitespace, comments and a short placeholder text before its end tag
+        self.assertTrue(render_mod._empty_mount('<div class="x" id="root">\n  <!-- app -->  <!---->Loading</div >'))
+        self.assertTrue(render_mod._empty_mount("<MAIN ID=app></main>"))
+        self.assertTrue(render_mod._empty_mount("<app-root ng-version=1></app-root>"))
+        self.assertFalse(render_mod._empty_mount("<div id=root>" + "x" * 61 + "</div>"))
+        self.assertFalse(render_mod._empty_mount("<div id=root><p>content</p></div>"))
+        self.assertFalse(render_mod._empty_mount("<div id=rooted></div>"))
+        self.assertFalse(render_mod._empty_mount("<div id=root></main>"))
+        self.assertFalse(render_mod._empty_mount("<div " + "a" * 301 + " id=root></div>"))
+        self.assertFalse(render_mod._empty_mount("<div id=root"))
+        self.assertTrue(render_mod._bundle('<script defer src="/static/js/main.4f3a.js"></script>'))
+        self.assertTrue(render_mod._bundle("<script src='https://cdn.test/x/y/vendors-chunk.1a.js'>"))
+        self.assertTrue(render_mod._bundle("<script src=x src=/_nuxt/a.js>"))
+        self.assertTrue(render_mod._bundle('<script crossorigin type="module">'))
+        self.assertFalse(render_mod._bundle('<script src="/js/menu.js"></script><p>main.js</p>'))
+        self.assertFalse(render_mod._bundle('<script src="/' + "d/" * 200 + '_next/a.js">'))
+        self.assertTrue(render_mod._has_attr("<form><INPUT name=u><input\ntype='password'>",
+                                             render_mod._INPUT_OPEN, render_mod._PASSWORD_TYPE))
+        self.assertFalse(render_mod._has_attr("<input name=u> type=password", render_mod._INPUT_OPEN,
+                                              render_mod._PASSWORD_TYPE))
+
+    def test_dom_assets_reads_the_serialized_dom(self):
+        dom = ('<html><head><link rel="stylesheet" href="/x&gt;y.css"><SCRIPT SRC="/UP.js"></SCRIPT>'
+               '<script async="" src="/a.js?x=1&amp;y=2"></script><link data-x="1" href=" /d.css "></head>'
+               "<body><script\nsrc='/nl.js'></script><script src=\"\"></script><img src=/img.png></body></html>")
+        self.assertEqual(render_mod.dom_assets(dom), {"/x>y.css", "/UP.js", "/a.js?x=1&y=2", "/d.css", "/nl.js"})
+        self.assertEqual(shell_fingerprint('<link href="/x>y.css"><script src="/a.js">'), ["/x>y.css", "/a.js"])
+        # what a page wrote as raw text (the browser dumps it unescaped) or in a comment is not a tag
+        raw = ('<xmp><script src="/x1.js"></xmp><noscript><link href="/x2.css"></noscript>'
+               '<!-- <script src="/x3.js"> -->'
+               '<script>document.write("<script src=/x4.js>")</script><title><link href=/x5.css></title><!---->'
+               '<!--><script src="/ok1.js"></script><textarea><script src="/x6.js"></textarea >'
+               '<iframe><link href="/x7.css"></iframe><link href="/ok2.css"><plaintext><script src="/x8.js">')
+        self.assertEqual(render_mod.dom_assets(raw), {"/ok1.js", "/ok2.css"})
+        self.assertEqual(render_mod.dom_assets('<p><script src="/a.js">var x;'), {"/a.js"})  # cut off: still read
+
+
 # ---------------------------------------------------------------------------- proxy policy
 PUBLIC = "93.184.216.34"
 REQ = [("a.test", 443)]
@@ -757,6 +863,10 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(Config.from_env({"FRESH_WEB_RENDER": off}).render, "off")
         self.assertEqual(Config.from_env({"FRESH_WEB_RENDER": "whatever"}).render, "auto")
         self.assertEqual(Config.from_env({"FRESH_WEB_BROWSER": ' "/x/chrome" '}).browser, "/x/chrome")
+        mem = {"": 2048, "0": 0, "100": 256, "4096": 4096, "junk": 2048, "-5": 0}
+        for raw, mb in mem.items():
+            self.assertEqual(Config.from_env({"FRESH_WEB_RENDER_MAX_MEM_MB": raw}).render_max_mem_mb, mb, raw)
+        self.assertEqual(Renderer.from_config(test_config(render_max_mem_mb=777)).max_memory_mb, 777)
         self.assertIsNone(Runtime(test_config()).renderer)
         rt = Runtime(test_config(render="auto", browser="/nonexistent/chrome"))
         self.assertIsNotNone(rt.renderer)
@@ -1460,6 +1570,30 @@ class RendererProcessTests(unittest.TestCase):
         self.assertTrue(res.truncated)
         self.assertLessEqual(len(res.html.encode("utf-8")), 100_000)
         self.assert_no_profiles_left()
+
+    @unittest.skipUnless(os.name == "nt", "the memory cap is a Windows job limit")
+    def test_memory_cap_fails_the_render(self):
+        # the fake browser starts a child that tries to allocate 512 MB: the cap holds for the whole tree
+        with self.assertRaises(RenderError) as ctx:
+            self.renderer(max_memory_mb=256).render("https://app.test/?mode=mem&alloc=512", 20)
+        self.assertIn("256 MB of memory", str(ctx.exception))
+        self.assertFalse(ctx.exception.transient)
+        self.assert_no_profiles_left()
+        res = self.renderer(max_memory_mb=256).render("https://app.test/?mode=mem&alloc=16", 20)
+        self.assertIn("too much memory", res.html)
+        res = self.renderer(max_memory_mb=0).render("https://app.test/?mode=mem&alloc=512", 20)
+        self.assertIn("too much memory", res.html)
+
+    def test_no_job_means_no_memory_verdict(self):
+        self.assertFalse(render_mod._Tree(mock.Mock(), None).memory_exceeded())
+
+    @unittest.skipUnless(os.name == "nt", "Windows job objects")
+    def test_memory_cap_reaches_the_job(self):
+        with mock.patch.object(render_mod, "_WinJob") as job, \
+                mock.patch.object(render_mod.subprocess, "Popen", side_effect=OSError("no start")):
+            with self.assertRaises(OSError):
+                render_mod._start_browser(["x"], self.root, 64 << 20)
+            job.assert_called_once_with(64 << 20)
 
     def test_failures_are_render_errors(self):
         with self.assertRaises(RenderError):

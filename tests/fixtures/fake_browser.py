@@ -9,6 +9,7 @@ The behaviour is chosen by the ``mode`` query parameter of the URL (the last arg
   fail      exit with code 3 and print nothing
   empty     print an empty page (what Chrome dumps when it is stopped before anything loaded)
   stop      like Chrome's --timeout: wait that many milliseconds, then print an empty page
+  mem       start a child that allocates ``alloc`` MB (the memory-cap test), then print a page
 Parameters for any mode: ``lead=<host:port>`` makes the browser CONNECT there first (a navigation to another host),
 ``inject=<html>`` adds markup to the dump, ``pidfile=<path>`` records the pid of a browser that was started,
 ``upgrade=1`` loads an http URL over https instead (CONNECT host:443, like Chrome's HTTPS-Upgrades),
@@ -128,4 +129,9 @@ elif mode == "big":
     time.sleep(120)
 elif mode == "fail":
     sys.exit(3)
+elif mode == "mem":
+    size = int(query.get("alloc", "512")) << 20
+    subprocess.run([sys.executable, "-c", f"bytearray({size})"], stderr=subprocess.DEVNULL)
+    text = "Rendered while a child process tried to use too much memory. " * 8
+    out.write(page(f"<article><p>{text}</p></article>"))
 out.flush()

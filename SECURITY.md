@@ -78,7 +78,21 @@ A render that failed for a transient reason (timeout, busy slots, a failing page
 repeat (no usable browser, a private page, a navigation the checks reject) is cached with its note, so the browser is
 not restarted for the same answer on every read. The DOM read is capped at
 `FRESH_WEB_MAX_BYTES`, the proxy at 10 times that (at least 20 MB) and 64 connections, and at most two renders run at
-once. Profiles live in a private per-user directory of the temp directory (`fresh-web-<uid>` on POSIX, created 0700 and
+once. Memory: on Windows the Job object also limits the memory the whole browser tree may commit
+(`JOB_OBJECT_LIMIT_JOB_MEMORY`; `FRESH_WEB_RENDER_MAX_MEM_MB`, default 2048 MB per render, `0` turns it off, smaller
+values are raised to 256). An allocation past the limit fails, so the page's renderer dies of out-of-memory; the job
+reports it (`JOB_OBJECT_MSG_JOB_MEMORY_LIMIT` on a completion port) and the render fails with a note, cached as a
+deterministic outcome, instead of the page paging the machine to a crawl (checked against a real Chrome: a page
+allocating 6 GB failed cleanly in about 2 s, a 1 GB page and ordinary pages rendered as before). Without a job (the
+`taskkill` fallback above) there is no cap. On POSIX there is none either: `RLIMIT_AS` limits address space, not
+memory, and Chrome reserves far more address space than it uses (V8's sandbox alone reserves a terabyte), so any
+limit low enough to matter would stop it from starting; if you need a cap there, run the server under a cgroup limit
+(for example `systemd-run --user --scope -p MemoryMax=4G ...`), which covers the browser it starts. Stopping the proxy
+closes every connection it tracks, but a proxy thread blocked in the operating system's name lookup (which Python
+cannot interrupt) or in a connect (at most `min(10 s, the render's budget)`) outlives the render by up to that long;
+when the call returns, the thread finds the proxy stopped, closes the new connection without sending anything and
+ends. It holds no browser and no profile.
+Profiles live in a private per-user directory of the temp directory (`fresh-web-<uid>` on POSIX, created 0700 and
 used only if it is a real directory owned by the current user, otherwise, e.g. when another user pre-created that
 name, a fresh private `mkdtemp` directory is used instead; `fresh-web-<user name>` on Windows). A profile is
 deleted after every render; one left behind by a killed fresh-web is swept after an hour, once per process before a
@@ -151,6 +165,17 @@ dropped with a note, whatever the DOM looks like. Neither is airtight: a policy 
 browser that also reaches a network directly (`ProxyBypassList`-style settings are not read), is not caught; if you
 run a managed browser, set `FRESH_WEB_RENDER=off`.
 
+**Hostile markup.** The rendered DOM is page-controlled markup: Chrome writes the text of `<xmp>`, `<noscript>`,
+`<iframe>`, `<noembed>` and `<noframes>` unescaped, so a page can put any raw tag soup there (half a million
+`<script ` openers, say). Every scan of the fetched shell and of the DOM (the app-shell heuristic, the fingerprint of
+the shell's script / link values and their search in the DOM, the base / canonical / refresh targets, the
+"near-empty DOM" check) is linear in its input, at most 400,000 characters: tags are read one at a time with their
+attributes ending at the next `>` (as an HTML tokenizer does), patterns run only inside one tag or at one position,
+and an end tag that is missing is searched for once, not again from every opener. The DOM's own script / link values
+are read outside comments and outside the raw text of script, style, xmp, noscript, iframe, noembed, noframes,
+textarea and title elements, so tags a page wrote there do not count as its own. These scans run under the GIL, so a
+super-linear one would stall every other tool call; the tests time each of them on 400 KB of adversarial input.
+
 **What it does not defend against.** A browser exploit: rendering executes untrusted JavaScript in your installed
 browser; its sandbox and the throw-away profile are the defence, so keep the browser updated, or set
 `FRESH_WEB_RENDER=off`. A page that navigates itself to another public site in a way the checks under "Scope and
@@ -190,6 +215,6 @@ public ones dialled at the checked address), CONNECT and plain-http handling, br
 lifecycle with a fake browser script (safe switches, traffic through the proxy, a private page never rendered and
 `FRESH_WEB_ALLOW_PRIVATE` never opening the proxy, navigation detection including the proxy's own error page, upstream
 error statuses, a browser that ignores the proxy, browser proxy policies, same-site and escaping rules, timeout killing the
-whole process tree within the budget, Windows job-object fallbacks, output cap, profile cleanup, per-user directory and
-sweep rules), plus rejection of ambiguous request
+whole process tree within the budget, Windows job-object fallbacks and memory cap, output cap, profile cleanup, per-user
+directory and sweep rules, linear-time bounds for every markup scan), plus rejection of ambiguous request
 framing (bare CR/LF, conflicting Content-Length, Transfer-Encoding with Content-Length) by the proxy.

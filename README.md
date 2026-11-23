@@ -165,7 +165,9 @@ looked for or started.
   Fetching and rendering together stay within `FRESH_WEB_TIMEOUT`: the render gets what the fetch left, and a page that
   could not be rendered in time is read as served, with a note (a transient failure is not cached; one that will
   repeat, such as no usable browser, is). On Windows, if a Job object cannot be used, the browser is killed with
-  `taskkill /T`, which can miss a child that was already orphaned.
+  `taskkill /T`, which can miss a child that was already orphaned; with one, the browser's processes together may use
+  at most `FRESH_WEB_RENDER_MAX_MEM_MB` (default 2048) MB of memory, and a page that needs more is read as served,
+  with a note.
 - With `include_domains` / `exclude_domains` (`web_research`) nothing is rendered: the browser fetches the page again on
   its own and could be sent out of the scope. A render is also dropped, with a note, when the page sent the browser to
   another site, when its own host answered with an error, or when it did not use the proxy (detected from its DOM
@@ -304,7 +306,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-442 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
+453 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank
