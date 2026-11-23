@@ -284,7 +284,10 @@ class TextTests(unittest.TestCase):
                            ("warszawa", "warszawy"), ("kolumbia", "kolumbii"), ("kolumbii", "kolumbia"),
                            ("wroclaw", "wroclawiem"), ("lodz", "lodzi"), ("chopinowski", "chopinowskiego")):
             self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
-        for term, word in (("gdansk", "gdanska"), ("gdansk", "gdansku"), ("rosja", "rosji"), ("marii", "maria")):
+        for term, word in (("gdansk", "gdanska"), ("gdansk", "gdansku"), ("rosja", "rosji"), ("marii", "maria"),
+                           # review #28: the locative plural of plural country names
+                           ("niemczech", "niemcy"), ("niemcy", "niemczech"), ("wloszech", "wlochy"),
+                           ("wegrzech", "wegry")):
             self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
         # The bare-stem exceptions for "-ów" and "-sk" and the k/c, g/dz locative of review #27 were removed after
         # the ablation of review #28: no question of the three bench sets needed them, and "Polsce" matched the

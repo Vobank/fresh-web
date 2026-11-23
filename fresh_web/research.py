@@ -602,9 +602,15 @@ _PL_ENDINGS = ("ami", "ach", "owi", "iem", "ego", "emu", "ych", "ich", "ymi", "i
 
 def _name_stems(word: str) -> Set[str]:
     """*word* and what is left of it without one Polish case ending (at least four letters; five without "-o", a
-    vocative as often as a case ending, so "Mario" is not a form of "Maria")."""
-    return {word} | {word[:-len(e)] for e in _PL_ENDINGS
-                     if word.endswith(e) and len(word) - len(e) >= (5 if e == "o" else 4)}
+    vocative as often as a case ending, so "Mario" is not a form of "Maria"). The locative plural "-czech" /
+    "-szech" / "-rzech" of a plural name in "-cy" / "-chy" / "-ry" gives back its stem ("w Niemczech" → "niemc",
+    as "Niemcy"; "we Włoszech" → "wloch", as "Włochy"; "na Węgrzech" → "wegr", as "Węgry")."""
+    out = {word} | {word[:-len(e)] for e in _PL_ENDINGS
+                    if word.endswith(e) and len(word) - len(e) >= (5 if e == "o" else 4)}
+    for ending, stem_end in (("czech", "c"), ("szech", "ch"), ("rzech", "r")):
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            out.add(word[:-len(ending)] + stem_end)
+    return out
 
 
 def _same_name(term: str, word: str) -> bool:
