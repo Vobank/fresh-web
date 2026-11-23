@@ -174,6 +174,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - CI starts each launcher with an MCP `initialize` request.
 
 ### Security
+- The disk cache only touches files it created. Pruning and `clear-cache` used to glob every `*.json` under `FRESH_WEB_CACHE_DIR`, so pointing it at a project or home folder (e.g. via a cloned repo's settings) could delete the user's own files. Now only `<dir>/<namespace>/<40 hex>.json` is ever pruned or cleared; a `.fresh-web-cache` marker is written into an empty or new directory; a non-empty directory without the marker is refused (the per-user default is used and `doctor` says so); symlinks and junctions are never followed.
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
   Plain strings (no escapes, no nested parentheses) are still matched by the regex engine in one step, so the hand
   scan costs nothing on ordinary PDFs (RFC 9110: 1.7 s → 1.26 s, as before the change); escapes are decoded by one
