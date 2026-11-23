@@ -43,9 +43,10 @@ _ASCII_LABEL_BAD = re.compile(r"[^a-z0-9_-]")
 class HostCharError(UnicodeError):
     """A host label has a character a host name cannot have (*char*)."""
 
-    def __init__(self, char: str) -> None:
+    def __init__(self, char: str, why: str = "which a hostname cannot contain") -> None:
         super().__init__(f"invalid character {char_name(char)} in host name")
         self.char = char
+        self.why = why
 
 
 def char_name(c: str) -> str:
@@ -54,8 +55,13 @@ def char_name(c: str) -> str:
     return f"U+{ord(c):04X}" + (f" ({name.lower()})" if name else "")
 
 
+# Kana-block characters of no script (Common or Inherited, RFC 5892 A.7 counts only Hiragana, Katakana and Han):
+# the middle dot itself, the long-vowel mark, the double hyphen and the voicing marks.
+_KANA_COMMON = frozenset("\u30fb\u30fc\u30a0\u3099\u309a\u309b\u309c")
+
+
 def _kana_or_han(c: str) -> bool:
-    return (("぀" <= c <= "ヿ" and c != "・") or "㐀" <= c <= "䶿" or "一" <= c <= "鿿"
+    return (("぀" <= c <= "ヿ" and c not in _KANA_COMMON) or "㐀" <= c <= "䶿" or "一" <= c <= "鿿"
             or "豈" <= c <= "﫿" or "\U00020000" <= c <= "\U0003ffff")
 
 
@@ -63,7 +69,7 @@ def _contexto(label: str, i: int) -> bool:
     """Whether label[i], one of the punctuation marks IDNA2008 allows only in context (CONTEXTO, RFC 5892
     appendix A), is in that context: the middle dot between two l's (Catalan "il·lustració"), the Greek keraia
     before a Greek letter, the Hebrew geresh and gershayim after a Hebrew letter, the katakana middle dot in a
-    label with kana or kanji ("ハロー・ワールド")."""
+    label with a hiragana, katakana or Han character ("ハロー・ワールド"; the long-vowel mark is none: "ー・ー")."""
     c = label[i]
     if c == "·":
         return 0 < i < len(label) - 1 and label[i - 1] == "l" and label[i + 1] == "l"
@@ -76,14 +82,25 @@ def _contexto(label: str, i: int) -> bool:
     return False
 
 
+def _digits_mixed(label: str) -> Optional[str]:
+    """The first Arabic-Indic or extended Arabic-Indic digit of a *label* that has both, which RFC 5892 A.8 and
+    A.9 forbid ("١" next to "۲"), else None."""
+    arabic = re.search("[\u0660-\u0669]", label)
+    extended = re.search("[\u06f0-\u06f9]", label)
+    if arabic and extended:
+        return min(arabic, extended, key=lambda m: m.start()).group()
+    return None
+
+
 def _idn_to_ascii(host: str) -> str:
     """ASCII form of a host as IDNA2008 (with the UTS #46 mapping browsers apply) writes it: compatibility
     forms are mapped first, as browsers do (full-width "ｅxample.com" is example.com, "ﬁ" is "fi"), then each
     non-ASCII label is lower-cased, NFC-normalised and punycoded as it is, so "straße.de" stays apart from
     "strasse.de" and Greek final "ς" from "σ" (Python's "idna" codec is IDNA2003, which maps them together).
     Raises HostCharError for a label with a character a host name cannot have, among them the soft hyphen and
-    the invisible joiners ZWJ and ZWNJ, which IDNA2003 silently deleted; the middle dots IDNA2008 allows in
-    context are kept (see _contexto)."""
+    the invisible joiners ZWJ and ZWNJ, which IDNA2003 silently deleted, and for Arabic-Indic digits mixed with
+    extended Arabic-Indic ones (RFC 5892 A.8, A.9); the middle dots IDNA2008 allows in context are kept (see
+    _contexto)."""
     host = unicodedata.normalize("NFKC", host.translate(_DOTS)).lower()
     host = unicodedata.normalize("NFC", host.translate(_DOTS))
     labels = []
@@ -97,6 +114,9 @@ def _idn_to_ascii(host: str) -> str:
                 if not (c == "-" or unicodedata.category(c)[0] in "LM" or unicodedata.category(c) == "Nd"
                         or _contexto(label, i)):
                     raise HostCharError(c)
+            mixed = _digits_mixed(label)
+            if mixed:
+                raise HostCharError(mixed, "which cannot be mixed with the other kind of Arabic-Indic digits")
             label = "xn--" + label.encode("punycode").decode("ascii")
         labels.append(label)
     return ".".join(labels)
@@ -113,27 +133,35 @@ def host_to_ascii(host: str) -> str:
     as browsers drop it for SNI and the certificate check: "https://example.com./" is example.com (with the dot,
     the certificate for example.com does not match). Raises ValueError with a message for the model when the host
     has a character a host name cannot contain (a soft hyphen, an invisible joiner, a symbol), naming it,
-    instead of letting Python's IDNA2003 codec delete or map it."""
+    instead of letting Python's IDNA2003 codec delete or map it, or an empty label ("example.com..")."""
     host = (host or "").strip().lower()
-    if host.isascii():
-        return host.rstrip(".")
-    try:
-        out = _idn_to_ascii(host)
-    except HostCharError as exc:
-        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it has {char_name(exc.char)}, "
-                         "which a hostname cannot contain") from None
-    except UnicodeError:
-        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname") from None
-    if len(out) > 253 or not all(len(label) <= 63 for label in out.split(".")):
-        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it is too long")
-    return out.rstrip(".")
+    out = host
+    if not host.isascii():
+        try:
+            out = _idn_to_ascii(host)
+        except HostCharError as exc:
+            raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it has {char_name(exc.char)}, "
+                             f"{exc.why}") from None
+        except UnicodeError:
+            raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname") from None
+        if len(out) > 253 or not all(len(label) <= 63 for label in out.split(".")):
+            raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it is too long")
+    out = _strip_root(out)
+    if out and "" in out.split("."):
+        raise ValueError(f"host '{_visible(host[:80])}' is not a valid hostname: it has an empty label")
+    return out
+
+
+def _strip_root(host: str) -> str:
+    """*host* without one trailing dot (the root): a second one is an empty label, kept for the caller to reject."""
+    return host[:-1] if host.endswith(".") else host
 
 
 def _idna2003(host: str) -> Optional[str]:
     """The ASCII form Python's own "idna" codec (IDNA2003, as http.client and getaddrinfo use it) gives a
     non-ASCII host, or None when it cannot encode it."""
     try:
-        return host.encode("idna").decode("ascii").lower().rstrip(".")
+        return _strip_root(host.encode("idna").decode("ascii").lower())
     except (UnicodeError, ValueError):
         return None
 
@@ -160,7 +188,7 @@ def to_ascii(host: str) -> str:
             host = _idn_to_ascii(host)
         except UnicodeError:
             pass
-    return host.rstrip(".")
+    return _strip_root(host)
 
 
 def normalize_domain(value: Any, name: str = "domain") -> str:
@@ -185,10 +213,10 @@ def normalize_domain(value: Any, name: str = "domain") -> str:
         try:
             host = _idn_to_ascii(host)
         except UnicodeError as exc:
-            what = (f": it has {char_name(exc.char)}, which a hostname cannot contain"
+            what = (f": it has {char_name(exc.char)}, {exc.why}"
                     if isinstance(exc, HostCharError) else "")
             raise ValueError(f"'{name}' entry '{_visible(shown)}' is not a valid hostname{what}") from None
-    host = host.rstrip(".")
+    host = _strip_root(host)
     if _IP_LITERAL.fullmatch(host):
         raise ValueError(ip)
     if host.startswith("www.") and host.count(".") >= 2:
@@ -266,6 +294,8 @@ class DomainScope:
         spelling compared with the included domains' own IDNA2003 spelling, so straße.de is in its own scope)."""
         raw = (host or "").strip().lower()
         primary = to_ascii(raw)
+        if "" in primary.split("."):  # an empty label ("example.com.."): no host the fetcher would contact
+            return not self.include
         old = None if raw.isascii() else _idna2003(raw)
         forms = [f for f in (primary, old) if f]
         if not forms:

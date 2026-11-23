@@ -264,6 +264,33 @@ class IdnHostTests(unittest.TestCase):
                 host_to_ascii(bad)
         with self.assertRaisesRegex(ValueError, r"U\+00AD \(soft hyphen\), which a hostname cannot contain"):
             normalize_domain("ex\u00adample.com", "exclude_domains")
+        # review #27: the long-vowel mark is of no script (Common), so it does not license the middle dot (RFC 5892
+        # A.7); Arabic-Indic and extended Arabic-Indic digits do not mix in one label (A.8, A.9)
+        self.assertTrue(host_to_ascii("\u30a2\u30fb\u30fc.jp").startswith("xn--"))
+        self.assertTrue(host_to_ascii("\u0628\u0661\u0662.eg").startswith("xn--"))
+        self.assertTrue(host_to_ascii("\u0628\u06f1\u06f2.ir").startswith("xn--"))
+        for bad, char in (("\u30fc\u30fb\u30fc.jp", "U+30FB"), ("\u0628\u0661\u06f2.eg", "U+0661"),
+                          ("\u0628\u06f2\u0661.ir", "U+06F2")):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError) as ctx:
+                    host_to_ascii(bad)
+                self.assertIn(f"not a valid hostname: it has {char}", str(ctx.exception))
+                with self.assertRaises(ValueError):
+                    normalize_domain(bad)
+
+    def test_empty_label_is_rejected(self):
+        # review #27: one trailing dot is the root; two (or a leading one) leave an empty label
+        for bad in ("example.com..", ".example.com", "example..com", "b\u00fccher.de.."):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "empty label"):
+                    host_to_ascii(bad)
+                with self.assertRaises(ValueError):
+                    normalize_domain(bad)
+                with self.assertRaises(FetchError) as ctx:
+                    validate_url(f"https://{bad}/")
+                self.assertEqual(ctx.exception.kind, "invalid_url")
+        self.assertEqual(normalize_domain("example.com."), "example.com")
+        self.assertFalse(DomainScope.of(include=["example.com"]).allows("https://example.com../"))
 
     def test_trailing_dot_host_is_fetched_without_it(self):
         self.assertEqual(validate_url("https://example.com./a")[1], "example.com")
