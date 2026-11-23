@@ -650,10 +650,14 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
             title_aliased = _aliased_names(names, title_text)
             aliased = [_aliased_names(names, p) for p in raw[s.index]] or [set()]
         spelled: Dict[int, Set[int]] = {}  # katakana word -> the passages (-1: the title) that spell it otherwise
+        in_word: Dict[int, Dict[int, float]] = {}  # katakana word -> passage -> its share in one page word
         if kana_names:
             texts = [(-1, title_text)] + list(enumerate(raw[s.index]))
+            page_words = {n: {_kana_fold(m.group()) for m in _KANA_WORD.finditer(unicodedata.normalize("NFKC", text))}
+                          for n, text in texts}
             for g, word in kana_names.items():
                 spelled[g] = {n for n, text in texts if _kana_spelled(word, text)}
+                in_word[g] = {n: max([_kana_share(word, w) for w in words] or [0.0]) for n, words in page_words.items()}
         best = 0.0
         found: Set[str] = set()
         for i in range(len(passages)):
@@ -663,11 +667,12 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
                 found |= {t for t in names if _has_term(t, window, False, name_stem)}
             shares = [sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
                       for g in groups]
+            # A katakana word counts by how much of it one katakana word of the page holds (_kana_share), not by its
+            # bigrams anywhere in the window (review #29: インデックスファンド does not spell インド).
             for g, where in spelled.items():
-                if where & {-1, i, i + 1}:
-                    shares[g] = 1.0
+                shares[g] = 1.0 if where & {-1, i, i + 1} else max(in_word[g].get(n, 0.0) for n in (-1, i, i + 1))
             score = sum(shares)
-            # A katakana word is found when most of its bigrams are (スカイツリー, not just ツリー) or the page
+            # A katakana word is found when a page word holds most of it (スカイツリー, not just ツリー) or the page
             # spells it another way (_kana_spelled).
             kana_found = any(shares[g] > 0.5 for g in kana_names)
             if (names or kana_names) and not (found or kana_found):
@@ -827,29 +832,41 @@ def _kana_spelled(word: str, text: str) -> bool:
     return any(_kana_form(form).search(text) for form in _KANA_FORMS.get(word, ()))
 
 
-# Before the abbreviation test: no long-vowel marks, and フ with a small vowel read as the H row (スマートフォン →
-# スマトホン, which スマホ abbreviates).
-_KANA_F_ROW = (("フア", "ハ"), ("フイ", "ヒ"), ("フエ", "ヘ"), ("フオ", "ホ"))
+def _kana_share(word: str, page_word: str) -> float:
+    """How much of the question's katakana *word* one katakana word of a page holds (both in their _kana_fold form):
+    all of it when the page word contains it (スカイツリータウン, インドカレー), the share of its bigrams when the page
+    word is a part of it (サーバ for サーバー: 2 of 3; ニンテンドー for ニンテンドースイッチ: 4 of 9), nothing
+    otherwise: a word that only begins the same (ディズニーシー for ディズニーランド, インドア for インドネシア) or holds
+    its letters scattered (インデックスファンド for インド) is another word."""
+    if word in page_word:
+        return 1.0
+    if len(page_word) >= 2 and page_word in word:
+        return (len(page_word) - 1) / (len(word) - 1)
+    return 0.0
 
 
-def _kana_skeleton(word: str) -> str:
-    word = word.replace("ー", "")
-    for f, h in _KANA_F_ROW:
-        word = word.replace(f, h)
-    return word
+# Common katakana abbreviations and the words they shorten. A short list, not a rule (review #29): a generic
+# "same beginning, the rest in order" test took スマイルホーム for スマホ, スペシャルインタビュー for スペイン and
+# イラストレーション for イラン.
+_KANA_ABBREVIATIONS = {
+    "スマホ": ("スマートフォン",), "パソコン": ("パーソナルコンピューター", "パーソナルコンピュータ"),
+    "リモコン": ("リモートコントローラー", "リモートコントロール"), "エアコン": ("エアコンディショナー",),
+    "コンビニ": ("コンビニエンスストア",), "デジカメ": ("デジタルカメラ",), "アプリ": ("アプリケーション",),
+    "ファミレス": ("ファミリーレストラン",), "テレビ": ("テレビジョン",), "アニメ": ("アニメーション",),
+    "スーパー": ("スーパーマーケット",), "コスパ": ("コストパフォーマンス",), "パトカー": ("パトロールカー",),
+    "セクハラ": ("セクシャルハラスメント", "セクシュアルハラスメント"), "パワハラ": ("パワーハラスメント",),
+    "ワープロ": ("ワードプロセッサー", "ワードプロセッサ"), "アメフト": ("アメリカンフットボール",),
+    "エンタメ": ("エンターテインメント", "エンターテイメント"), "インフラ": ("インフラストラクチャー",),
+    "マスコミ": ("マスコミュニケーション",), "ゲーセン": ("ゲームセンター",), "メアド": ("メールアドレス",),
+}
+_KANA_ABBREVIATION_PAIRS = {(_kana_fold(short), _kana_fold(long))  # in their _kana_fold form
+                            for short, longs in _KANA_ABBREVIATIONS.items() for long in longs}
 
 
 def _kana_abbreviates(a: str, b: str) -> bool:
-    """Whether one of two katakana words (in their _kana_fold form) abbreviates the other: both start with the
-    same two letters, and the shorter one's letters (3+) appear in the longer one in order with letters left out
-    in between (スマホ ~ スマートフォン, パソコン ~ パーソナルコンピュータ; not スペース ~ スペイン, フライト ~ フランス, アメーバ
-    ~ アメリカ, ステキ ~ ステーキ, nor a word and its compound: インド ~ インドネシア, ウイルス ~ ウィルスキャン)."""
-    a, b = _kana_skeleton(a), _kana_skeleton(b)
-    short, long = (a, b) if len(a) < len(b) else (b, a)
-    if len(short) < 3 or len(short) == len(long) or short[:2] != long[:2] or long.startswith(short):
-        return False
-    rest = iter(long)
-    return all(c in rest for c in short)
+    """Whether one of two katakana words (in their _kana_fold form) is a listed abbreviation of the other
+    (_KANA_ABBREVIATIONS: スマホ ~ スマートフォン, パソコン ~ パーソナルコンピュータ, either way)."""
+    return (a, b) in _KANA_ABBREVIATION_PAIRS or (b, a) in _KANA_ABBREVIATION_PAIRS
 
 
 @functools.lru_cache(maxsize=128)

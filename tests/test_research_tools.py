@@ -240,6 +240,12 @@ class TextTests(unittest.TestCase):
                 # review #28: an abbreviation keeps the rest of the word in order, not just its first two letters
                 ("スペイン", "スペースの都合で省略します。"), ("フランス", "東京からフライトで13時間。"),
                 ("アメリカ", "アメーバ状に広がる。"), ("インド", "詳しくはオンラインで。"),
+                # review #29: abbreviations come from a short list, so a word that only begins the same and has the
+                # abbreviation's letters in order is no abbreviation
+                ("イラン", "イラストレーション人口"), ("スイス", "スイミングスクールの月謝"),
+                ("スペイン", "スペシャルインタビュー"), ("スペイン", "スペースインベーダー"), ("インド", "インサイドレポート"),
+                ("インド", "インデックスファンド"), ("インドネシア", "インドア派"), ("テレビ", "テレワークビデオ"),
+                ("スマホ", "スマイルホーム"), ("ディズニーランド", "東京ディズニーシー"),
                 # aliases are whole Latin words
                 ("パソコン", "UPCコードを読む"), ("テレビ", "TVerで見逃し配信"), ("パソコン", "ＰＣＲ検査を受けた")):
             self.assertFalse(spelled(word, text), f"{word} in {text}")
@@ -255,7 +261,9 @@ class TextTests(unittest.TestCase):
                 ("スイッチ", "ニンテンドー・スイッチ"),
                 # an abbreviation, either way (ホ is read in フォ)
                 ("スマートフォン", "スマホの電池"), ("スマホ", "スマートフォンの寿命"),
-                ("パーソナルコンピュータ", "パソコンの寿命"),
+                ("パーソナルコンピュータ", "パソコンの寿命"), ("パソコン", "パーソナルコンピューターの歴史"),
+                ("リモコン", "リモートコントローラーの電池"), ("コンビニ", "コンビニエンスストアの店舗数"),
+                ("デジタルカメラ", "デジカメの選び方"), ("アプリ", "アプリケーションの更新"), ("ファミレス", "ファミリーレストラン"),
                 # emphasis katakana, in hiragana or kanji with any ending
                 ("キレイ", "きれいな肌"), ("キレイ", "部屋を綺麗に保つ"), ("オススメ", "おすすめの電子レンジ"),
                 ("イライラ", "いらいらを抑える"), ("カワイイ", "可愛い猫"), ("ステキ", "素敵な服"),
@@ -278,6 +286,33 @@ class TextTests(unittest.TestCase):
         self.assertFalse(on_topic(coverage("イタリアの首都はどこ？", "作家の本", books)))
         tv = "ＴＶの視聴時間は1日平均3時間で、若い世代ほど短い傾向がある。" * 2
         self.assertTrue(on_topic(coverage("テレビの視聴時間は？", "視聴時間の調査", tv)))
+
+        # Review #29: a katakana word's bigrams count only inside one katakana word of the page, and that word must
+        # hold it, or be a part of it holding most of it. Bigrams from two words, or a word that only begins the
+        # same, are another word.
+        from fresh_web.research import _kana_share
+        for word, page_word, share in (("インド", "インド", 1.0), ("インド", "インドカレー", 1.0),
+                                       ("スカイツリー", "スカイツリータウン", 1.0), ("サーバー", "サーバ", 2 / 3),
+                                       ("ニンテンドースイッチ", "ニンテンドー", 4 / 9), ("インド", "インデックスファンド", 0.0),
+                                       ("インドネシア", "インドア", 0.0), ("ディズニーランド", "ディズニーシー", 0.0),
+                                       ("イラン", "イラストレーション", 0.0), ("スイス", "スイミングスクール", 0.0)):
+            self.assertAlmostEqual(_kana_share(_kana_fold(word), _kana_fold(page_word)), share, msg=(word, page_word))
+        fill ="この記事は編集部が作成しました。掲載時点の情報に基づいています。"
+        for question, title, text in (
+                ("インドの経済成長率", "インデックスファンドと経済成長率",
+                 "経済成長率が高い国に投資するならインデックスファンドが有効です。米国の経済成長率は2025年に2.1%でした。"),
+                ("ディズニーランドの入場料", "東京ディズニーシーのチケット料金",
+                 "東京ディズニーシーの入場料は大人7900円からです。チケットは公式サイトで購入できます。"),
+                ("スペインの首都はどこですか", "スペシャルインタビュー：首都圏の未来",
+                 "首都圏の再開発について専門家に聞いたスペシャルインタビューです。首都の交通網は今後十年で大きく変わります。"),
+                ("イランの人口", "イラストレーション人口調査", "日本のイラストレーション人口は増え続けており、プロの人口は約3万人と推定されます。"),
+                ("スイスの物価", "スイミングスクールの物価高", "物価高の影響でスイミングスクールの月謝が値上がりしています。物価上昇率は3%に達しました。")):
+            self.assertFalse(on_topic(coverage(question, title, (text + fill) * 2)), question)
+        for question, title, text in (
+                ("コロナウイルスの症状", "新型コロナウィルス感染症の症状", "新型コロナウィルス感染症の主な症状は発熱、せき、のどの痛み、倦怠感です。"),
+                ("スマホの普及率", "スマートフォンの普及率", "スマートフォンの世帯普及率は90.6%となり、初めて9割を超えた。"),
+                ("サーバーの選び方", "選定ガイド", "サーバの選び方：用途とスペック、予算で選ぶのが基本です。")):
+            self.assertTrue(on_topic(coverage(question, title, (text + fill) * 2)), question)
 
     def test_polish_names_inflect(self):
         def coverage(question, title, text):
