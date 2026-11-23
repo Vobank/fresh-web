@@ -838,7 +838,7 @@ class FormatTests(unittest.TestCase):
 
     def test_tool_schemas_are_well_formed(self):
         names = [t["name"] for t in TOOLS]
-        self.assertEqual(names, ["web_search", "web_read", "web_research"])
+        self.assertEqual(names, ["web_search", "web_read", "web_research", "package_intel"])
         for t in TOOLS:
             self.assertEqual(t["inputSchema"]["type"], "object")
             self.assertFalse(t["inputSchema"]["additionalProperties"])

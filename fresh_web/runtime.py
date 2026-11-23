@@ -22,6 +22,8 @@ class Runtime:
         c = self.config
         self.cache = DiskCache(c.cache_dir, c.cache_enabled, c.cache_max_mb)
         self.limiter = HostRateLimiter(c.host_interval)
+        # package_intel's API hosts (OSV.dev, registries) are paced on their own: at most 10 requests per second each.
+        self.pkg_limiter = HostRateLimiter(min(c.host_interval, 0.1))
         self.robots = RobotsPolicy(self.cache, c.respect_robots)
         self.fetcher = Fetcher(c, self.limiter, NetGuard(c.allow_private), robots_check=self.robots.check)
         self.robots.fetcher = self.fetcher

@@ -4,6 +4,7 @@
     python -m fresh_web search "query" --kind news --freshness day
     python -m fresh_web read https://example.com --max-chars 4000
     python -m fresh_web research "question" --freshness week
+    python -m fresh_web packages path/to/project  # dependency vulnerabilities and versions
     python -m fresh_web doctor               # check Python, cache dir and each backend
     python -m fresh_web clear-cache
 """
@@ -125,6 +126,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--kind", default="auto", choices=["auto", "web", "news", "tech"])
     p.add_argument("--max-chars", type=int, default=9000)
     _domain_args(p)
+    p = sub.add_parser("packages", help="run package_intel on a project directory or dependency file")
+    p.add_argument("path")
+    p.add_argument("--no-registry", action="store_true", help="OSV.dev only")
+    p.add_argument("--max-lookups", type=int, default=100)
+    p.add_argument("--max-chars", type=int, default=12000)
     sub.add_parser("doctor", help="check configuration and backend reachability")
     sub.add_parser("clear-cache", help="delete the on-disk cache")
     args = parser.parse_args(argv)
@@ -159,6 +165,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif command == "read":
         tool_args = {"url": args.url, "max_chars": args.max_chars, "start": args.start, "links": args.links}
         text, err = call_tool(rt, "web_read", tool_args)
+    elif command == "packages":
+        import os
+
+        tool_args = {"path": os.path.abspath(args.path), "registry": not args.no_registry,
+                     "max_lookups": args.max_lookups, "max_chars": args.max_chars}
+        text, err = call_tool(rt, "package_intel", tool_args)
     else:
         tool_args = {"question": args.question, "freshness": args.freshness, "max_sources": args.max_sources,
                      "kind": args.kind, "max_chars": args.max_chars}
