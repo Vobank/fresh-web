@@ -158,7 +158,7 @@ accents, "how does X work", Chinese and Japanese without spaces, Arabic articles
 and names made of common words (La Liga, Die Hard). The real pipeline runs on them with a fake search engine and reader.
 
 The relevance rules were developed on that benchmark, so it alone would flatter them. A second, **held-out set**
-(now 78 questions in the same 14 languages, 158 pages) was written by a reviewer after the first round of tuning, to
+(now 87 questions in the same 14 languages, 176 pages) was written by a reviewer after the first round of tuning, to
 catch rules that only fit the benchmark's cases: names that look like other names or words (Indiana / India,
 Colombia / Colombo), titles made of common words, hyphenated names (Wi-Fi, GPT-5). **It is not untouched:** its first
 measurement showed overfitting, and four rules were then narrowed with it in view (no stem rule for names, the German
@@ -167,16 +167,18 @@ four probe questions (USA vs India, dark matter, the mean in Excel, a volleyball
 changed again to handle them; a third added four more (two Japanese katakana names, a Nintendo console, a Polish
 city in the genitive), handled by treating katakana words as names and letting Polish names inflect; a fourth added
 thirteen (Japanese loanwords a page spells in hiragana, another katakana variant, half in kanji or as PC, and Polish
-names in other cases, Kolumbia next to Columbus), handled by matching those spellings and Polish case endings. Every change was made for a reason that holds in general, but the held-out figures are
+names in other cases, Kolumbia next to Columbus), handled by matching those spellings and Polish case endings; a fifth
+found that those spellings matched names inside ordinary Japanese text (オランダ in 読んだ) and added nine probes,
+handled by matching other spellings only as whole words, hiragana and kanji forms only from a short list. Every change was made for a reason that holds in general, but the held-out figures are
 therefore somewhat optimistic too; the first measurement below is the one taken before the set influenced any rule.
 
-| Measure | Benchmark (143 pages) | Held-out, first measurement (57 questions) | Held-out now (78 questions) |
+| Measure | Benchmark (143 pages) | Held-out, first measurement (57 questions) | Held-out now (87 questions) |
 |---|---|---|---|
-| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % | 90.6 % | 95.2 % |
-| Off-topic filter recall (off-topic pages dropped) | 87.3 % | 50.9 % | 76.9 % |
-| On-topic pages kept | 95.5 % | 94.9 % | 96.2 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % | 95.6 % | 96.2 % |
-| Hit@1 (best passage contains an answer) | 100 % | 94.7 % | 96.2 % |
+| Off-topic filter precision (dropped pages that were off-topic) | 92.3 % | 90.6 % | 95.8 % |
+| Off-topic filter recall (off-topic pages dropped) | 87.3 % | 50.9 % | 79.3 % |
+| On-topic pages kept | 95.5 % | 94.9 % | 96.6 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 94.3 % | 95.6 % | 96.6 % |
+| Hit@1 (best passage contains an answer) | 100 % | 94.7 % | 96.6 % |
 
 The low held-out recall is the realistic figure: the filter still lets through many off-topic pages that share most of
 the question's words (a dark-energy page for "Who discovered dark matter?").
