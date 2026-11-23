@@ -1,4 +1,4 @@
-"""The offline research-relevance benchmark (python -m fresh_web.bench): bench/relevance and bench/holdout.
+"""The offline research-relevance benchmark (python -m fresh_web.bench): bench/relevance, bench/holdout, bench/probes.
 
 The thresholds sit just below what the current algorithm measures (one more miss of each kind still
 passes), so an improvement needs no change here and a regression fails. When the algorithm gets better,
@@ -55,6 +55,7 @@ class BenchDataTests(unittest.TestCase):
     def setUpClass(cls):
         cls.questions = bench.load()
         cls.holdout = bench.load(bench.HOLDOUT_DIR)
+        cls.probes = bench.load(bench.PROBES_DIR)
 
     def test_every_language_is_covered(self):
         langs = {q["lang"] for q in self.questions}
@@ -65,15 +66,16 @@ class BenchDataTests(unittest.TestCase):
         self.assertEqual({q["lang"] for q in self.holdout}, LANGUAGES)
         self.assertGreaterEqual(len(self.holdout), 50)
 
-    def _check_pages(self, questions, min_pages, min_chars, tags, ids, urls):
+    def _check_pages(self, questions, min_pages, min_chars, tags, ids, urls, max_pages=5):
         for q in questions:
             self.assertNotIn(q["id"], ids)
             ids.add(q["id"])
             self.assertTrue(q["question"].strip(), q["id"])
             if tags:
                 self.assertTrue(q.get("tags"), q["id"])
-            self.assertTrue(min_pages <= len(q["pages"]) <= 5, q["id"])
-            self.assertTrue(any(p["on_topic"] for p in q["pages"]), q["id"])
+            self.assertTrue(min_pages <= len(q["pages"]) <= max_pages, q["id"])
+            if min_pages > 1:
+                self.assertTrue(any(p["on_topic"] for p in q["pages"]), q["id"])
             for p in q["pages"]:
                 where = f"{q['id']}: {p['url']}"
                 self.assertNotIn(p["url"], urls, where)
@@ -93,6 +95,11 @@ class BenchDataTests(unittest.TestCase):
         self._check_pages(self.holdout, 2, 200, False, ids, urls)
         for q in self.holdout:
             self.assertTrue(any(not p["on_topic"] for p in q["pages"]), q["id"])
+        # The probes are one page each, on- or off-topic (review #28).
+        self._check_pages(self.probes, 1, 200, False, ids, urls, max_pages=1)
+        self.assertGreaterEqual(len(self.probes), 60)
+        self.assertTrue(any(q["pages"][0]["on_topic"] for q in self.probes))
+        self.assertTrue(any(not q["pages"][0]["on_topic"] for q in self.probes))
 
 
 class BenchThresholdTests(unittest.TestCase):
@@ -103,6 +110,7 @@ class BenchThresholdTests(unittest.TestCase):
                 mock.patch.object(socket, "getaddrinfo", _no_network):
             cls.summary, cls.rows = bench.run()
             cls.holdout_summary, cls.holdout_rows = bench.run(bench.HOLDOUT_DIR)
+            cls.probes_summary, cls.probes_rows = bench.run(bench.PROBES_DIR)
 
     def _check(self, summary, minimum, name):
         for metric, floor in minimum.items():
@@ -118,6 +126,7 @@ class BenchThresholdTests(unittest.TestCase):
     def test_every_page_is_judged(self):
         self.assertEqual(self.summary["pages"], sum(len(q["pages"]) for q in bench.load()))
         self.assertEqual(self.holdout_summary["pages"], sum(len(q["pages"]) for q in bench.load(bench.HOLDOUT_DIR)))
+        self.assertEqual(self.probes_summary["pages"], sum(len(q["pages"]) for q in bench.load(bench.PROBES_DIR)))
 
     def test_report_and_json_output(self):
         report = bench.report(self.summary, self.rows, verbose=True)
@@ -131,6 +140,7 @@ class BenchThresholdTests(unittest.TestCase):
         self.assertIn(b'"recall_at_3"', out)
         self.assertIn(b'"benchmark"', out)
         self.assertIn(b'"held-out"', out)
+        self.assertIn(b'"probes"', out)
         with mock.patch("sys.stdout", new=mock.Mock(buffer=io.BytesIO())) as stdout:
             self.assertEqual(bench.main(["--set", "held-out", "--lang", "ko"]), 0)
         out = stdout.buffer.getvalue().decode("utf-8")

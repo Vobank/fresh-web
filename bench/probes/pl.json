@@ -1,0 +1,101 @@
+{
+ "lang": "pl",
+ "questions": [
+  {
+   "id": "probe-p1",
+   "question": "Ile mieszkańców ma Gdańsk?",
+   "note": "Gdańsk nom q / gen page",
+   "pages": [
+    {
+     "url": "https://probe-p1.example/p0",
+     "title": "Ludność",
+     "on_topic": true,
+     "text": "Gdańska liczba mieszkańców w 2024 roku wynosiła około 486 tysięcy według GUS.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.",
+     "golden": "Gdańska liczba mieszkańców w 2024 roku wynosiła około 486 tysięcy według GUS"
+    }
+   ]
+  },
+  {
+   "id": "probe-p2",
+   "question": "Jaka jest populacja Gdańska?",
+   "note": "Gdańska q / Gdynia page",
+   "pages": [
+    {
+     "url": "https://probe-p2.example/p0",
+     "title": "Populacja Gdyni",
+     "on_topic": false,
+     "text": "Populacja Gdyni w 2024 roku wynosiła około 240 tysięcy osób według danych GUS.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony."
+    }
+   ]
+  },
+  {
+   "id": "probe-p3",
+   "question": "Ile mieszkańców ma Kraków?",
+   "note": "Kraków",
+   "pages": [
+    {
+     "url": "https://probe-p3.example/p0",
+     "title": "Ludność Krakowa",
+     "on_topic": true,
+     "text": "W Krakowie mieszka około 800 tysięcy mieszkańców, to drugie miasto w Polsce.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.",
+     "golden": "W Krakowie mieszka około 800 tysięcy mieszkańców, to drugie miasto w Polsce"
+    }
+   ]
+  },
+  {
+   "id": "probe-p4",
+   "question": "Ile wynosi płaca minimalna w Niemczech?",
+   "note": "w Niemczech / Niemcy",
+   "pages": [
+    {
+     "url": "https://probe-p4.example/p0",
+     "title": "Płaca minimalna 2026",
+     "on_topic": true,
+     "text": "Niemcy: płaca minimalna wynosi od 2026 roku 13,90 euro brutto za godzinę.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.",
+     "golden": "Niemcy: płaca minimalna wynosi od 2026 roku 13,90 euro brutto za godzinę"
+    }
+   ]
+  },
+  {
+   "id": "probe-p5",
+   "question": "Co warto zobaczyć w Pradze?",
+   "note": "w Pradze / Praga",
+   "pages": [
+    {
+     "url": "https://probe-p5.example/p0",
+     "title": "Praga – przewodnik",
+     "on_topic": true,
+     "text": "Praga: warto zobaczyć Hradczany, Most Karola i Stare Miasto.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.",
+     "golden": "Praga: warto zobaczyć Hradczany, Most Karola i Stare Miasto"
+    }
+   ]
+  },
+  {
+   "id": "probe-p6",
+   "question": "Jakie są ceny paliwa we Włoszech?",
+   "note": "we Włoszech / Włochy",
+   "pages": [
+    {
+     "url": "https://probe-p6.example/p0",
+     "title": "Ceny paliwa w Europie",
+     "on_topic": true,
+     "text": "Włochy: ceny paliwa wynoszą około 1,85 euro za litr benzyny.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.",
+     "golden": "Włochy: ceny paliwa wynoszą około 1,85 euro za litr benzyny"
+    }
+   ]
+  },
+  {
+   "id": "probe-p7",
+   "question": "Ile kosztuje benzyna w Polsce?",
+   "note": "w Polsce vs Polski Fiat",
+   "pages": [
+    {
+     "url": "https://probe-p7.example/p0",
+     "title": "Historia motoryzacji",
+     "on_topic": false,
+     "text": "Polski Fiat 126p kosztował w 1975 roku 69 tysięcy złotych, benzyna była tania.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony."
+    }
+   ]
+  }
+ ]
+}

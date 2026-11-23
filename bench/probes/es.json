@@ -1,0 +1,32 @@
+{
+ "lang": "es",
+ "questions": [
+  {
+   "id": "probe-s1",
+   "question": "¿Cuál es la capital de Australia?",
+   "note": "capital Australia",
+   "pages": [
+    {
+     "url": "https://probe-s1.example/p0",
+     "title": "Capitales",
+     "on_topic": true,
+     "text": "Canberra es la capital de Australia desde 1913.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.",
+     "golden": "Canberra es la capital de Australia desde 1913"
+    }
+   ]
+  },
+  {
+   "id": "probe-s2",
+   "question": "¿Cuántos habitantes tiene Madrid?",
+   "note": "Madrid vs Barcelona",
+   "pages": [
+    {
+     "url": "https://probe-s2.example/p0",
+     "title": "Ciudades",
+     "on_topic": false,
+     "text": "Barcelona tiene 1,6 millones de habitantes.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante.\n\nEste artículo fue preparado por la redacción. Refleja la información disponible en el momento de su publicación y puede revisarse más adelante."
+    }
+   ]
+  }
+ ]
+}

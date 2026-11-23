@@ -1,0 +1,59 @@
+{
+ "lang": "en",
+ "questions": [
+  {
+   "id": "probe-e1",
+   "question": "What is the population of Tokyo?",
+   "note": "Tokyo vs Japan",
+   "pages": [
+    {
+     "url": "https://probe-e1.example/p0",
+     "title": "Demographics",
+     "on_topic": false,
+     "text": "The population of Japan is about 124 million people.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later."
+    }
+   ]
+  },
+  {
+   "id": "probe-e2",
+   "question": "When was the Eiffel Tower built?",
+   "note": "Eiffel built",
+   "pages": [
+    {
+     "url": "https://probe-e2.example/p0",
+     "title": "Landmarks",
+     "on_topic": true,
+     "text": "The Eiffel Tower was constructed between 1887 and 1889 for the World's Fair.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.",
+     "golden": "The Eiffel Tower was constructed between 1887 and 1889 for the World's Fair"
+    }
+   ]
+  },
+  {
+   "id": "probe-e3",
+   "question": "What is the capital of Australia?",
+   "note": "Australia vs Austria",
+   "pages": [
+    {
+     "url": "https://probe-e3.example/p0",
+     "title": "Capitals",
+     "on_topic": false,
+     "text": "Austria's capital is Vienna, a city on the Danube.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later."
+    }
+   ]
+  },
+  {
+   "id": "probe-e4",
+   "question": "Who founded Microsoft?",
+   "note": "Microsoft founder",
+   "pages": [
+    {
+     "url": "https://probe-e4.example/p0",
+     "title": "History",
+     "on_topic": true,
+     "text": "Bill Gates and Paul Allen founded Microsoft in 1975 in Albuquerque.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.\n\nThis article was written by the editorial team. It reflects what was known when it was published and may be revised later.",
+     "golden": "Bill Gates and Paul Allen founded Microsoft in 1975 in Albuquerque"
+    }
+   ]
+  }
+ ]
+}

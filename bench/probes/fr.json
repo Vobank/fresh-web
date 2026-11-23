@@ -1,0 +1,33 @@
+{
+ "lang": "fr",
+ "questions": [
+  {
+   "id": "probe-f1",
+   "question": "Quelle est la population de Lyon ?",
+   "note": "Lyon population",
+   "pages": [
+    {
+     "url": "https://probe-f1.example/p0",
+     "title": "Villes",
+     "on_topic": true,
+     "text": "Lyon compte environ 520 000 habitants, sa population augmente.\n\nCet article a été rédigé par la rédaction. Il reflète les informations disponibles au moment de la publication et pourra être révisé plus tard.",
+     "golden": "Lyon compte environ 520 000 habitants, sa population augmente"
+    }
+   ]
+  },
+  {
+   "id": "probe-f2",
+   "question": "Quand a été construite la tour Eiffel ?",
+   "note": "tour Eiffel",
+   "pages": [
+    {
+     "url": "https://probe-f2.example/p0",
+     "title": "Monuments",
+     "on_topic": true,
+     "text": "La tour Eiffel a été construite de 1887 à 1889.\n\nCet article a été rédigé par la rédaction. Il reflète les informations disponibles au moment de la publication et pourra être révisé plus tard.\n\nCet article a été rédigé par la rédaction. Il reflète les informations disponibles au moment de la publication et pourra être révisé plus tard.",
+     "golden": "La tour Eiffel a été construite de 1887 à 1889"
+    }
+   ]
+  }
+ ]
+}

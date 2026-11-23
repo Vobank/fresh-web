@@ -1,0 +1,46 @@
+{
+ "lang": "de",
+ "questions": [
+  {
+   "id": "probe-d1",
+   "question": "Wie hoch ist die Mehrwertsteuer in Österreich?",
+   "note": "Österreich MwSt",
+   "pages": [
+    {
+     "url": "https://probe-d1.example/p0",
+     "title": "Steuern",
+     "on_topic": true,
+     "text": "Mehrwertsteuer Österreich: Der Normalsatz beträgt 20 Prozent.\n\nDieser Artikel wurde von der Redaktion verfasst. Er gibt den Stand zum Zeitpunkt der Veröffentlichung wieder und kann später überarbeitet werden.",
+     "golden": "Mehrwertsteuer Österreich: Der Normalsatz beträgt 20 Prozent"
+    }
+   ]
+  },
+  {
+   "id": "probe-d2",
+   "question": "Wann wurde die Berliner Mauer gebaut?",
+   "note": "Berliner Mauer",
+   "pages": [
+    {
+     "url": "https://probe-d2.example/p0",
+     "title": "Geschichte",
+     "on_topic": true,
+     "text": "Die Mauer in Berlin wurde ab dem 13. August 1961 errichtet.\n\nDieser Artikel wurde von der Redaktion verfasst. Er gibt den Stand zum Zeitpunkt der Veröffentlichung wieder und kann später überarbeitet werden.",
+     "golden": "Die Mauer in Berlin wurde ab dem 13"
+    }
+   ]
+  },
+  {
+   "id": "probe-d3",
+   "question": "Wie viele Einwohner hat München?",
+   "note": "München vs Berlin",
+   "pages": [
+    {
+     "url": "https://probe-d3.example/p0",
+     "title": "Großstädte",
+     "on_topic": false,
+     "text": "Berlin hat rund 3,7 Millionen Einwohner und ist die größte Stadt Deutschlands.\n\nDieser Artikel wurde von der Redaktion verfasst. Er gibt den Stand zum Zeitpunkt der Veröffentlichung wieder und kann später überarbeitet werden."
+    }
+   ]
+  }
+ ]
+}

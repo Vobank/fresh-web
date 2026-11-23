@@ -2,20 +2,23 @@
 
 Runs the real ``run_research`` pipeline (candidate picking, off-topic filter, BM25 passage scoring and
 selection) on recorded questions and pages, with a fake search engine and reader instead of the network.
-Two sets are evaluated:
+Three sets are evaluated:
 
 - the benchmark, ``bench/relevance/*.json``: the cases the relevance rules were developed on;
-- the held-out set, ``bench/holdout/*.json``: questions written by a reviewer and never used to tune the
-  rules, so a rule that only fits the benchmark shows up as a gap between the two.
+- the held-out set, ``bench/holdout/*.json``: questions written by reviewers to check the rules; later rules were
+  tuned on its misses too, so it is no longer untouched;
+- the probes, ``bench/probes/*.json``: one page per question (on- or off-topic) from a later reviewer's probes of
+  the katakana and Polish name rules; a question may have only an off-topic page.
 
 For each set it prints:
 
 - off-topic filter precision and recall (the positive class is "page dropped as off-topic"),
 - golden recall@3: the share of the answer passages labelled for each question that are among the three
-  best-scored passages of the brief, and hit@1 (the best passage contains an answer),
+  best-scored passages of the brief, and hit@1 (the best passage contains an answer), both over the questions
+  that have an on-topic page,
 - the same per language and per hard-case tag, and the total time.
 
-    python -m fresh_web.bench                  # summary tables of both sets
+    python -m fresh_web.bench                  # summary tables of all sets
     python -m fresh_web.bench -v               # also every miss: wrongly filtered pages, golden passages not in the top 3
     python -m fresh_web.bench --json           # machine-readable result
     python -m fresh_web.bench --lang ru        # one language
@@ -41,7 +44,8 @@ from .search import SearchOutcome, SearchResult
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "bench" / "relevance"
 HOLDOUT_DIR = Path(__file__).resolve().parent.parent / "bench" / "holdout"
-SETS = {"benchmark": DATA_DIR, "held-out": HOLDOUT_DIR}
+PROBES_DIR = Path(__file__).resolve().parent.parent / "bench" / "probes"
+SETS = {"benchmark": DATA_DIR, "held-out": HOLDOUT_DIR, "probes": PROBES_DIR}
 TOP_K = 3
 
 
@@ -184,14 +188,15 @@ def summarize(rows: Sequence[QuestionResult]) -> Dict[str, float]:
     fp = sum(r.dropped_on for r in rows)
     fn = sum(r.kept_off for r in rows)
     on = sum(r.kept_on + r.dropped_on for r in rows)
+    answered = [r for r in rows if r.goldens]  # questions with an on-topic page
     return {
         "questions": len(rows),
         "pages": sum(r.kept_on + r.dropped_on + r.dropped_off + r.kept_off for r in rows),
         "filter_precision": _ratio(tp, tp + fp),
         "filter_recall": _ratio(tp, tp + fn),
         "on_topic_kept": _ratio(on - fp, on),
-        "recall_at_3": sum(r.recall_at_k for r in rows) / len(rows) if rows else 1.0,
-        "hit_at_1": _ratio(sum(r.hit1 for r in rows), len(rows)),
+        "recall_at_3": sum(r.recall_at_k for r in answered) / len(answered) if answered else 1.0,
+        "hit_at_1": _ratio(sum(r.hit1 for r in answered), len(answered)),
         "seconds": sum(r.seconds for r in rows),
     }
 
