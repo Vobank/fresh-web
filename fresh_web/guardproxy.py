@@ -389,7 +389,9 @@ class GuardProxy:
                 interim += 1
                 if interim > 8:
                     raise _TooManyInterim()
-                if not self._send(client, ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")):
+                # hygiene: an interim head goes on without Connection / Upgrade (never a real upgrade here)
+                shown = [lines[0]] + [ln for ln in lines[1:] if ln.partition(":")[0].strip().lower() not in _HOP_BY_HOP]
+                if not self._send(client, ("\r\n".join(shown) + "\r\n\r\n").encode("latin-1")):
                     return
                 buf = resp_rest
                 while b"\r\n\r\n" not in buf:

@@ -454,24 +454,105 @@ class ProxyPolicyTests(unittest.TestCase):
         flood = [("public.test", 80, "/x", 502, "interim-flood")]
         self.assertIs(_page_host_check("http://public.test/x", flood)[1], False)
         self.assertIs(_page_host_check("http://public.test/x", [("public.test", 80, "/x", 502, "proxy")])[1], True)
-        for host in ("site.app", "x.web.app", "x.pages.dev", "a.workers.dev", "a.fly.dev"):
+        for host in ("site.app", "x.web.app", "x.pages.dev", "a.workers.dev", "a.fly.dev", "a.foo", "a.new", "a.bank",
+                     "a.insurance", "a.day", "a.esq", "a.mov", "a.zip", "a.nexus", "a.phd", "a.prof", "a.boo",
+                     "a.rsvp"):
             problem, transient = _page_host_check(f"http://{host}/", [])
             self.assertIn("HSTS", problem)
             self.assertIs(transient, False)
         self.assertIsNone(_page_host_check("http://site.test/", [])[1])
 
     def test_the_head_deadline_bounds_a_slowly_dripping_head(self):
-        from fresh_web.guardproxy import _read_head
+        from fresh_web.guardproxy import _Refused, _read_head
 
         a, b = socket.socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
         a.settimeout(30)
+        stop = threading.Event()
+
+        def drip():
+            while not stop.is_set():
+                try:
+                    b.sendall(b"x")  # never a blank line
+                except OSError:
+                    return
+                stop.wait(0.1)
+
+        threading.Thread(target=drip, daemon=True).start()
+        self.addCleanup(stop.set)
         start = time.monotonic()
-        with self.assertRaises(Exception):
+        with self.assertRaises(_Refused) as ctx:
             _read_head(a, time.monotonic() + 0.5)
+        self.assertEqual(ctx.exception.status, 408)
         self.assertLess(time.monotonic() - start, 3)
         self.assertEqual(a.gettimeout(), 30)
+
+    def test_the_forward_path_interim_loop_has_a_per_read_deadline(self):
+        class Dripper(RawServer):
+            def _serve(self):
+                while True:
+                    try:
+                        conn, _ = self.sock.accept()
+                    except OSError:
+                        return
+                    with conn:
+                        try:
+                            conn.recv(4096)
+                            conn.sendall(b"HTTP/1.1 103 Early Hints\r\n\r\n")
+                            for _ in range(100):  # the final head never completes
+                                conn.sendall(b"X")
+                                time.sleep(0.1)
+                        except OSError:
+                            pass
+
+        with _closing(Dripper(b"")) as srv:
+            proxy = GuardProxy(FakeGuard(srv.addr), idle_timeout=1).start()
+            self.addCleanup(proxy.stop)
+            start = time.monotonic()
+            s, _head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+            read_all(s)
+            s.close()
+            self.assertLess(time.monotonic() - start, 5)
+            self.assertEqual(proxy.outcomes, [("public.test", 80, "/x", 502, "proxy")])
+
+    def test_nine_interim_101s_are_a_flood_and_forwarded_interim_heads_lose_upgrade(self):
+        sw = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+        final = b"HTTP/1.1 200 X\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+        with _closing(RawServer(sw * 9 + final)) as srv:
+            proxy = GuardProxy(FakeGuard(srv.addr), idle_timeout=5).start()
+            self.addCleanup(proxy.stop)
+            s, _head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+            read_all(s)
+            s.close()
+            self.assertEqual(proxy.outcomes, [("public.test", 80, "/x", 502, "interim-flood")])
+        with _closing(RawServer(sw + final)) as srv:
+            proxy = GuardProxy(FakeGuard(srv.addr), idle_timeout=5).start()
+            self.addCleanup(proxy.stop)
+            s, head = exchange(proxy.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+            body = head + read_all(s)
+            s.close()
+            self.assertIn(b"101", body)
+            self.assertNotIn(b"websocket", body.lower())
+            self.assertEqual(body.lower().count(b"connection:"), 1)  # only the final head's Connection: close
+
+    def test_a_connect_is_not_the_plain_http_document_request(self):
+        for url, host, port in (("http://x.test/", "x.test", 80), ("http://x.test:8080/", "x.test", 8080),
+                                ("http://x.dev:8080/", "x.dev", 8080), ("http://x.test/a", "x.test", 80),
+                                ("http://x.test:8080/a?b=1", "x.test", 8080)):
+            with self.subTest(url):
+                problem, transient = _page_host_check(url, [(host, port, "", 200, "upstream")], [(host, port, "")])
+                self.assertIn("HSTS", problem)
+                self.assertIs(transient, False)
+        # a real plain-http request alongside the tunnel is still judged on its own
+        host = "x.test"
+        self.assertEqual(_page_host_check("http://x.test:8080/", [(host, 8080, "", 200, "upstream"),
+                                                                  (host, 8080, "/", 200, "upstream")],
+                                          [(host, 8080, ""), (host, 8080, "/")]), ("", None))
+        self.assertIn("redirected", _page_host_check("http://x.test:8080/", [(host, 8080, "", 200, "upstream"),
+                                                                             (host, 8080, "/", 302, "upstream")])[0])
+        # https pages are unaffected
+        self.assertEqual(_page_host_check("https://x.test/", [(host, 443, "", 200, "upstream")]), ("", None))
 
     def test_the_proxys_error_page_starts_with_the_marker(self):
         from fresh_web.guardproxy import PROXY_MARKER

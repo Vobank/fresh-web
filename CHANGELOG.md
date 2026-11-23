@@ -66,7 +66,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     requests and WebSockets use CONNECT; more than 8 is deterministic) and records the final status, so `103` or `101`
     then `302` or `404` is a dropped render. The status line must be exactly three digits. The response head deadline
     bounds each read (worst case the deadline, not twice the idle timeout). Plain-http pages on HSTS-preloaded TLDs
-    (`.app`, `.dev`, `.page`) cannot be rendered (Chrome upgrades them internally): a deterministic, cached outcome. A render that added text but did not finish loading (time limit, unanswered request)
+    (`.app`, `.dev`, `.page`, plus `.foo`, `.new`, `.bank`, `.insurance`, `.day`, `.esq`, `.mov`, `.zip`, `.nexus`, `.phd`, `.prof`, `.boo`, `.rsvp`, each checked against Chromium's preload list) cannot be rendered (Chrome upgrades them internally): a deterministic, cached outcome. A `CONNECT` to the page's host and port is never read as the plain-http document request: an http page with only tunnels on record was loaded over https (HSTS on a non-default port) and fails closed, deterministically. Interim heads are forwarded without `Connection` / `Upgrade`. A render that added text but did not finish loading (time limit, unanswered request)
     gets the note "rendered page may be incomplete: ..." and is not cached. A finished render of an empty or
     near-empty page is a result (cached as "no more text"); only an unfinished one is transient. The shared-suffix
     list gained `gitlab.io`, `workers.dev`, `wordpress.com`, `onrender.com`, `fly.dev` and `glitch.me` (other shared

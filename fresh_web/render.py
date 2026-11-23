@@ -743,7 +743,10 @@ def _target_key(path_query: str) -> Tuple[str, str]:
     return unquote(path) or "/", unquote(query)
 
 
-_HSTS_PRELOADED_TLDS = ("app", "dev", "page")  # whole TLDs on Chrome's HSTS preload list (web.app, pages.dev, ...)
+# Whole TLDs on Chromium's HSTS preload list (policy public-suffix, include_subdomains; checked against
+# net/http/transport_security_state_static.json): web.app, pages.dev, ... Kept to TLDs verified there.
+_HSTS_PRELOADED_TLDS = ("app", "dev", "page", "foo", "new", "bank", "insurance", "day", "esq", "mov", "zip", "nexus",
+                        "phd", "prof", "boo", "rsvp")
 
 
 def _hsts_preloaded(host: str) -> bool:
@@ -761,6 +764,17 @@ def _page_host_check(url: str, outcomes: Sequence[Tuple[str, int, str, int, str]
         return "", None
     mine = [o for o in outcomes if _host_key(o[0]) == want and o[1] == port]
     mine_sent = [s for s in sent if _host_key(s[0]) == want and s[1] == port]
+    if parts.scheme == "http":
+        # A CONNECT (path "") is a tunnel, never the plain-http document request. Only tunnels for the page's host and
+        # port: the browser loaded it over https (HSTS keeps a non-default port: http://x.dev:8080/ is fetched as
+        # https://x.dev:8080/ by CONNECT to :8080), so the plain-http checks never saw the real document.
+        plain = [o for o in mine if o[2] != ""]
+        plain_sent = [s for s in mine_sent if s[2] != ""]
+        if not plain and not plain_sent and (mine or mine_sent):
+            return ("the browser upgraded the plain-http page to https (its host is on an HSTS-preloaded "
+                    "domain, or it upgraded the request); it cannot be rendered"), False
+        mine = plain
+        mine_sent = plain_sent
     if not mine and not mine_sent:
         if parts.scheme == "http":
             # Fail closed: nothing at all for the page's host and port. A browser that upgraded the plain-http URL to

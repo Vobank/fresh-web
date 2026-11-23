@@ -129,9 +129,11 @@ A render that added text but is incomplete in this way is returned with the note
 and is not cached either. A render that finished cleanly with an empty page is a result and is cached (only the
 navigation checks treat an empty DOM as unfinished). Interim 1xx responses (103 Early Hints, and 101 too: Upgrade is stripped from forwarded
 requests, WebSockets go through CONNECT) are skipped by the proxy, so the recorded status of the page is its final one;
-more than 8 in a row is a deterministic failure. Plain-http pages on HSTS-preloaded TLDs (`.app`, `.dev`, `.page`,
+more than 8 in a row is a deterministic failure. Plain-http pages on HSTS-preloaded TLDs (`.app`, `.dev`, `.page`, `.foo`, `.new`, `.bank`, `.insurance`, `.day`,
+`.esq`, `.mov`, `.zip`, `.nexus`, `.phd`, `.prof`, `.boo`, `.rsvp`, all verified as whole TLDs in Chromium's preload list,
 including `web.app`, `pages.dev`, `workers.dev`, `fly.dev`) cannot be rendered: Chrome upgrades them to https
-internally, so the proxy never sees the plain-http request. That outcome is deterministic and cached, not retried.
+internally, so the proxy never sees the plain-http request (a `CONNECT` to the page's host and port is not that request: an http
+page whose only records are tunnels was loaded over https, e.g. HSTS on a non-default port, and fails the same way). That outcome is deterministic and cached, not retried.
 Only clearly deterministic outcomes are cached for `FRESH_WEB_READ_TTL`. Outcomes that depend on this machine (no
 browser found, a proxy policy) are never cached, so installing a browser or removing a policy takes effect at once.
 
