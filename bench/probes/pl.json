@@ -96,6 +96,48 @@
      "text": "Polski Fiat 126p kosztował w 1975 roku 69 tysięcy złotych, benzyna była tania.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji i może zostać później uzupełniony."
     }
    ]
+  },
+  {
+   "id": "probe-p8",
+   "question": "Jaka jest populacja Gdańska?",
+   "note": "Gdańska q / Gdańsk page (review #29)",
+   "pages": [
+    {
+     "url": "https://probe-p8.example/p0",
+     "title": "Gdańsk",
+     "on_topic": true,
+     "text": "Gdańsk – populacja miasta wynosi około 486 tysięcy osób według GUS (2024).\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.",
+     "golden": "Gdańsk – populacja miasta wynosi około 486 tysięcy osób wedł"
+    }
+   ]
+  },
+  {
+   "id": "probe-p9",
+   "question": "Ile kosztuje bilet w Pradze?",
+   "note": "w Pradze q / Praga page (review #29)",
+   "pages": [
+    {
+     "url": "https://probe-p9.example/p0",
+     "title": "Praga: ceny biletów komunikacji",
+     "on_topic": true,
+     "text": "Praga: bilet 30-minutowy na komunikację miejską kosztuje 30 koron, dobowy 120 koron.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.",
+     "golden": "Praga: bilet 30-minutowy na komunikację miejską kosztuje 30 "
+    }
+   ]
+  },
+  {
+   "id": "probe-p10",
+   "question": "Ile kosztuje prąd w Polsce?",
+   "note": "w Polsce q / Polska page (review #29)",
+   "pages": [
+    {
+     "url": "https://probe-p10.example/p0",
+     "title": "Ceny prądu – Polska 2026",
+     "on_topic": true,
+     "text": "Polska: średnia cena prądu dla gospodarstw domowych wynosi około 1,10 zł za kWh.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.\n\nArtykuł przygotowała redakcja. Odzwierciedla stan wiedzy z chwili publikacji.",
+     "golden": "Polska: średnia cena prądu dla gospodarstw domowych wynosi o"
+    }
+   ]
   }
  ]
 }

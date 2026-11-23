@@ -604,26 +604,52 @@ def _name_stems(word: str) -> Set[str]:
     """*word* and what is left of it without one Polish case ending (at least four letters; five without "-o", a
     vocative as often as a case ending, so "Mario" is not a form of "Maria"). The locative plural "-czech" /
     "-szech" / "-rzech" of a plural name in "-cy" / "-chy" / "-ry" gives back its stem ("w Niemczech" → "niemc",
-    as "Niemcy"; "we Włoszech" → "wloch", as "Włochy"; "na Węgrzech" → "wegr", as "Węgry")."""
+    as "Niemcy"; "we Włoszech" → "wloch", as "Włochy"; "na Węgrzech" → "wegr", as "Węgry"). The locative "-dze"
+    (6+ letters) gives back the "g" of a name in "-ga" ("w Pradze" → "prag", as "Praga"); for "-ce" see
+    _pl_k_locative."""
     out = {word} | {word[:-len(e)] for e in _PL_ENDINGS
                     if word.endswith(e) and len(word) - len(e) >= (5 if e == "o" else 4)}
     for ending, stem_end in (("czech", "c"), ("szech", "ch"), ("rzech", "r")):
         if word.endswith(ending) and len(word) - len(ending) >= 3:
             out.add(word[:-len(ending)] + stem_end)
+    if len(word) >= 6 and word.endswith("dze"):
+        out.add(word[:-3] + "g")
     return out
+
+
+# Adjective forms whose stem is that of a name in "-ska" ("polski", "polskie", "polskim", "polskich" for "Polska"):
+# the "-ce" locative of the name ("w Polsce") does not match them (the Polski Fiat, review #28). "-ska" itself is the
+# name's nominative ("Polska"), so it stays.
+_PL_SK_ADJECTIVE = ("ski", "skie", "skim", "skich")
+
+
+def _pl_k_locative(word: str) -> Optional[str]:
+    """The stem of a name in "-ka" that *word* (6+ letters) is the locative "-ce" of: "Polsce" → "polsk" (Polska),
+    "Ameryce" → "ameryk" (Ameryka)."""
+    return word[:-2] + "k" if len(word) >= 6 and word.endswith("ce") else None
 
 
 def _same_name(term: str, word: str) -> bool:
     """Whether *word* is a case form of the name *term* in a language that inflects names (see
     _NAME_INFLECTING): both have the same stem once a case ending is taken off ("Krakowa" ~ "Krakowie",
-    "Warszawy" ~ "Warszawie", "Kolumbii" ~ "Kolumbią"), so "Kolumbia" is not "Kolumbem" (Columbus), "Colombia"
-    not "Colombo", "Romania" not "romance". A page word that is the bare stem of the term does not count:
-    "Indiana" is not "Indian", "Martina" not "Martin", "Jacka" (Jacek) not "Jack". Only in languages that inflect
-    names: in English "Columbia" is not "Columbus", in French "Guyane" not "Guyana"."""
+    "Warszawy" ~ "Warszawie", "Kolumbii" ~ "Kolumbią", "Pradze" ~ "Praga"), so "Kolumbia" is not "Kolumbem"
+    (Columbus), "Colombia" not "Colombo", "Romania" not "romance". A page word that is the bare stem of the term
+    counts only for a name of 5+ letters in "-sk" ("Gdańska" ~ "Gdańsk"): "Indiana" is not "Indian", "Martina" not
+    "Martin", "Jacka" (Jacek) not "Jack". The "-ce" locative of a name in "-ka" matches its forms except the
+    adjective ones ("Polsce" ~ "Polska", not "Polski"). Only in languages that inflect names: in English "Columbia"
+    is not "Columbus", in French "Guyane" not "Guyana"."""
     if word == term:
         return True
     term_stems, word_stems = _name_stems(term), _name_stems(word)
-    return word not in term_stems and bool(term_stems & word_stems)
+    if word in term_stems:  # the page has the bare stem
+        return word.endswith("sk") and len(word) >= 5
+    if term_stems & word_stems:
+        return True
+    for a, b, b_stems in ((term, word, word_stems), (word, term, term_stems)):
+        k = _pl_k_locative(a)
+        if k and k in b_stems - {b} and not b.endswith(_PL_SK_ADJECTIVE):
+            return True
+    return False
 
 
 def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, List[str]]) -> Dict[int, float]:

@@ -336,10 +336,16 @@ class TextTests(unittest.TestCase):
                            ("niemczech", "niemcy"), ("niemcy", "niemczech"), ("wloszech", "wlochy"),
                            ("wegrzech", "wegry")):
             self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
-        # The bare-stem exceptions for "-ów" and "-sk" and the k/c, g/dz locative of review #27 were removed after
-        # the ablation of review #28: no question of the three bench sets needed them, and "Polsce" matched the
-        # adjective "Polski" on an off-topic probe. A genitive question against a bare nominative page is a miss.
-        for term, word in (("krakowa", "krakow"), ("gdanska", "gdansk"), ("polsce", "polska"), ("polsce", "polski"),
+        # Review #29 restores three of the forms the review #28 ablation removed: a genitive or locative question
+        # against a nominative-only page for a name in "-sk", the g/dz locative, and the k/c locative unless the page
+        # word is an adjective ("Polski" Fiat, "polskie", "polskim", "polskich")
+        for term, word in (("gdanska", "gdansk"), ("gdansku", "gdansk"), ("minska", "minsk"), ("pradze", "praga"),
+                           ("praga", "pradze"), ("pradze", "pragi"), ("polsce", "polska"), ("polska", "polsce"),
+                           ("ameryce", "ameryka"), ("afryce", "afryki")):
+            self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
+        # The "-ów" bare stem stays out: a genitive question against a bare "Kraków" page is a miss.
+        for term, word in (("krakowa", "krakow"), ("polsce", "polski"), ("polsce", "polskie"), ("polsce", "polskim"),
+                           ("polsce", "polskich"), ("polski", "polsce"), ("polsce", "polsk"),
                            ("indiana", "indian"), ("colombia", "colombo"), ("romania", "romance"),
                            ("kolumbia", "kolumbem"), ("kolumbia", "kolumba"), ("kolumb", "kolumbia"),
                            ("krakowa", "krakowskiego"), ("maria", "mario"), ("mario", "maria"), ("jacka", "jack"),
@@ -356,6 +362,15 @@ class TextTests(unittest.TestCase):
         gdansk = "W Gdańsku mieszka około 486 tysięcy osób, a populacja miasta rośnie według danych GUS. " * 2
         self.assertTrue(on_topic(coverage("Jaka jest populacja Gdańska?", "Ludność", gdansk)))
         self.assertFalse(on_topic(coverage("Jaka jest populacja Gdańska?", "Populacja Warszawy", warsaw)))
+        # review #29: the nominative-only pages of the review's probes
+        nominative = "Gdańsk – populacja miasta wynosi około 486 tysięcy osób według GUS (2024). " * 2
+        self.assertTrue(on_topic(coverage("Jaka jest populacja Gdańska?", "Gdańsk", nominative)))
+        prague = "Praga: bilet 30-minutowy na komunikację miejską kosztuje 30 koron, dobowy 120 koron. " * 2
+        self.assertTrue(on_topic(coverage("Ile kosztuje bilet w Pradze?", "Praga: ceny biletów", prague)))
+        power = "Polska: średnia cena prądu dla gospodarstw domowych wynosi około 1,10 zł za kWh. " * 2
+        self.assertTrue(on_topic(coverage("Ile kosztuje prąd w Polsce?", "Ceny prądu – Polska 2026", power)))
+        fiat = "Polski Fiat 126p kosztował w 1975 roku 69 tysięcy złotych, a benzyna była na kartki. " * 2
+        self.assertFalse(on_topic(coverage("Ile kosztuje benzyna w Polsce?", "Polski Fiat 126p", fiat)))
 
     def test_latin_and_arabic_endings(self):
         for term, word in (("paneli", "panelleri"), ("nufusu", "nufus"), ("fotowoltaika", "fotowoltaiczna"),
