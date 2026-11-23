@@ -495,3 +495,26 @@ class RobotsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CacheConcurrencyTests(unittest.TestCase):
+    def test_concurrent_first_writes_all_persist(self):
+        import threading
+
+        for _round in range(15):
+            with temp_dir() as d:
+                cache = DiskCache(Path(d))
+                n = 16
+                barrier = threading.Barrier(n)
+
+                def work(i):
+                    barrier.wait()
+                    cache.set("ns", f"key{i}", {"i": i})
+
+                threads = [threading.Thread(target=work, args=(i,)) for i in range(n)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+                for i in range(n):
+                    self.assertEqual(cache.get("ns", f"key{i}", 60), {"i": i})

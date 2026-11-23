@@ -86,9 +86,21 @@ def _has_marker(directory: Path) -> bool:
         return False
     try:
         with marker.open("r", encoding="utf-8") as fh:
-            return fh.read(300) == _MARKER_TEXT
+            text = fh.read(300)
+        # A prefix is accepted: another thread or process may be in the middle of creating the marker.
+        return _MARKER_TEXT.startswith(text)
     except (OSError, ValueError):
         return False
+
+
+def _write_marker(directory: Path) -> None:
+    """Create the marker without ever truncating an existing one (O_EXCL); losing the race is fine."""
+    try:
+        fd = os.open(str(directory / MARKER_NAME), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(_MARKER_TEXT)
 
 
 def _looks_like_ours(directory: Path) -> bool:
@@ -127,7 +139,7 @@ def vet_directory(directory: Path) -> Optional[str]:
         return None
     if _looks_like_ours(directory):
         try:  # a cache from before markers: mark it, so that prune and clear-cache manage it from now on
-            (directory / MARKER_NAME).write_text(_MARKER_TEXT, encoding="utf-8")
+            _write_marker(directory)
         except OSError:
             pass
         return None
@@ -203,17 +215,20 @@ class DiskCache:
         path = self._path(namespace, key)
         try:
             assert self.directory is not None
-            if vet_directory(self.directory) is not None:
-                return
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if not _real_dir(self.directory) or not _trusted_dir(path.parent):
-                return
-            if not _has_marker(self.directory):
-                (self.directory / MARKER_NAME).write_text(_MARKER_TEXT, encoding="utf-8")
-            try:
-                os.chmod(str(self.directory), 0o700)
-            except OSError:
-                pass
+            with self._lock:  # vet, marker and directory creation happen one thread at a time
+                if vet_directory(self.directory) is not None:
+                    return
+                if not _has_marker(self.directory) and _real_dir(self.directory):
+                    _write_marker(self.directory)  # marker first, so a half-built cache never looks foreign
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not _real_dir(self.directory) or not _trusted_dir(path.parent):
+                    return
+                if not _has_marker(self.directory):
+                    _write_marker(self.directory)
+                try:
+                    os.chmod(str(self.directory), 0o700)
+                except OSError:
+                    pass
             data = json.dumps({"k": key, "t": time.time(), "v": value}, ensure_ascii=False)
             fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-", suffix=".json")
             try:
