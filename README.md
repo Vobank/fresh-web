@@ -163,10 +163,14 @@ looked for or started.
 - It runs with a fresh temporary profile (your own browser profile, cookies and logins are never used) and its sandbox
   on; it is killed together with all its child processes when the time runs out, and the profile is deleted afterwards.
   Fetching and rendering together stay within `FRESH_WEB_TIMEOUT`: the render gets what the fetch left, and a page that
-  could not be rendered in time is read as served, with a note (and that result is not cached).
+  could not be rendered in time is read as served, with a note (a transient failure is not cached; one that will
+  repeat, such as no usable browser, is). On Windows, if a Job object cannot be used, the browser is killed with
+  `taskkill /T`, which can miss a child that was already orphaned.
 - With `include_domains` / `exclude_domains` (`web_research`) nothing is rendered: the browser fetches the page again on
   its own and could be sent out of the scope. A render is also dropped, with a note, when the page sent the browser to
-  another site (detected from its DOM, not in every case; see [SECURITY.md](SECURITY.md#javascript-rendering)).
+  another site, when its own host answered with an error, or when it did not use the proxy (detected from its DOM
+  and the proxy's record, not in every case; see [SECURITY.md](SECURITY.md#javascript-rendering)). A Chrome or Edge
+  with an enterprise proxy policy is not used for rendering (`doctor` says so).
 - `FRESH_WEB_RENDER=off` turns this off; `FRESH_WEB_BROWSER` points to a specific browser executable. Without a
   browser, pages are read as before and the note says how to enable rendering. `python -m fresh_web doctor` shows
   which browser is used.
@@ -300,7 +304,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-393 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
+421 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank

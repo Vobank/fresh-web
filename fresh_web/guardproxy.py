@@ -33,6 +33,8 @@ log = logging.getLogger("fresh_web.proxy")
 _HEAD_LIMIT = 64 * 1024
 _CHUNK = 64 * 1024
 _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,32}")
+PROXY_MARKER = "fresh-web proxy:"  # starts every error page the proxy itself writes (see GuardProxy._handle)
+_STATUS = re.compile(r"HTTP/1[.][01] ([0-9]{3})")
 _HOP_BY_HOP = {"connection", "proxy-connection", "keep-alive", "proxy-authorization", "proxy-authenticate", "te",
                "trailer", "upgrade"}
 
@@ -95,6 +97,10 @@ class GuardProxy:
         self.blocked = 0  # refusals because the address is not public (not malformed targets)
         self.allowed: List[str] = []
         self.requests: List[Tuple[str, int]] = []  # (host, port) of every well-formed request, in order
+        # What came of each request: (host, port, path, status, origin). *path* is "" for CONNECT (a tunnel: its
+        # content is not visible), *origin* is "proxy" when the proxy itself refused or failed it (status 403, 502,
+        # ...) and "upstream" when the server answered (plain http: its real status; CONNECT: 200 once connected).
+        self.outcomes: List[Tuple[str, int, str, int, str]] = []
         self.bytes_relayed = 0
         self._lock = threading.Lock()
         self._sockets: Set[socket.socket] = set()
@@ -172,6 +178,11 @@ class GuardProxy:
             if len(self.requests) < 5000:
                 self.requests.append((host.strip("[]").lower().rstrip("."), port))
 
+    def _outcome(self, host: str, port: int, path: str, status: int, origin: str) -> None:
+        with self._lock:
+            if len(self.outcomes) < 5000:
+                self.outcomes.append((host.strip("[]").lower().rstrip("."), port, path, status, origin))
+
     def _spend(self, n: int) -> bool:
         with self._lock:
             self.bytes_relayed += n
@@ -195,6 +206,7 @@ class GuardProxy:
                 self._note_request(host, port)
                 upstream = self._dial(target, host, port)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                self._outcome(host, port, "", 200, "upstream")
                 if rest and not self._send(upstream, rest):
                     return
                 self._relay(client, upstream)
@@ -202,7 +214,7 @@ class GuardProxy:
                 upstream = self._forward(client, method, target, headers, rest)
         except _Refused as exc:
             if exc.status:
-                body = f"fresh-web proxy: {exc.reason}\n".encode("utf-8", "replace")
+                body = f"{PROXY_MARKER} {exc.reason}\n".encode("utf-8", "replace")
                 try:
                     client.sendall(f"HTTP/1.1 {exc.status} {_REASONS.get(exc.status, 'Error')}\r\n"
                                    f"Content-Type: text/plain\r\nContent-Length: {len(body)}\r\n"
@@ -229,7 +241,7 @@ class GuardProxy:
             raise _Refused(400, str(exc)) from None
         return host, port
 
-    def _dial(self, target: str, host: str, port: int) -> socket.socket:
+    def _dial(self, target: str, host: str, port: int, path: str = "") -> socket.socket:
         if self._stopped.is_set():
             raise _Refused(503, "proxy is shutting down")
         try:
@@ -239,8 +251,10 @@ class GuardProxy:
             self._refuse(target, str(exc))
             with self._lock:
                 self.blocked += 1
+            self._outcome(host, port, path, 403, "proxy")
             raise _Refused(403, f"blocked: {exc}") from None
         except OSError as exc:
+            self._outcome(host, port, path, 502, "proxy")
             raise _Refused(502, f"cannot connect to {host}:{port} ({type(exc).__name__})") from None
         self._track(sock)
         try:
@@ -253,6 +267,7 @@ class GuardProxy:
             self._refuse(target, "the proxy itself")
             with self._lock:
                 self.blocked += 1
+            self._outcome(host, port, path, 403, "proxy")
             raise _Refused(403, "blocked: the proxy itself")
         with self._lock:
             self.allowed.append(target)
@@ -299,16 +314,17 @@ class GuardProxy:
         if "host" not in names:
             out.append(f"Host: {parts.netloc}")
         out.append("Connection: close")
-        upstream = self._dial(f"[{host}]:{port}" if ":" in host else f"{host}:{port}", host, port)
+        upstream = self._dial(f"[{host}]:{port}" if ":" in host else f"{host}:{port}", host, port, path)
         try:
-            self._exchange(client, upstream, ("\r\n".join(out) + "\r\n\r\n").encode("latin-1"), rest, length)
+            self._exchange(client, upstream, ("\r\n".join(out) + "\r\n\r\n").encode("latin-1"), rest, length,
+                           (host, port, path))
         except BaseException:
             self._untrack(upstream)
             raise
         return upstream
 
     def _exchange(self, client: socket.socket, upstream: socket.socket, head: bytes, rest: bytes,
-                  length: int) -> None:
+                  length: int, meta: Tuple[str, int, str] = ("", 0, "")) -> None:
         """Send one rewritten request (head and Content-Length body) and stream its response back."""
         if not self._send(upstream, head):
             return
@@ -327,8 +343,12 @@ class GuardProxy:
         try:
             resp_head, resp_rest = _read_head(upstream, time.monotonic() + self.idle_timeout)
         except _Refused:
+            self._outcome(*meta, 502, "proxy")
             raise _Refused(502, "upstream sent no valid response head") from None
         lines = resp_head.decode("latin-1").split("\r\n")
+        status = _STATUS.match(lines[0])
+        if status:
+            self._outcome(*meta, int(status.group(1)), "upstream")
         kept = [lines[0]] + [ln for ln in lines[1:]
                              if ln.partition(":")[0].strip().lower() not in ("connection", "keep-alive",
                                                                               "proxy-connection")]

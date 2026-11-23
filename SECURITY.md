@@ -63,16 +63,24 @@ and the browser's own sandbox stays on (`--no-sandbox` is never passed; on Linux
 and the page is read without rendering). A virtual-time budget and `--timeout` make it dump the DOM early; a hard
 deadline kills the whole process tree. On Windows the browser is started suspended and joins a Job object with
 kill-on-close before its first instruction runs, so no child it starts can escape the job, and the tree also dies if
-fresh-web itself crashes (checked against a real Chrome: killing fresh-web mid-render left no browser process). On
+fresh-web itself crashes (checked against a real Chrome: killing fresh-web mid-render left no browser process). If the
+job cannot be created or joined (a restrictive parent job), the browser is still started and killed with
+`taskkill /T`, which walks parent/child links and so can miss a child that was already orphaned; that is the weaker
+path, and there is no kill-on-close then. On
 POSIX it runs in its own process group, which is killed at the deadline; if the fresh-web server itself is killed there
 is no kill-on-close job, and the browser ends by Chrome's own `--timeout` (it stops loading and exits), so a crashed
 server leaves a browser behind for at most that long. The deadline is part of the `FRESH_WEB_TIMEOUT` of the whole
 read: the render gets what the fetch left (a page that used most of it is read unrendered, with a note), and waiting
 for a render slot, start-up, the run, the kill and the cleanup all fit in it; a profile directory that is still locked
-is deleted in the background afterwards. A render that failed is not cached. The DOM read is capped at
+is deleted in the background afterwards. Every wait during the kill and the cleanup shares one deadline taken from
+the time reserved for it, and anything slower (stopping the proxy, a locked profile) finishes in a background thread.
+A render that failed for a transient reason (timeout, busy slots, a failing page host) is not cached; one that will
+repeat (no usable browser, a private page, a navigation the checks reject) is cached with its note, so the browser is
+not restarted for the same answer on every read. The DOM read is capped at
 `FRESH_WEB_MAX_BYTES`, the proxy at 10 times that (at least 20 MB) and 64 connections, and at most two renders run at
 once. Profiles live in a private per-user directory of the temp directory (`fresh-web-<uid>` on POSIX, created 0700 and
-refused unless it is a real directory owned by the current user; `fresh-web-<user name>` on Windows). A profile is
+used only if it is a real directory owned by the current user, otherwise, e.g. when another user pre-created that
+name, a fresh private `mkdtemp` directory is used instead; `fresh-web-<user name>` on Windows). A profile is
 deleted after every render; one left behind by a killed fresh-web is swept after an hour, once per process before a
 render slot is taken, with one attempt, only directories of the current user, never through a symlink.
 On Windows `FRESH_WEB_BROWSER` must name an `.exe`: a batch file would run through `cmd.exe`, which re-parses the page
@@ -85,14 +93,34 @@ note, because the browser fetches the URL again on its own and could be sent out
 without a scope the browser loads the final URL itself, with its own User-Agent. An HTTP redirect, a script
 (`location = ...`) or a meta refresh can send it to another public host, whose `robots.txt` nothing checks (only the
 address policy applies), and a server can answer the browser's User-Agent differently from fresh-web's. Detection is
-partial: the render is dropped (the unrendered text is returned, with a note) when the browser never contacted the
-page's host, when the dumped DOM has a `<base>`, `<link rel=canonical>` or meta refresh pointing to another site, or
-when none of the fetched page's own `<script src>` / `<link href>` values is left in the DOM (it is the DOM of
-another page). Over https the proxy sees only host names, and the order of its requests cannot tell a redirect from a
-CDN request, so a navigation that avoids all of this (a target page that copies the shell's tags) is not detected and
-its text is labelled with the original URL. The page's own subresource and API requests are never checked against
+partial: the render is dropped (the unrendered text is returned, with a note) when
+the proxy never saw the browser at all (see below), when the page host's own document request was refused or failed
+(for https: every `CONNECT` to the page's host; for plain http: the page's own request), or for plain http answered
+with HTTP 400 or more (an error page is not the page; over https the status is inside the tunnel and invisible), when
+the DOM is the proxy's own error text (`fresh-web proxy: ...`), when the dumped DOM has a `<base>`, `<link
+rel=canonical>` or meta refresh pointing to another site that the fetched shell did not already contain, or when none
+of the fetched page's own specific `<script src>` / `<link href>` values is left in the DOM (it is the DOM of another
+page; values are compared as parsed attribute values, so `&amp;` re-serialisation does not matter, and generic ones
+such as `/` or `favicon.ico` are ignored). "Another site" is judged without a public-suffix list: the same host
+(ignoring `www.`) or a subdomain of the other counts as the same site, which is too generous for hosts under a shared
+suffix (`user.github.io` and `github.io`). A check that the browser contacted the page's host at all exists, but it
+rarely fires: the browser asks the page's own host first, before any redirect, so it only catches a browser that never
+loaded the page, not a redirect. Over https the proxy sees only host names, and the order of its requests cannot tell
+a redirect from a CDN request, so a navigation that avoids all of this (a target page that copies the shell's tags) is
+not detected and its text is labelled with the original URL. The page's own subresource and API requests are never checked against
 `robots.txt` or the domain scope, as with any browser. A page with a meta refresh, a password field or a bot
 challenge is never rendered.
+
+**A browser that does not use the proxy.** Chrome and Edge enterprise policies (`ProxyMode`, `ProxyServer`,
+`ProxySettings`, `ProxyPacUrl`) override `--proxy-server`; with one in force page JavaScript could reach the LAN
+directly. Two defences: (1) at discovery, fresh-web looks for such policies where that is cheap (Windows registry
+`HKLM` and `HKCU` `SOFTWARE\Policies\Google\Chrome` / `Chromium` / `Microsoft\Edge`; Linux
+`/etc/opt/chrome/policies/managed/*.json`, `/etc/chromium/policies/managed/*.json`, `/etc/opt/edge/policies/managed/*.json`)
+and, if one is found, renders nothing; `python -m fresh_web doctor` and the page note say why. macOS managed preferences
+are not inspected. (2) For every render, an empty proxy log means the browser did not use the proxy, and the render is
+dropped with a note, whatever the DOM looks like. Neither is airtight: a policy somewhere else, or a proxy-using
+browser that also reaches a network directly (`ProxyBypassList`-style settings are not read), is not caught; if you
+run a managed browser, set `FRESH_WEB_RENDER=off`.
 
 **What it does not defend against.** A browser exploit: rendering executes untrusted JavaScript in your installed
 browser; its sandbox and the throw-away profile are the defence, so keep the browser updated, or set
@@ -131,6 +159,8 @@ hostile inputs that once cost super-linear time or smuggled text past the guards
 the proxy's address policy on a fake resolver (loopback, private, metadata, rebinding and malformed targets refused;
 public ones dialled at the checked address), CONNECT and plain-http handling, browser discovery, and the browser
 lifecycle with a fake browser script (safe switches, traffic through the proxy, a private page never rendered and
-`FRESH_WEB_ALLOW_PRIVATE` never opening the proxy, navigation detection, timeout killing the whole process tree within
-the budget, output cap, profile cleanup, per-user directory and sweep rules), plus rejection of ambiguous request
+`FRESH_WEB_ALLOW_PRIVATE` never opening the proxy, navigation detection including the proxy's own error page, upstream
+error statuses, a browser that ignores the proxy, browser proxy policies, same-site and escaping rules, timeout killing the
+whole process tree within the budget, Windows job-object fallbacks, output cap, profile cleanup, per-user directory and
+sweep rules), plus rejection of ambiguous request
 framing (bare CR/LF, conflicting Content-Length, Transfer-Encoding with Content-Length) by the proxy.

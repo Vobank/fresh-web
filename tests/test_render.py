@@ -9,7 +9,10 @@ import socket
 import sys
 import threading
 import time
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 from urllib.parse import quote
 
 from fresh_web.cache import DiskCache
@@ -19,8 +22,8 @@ from fresh_web.netguard import NetGuard
 from fresh_web.reader import Reader
 from fresh_web import render as render_mod
 from fresh_web.render import (RenderError, Rendered, Renderer, browser_args, browser_name, find_browser,
-                              looks_js_rendered, navigation_problem, shell_fingerprint, sweep_stale_profiles,
-                              user_profile_root)
+                              looks_js_rendered, navigation_problem, page_host_problem, proxy_policy_problem,
+                              shell_fingerprint, shell_targets, sweep_stale_profiles, user_profile_root)
 from fresh_web.runtime import Runtime
 
 from .helpers import FIXTURES, FakeFetcher, LocalServer, temp_dir, test_config
@@ -106,6 +109,8 @@ class HeuristicTests(unittest.TestCase):
 
 # ---------------------------------------------------------------------------- proxy policy
 PUBLIC = "93.184.216.34"
+REQ = [("a.test", 443)]
+REQ_APP = [("app.test", 443)]
 
 
 class FakeGuard(NetGuard):
@@ -113,6 +118,8 @@ class FakeGuard(NetGuard):
 
     TABLE = {
         "public.test": [PUBLIC],
+        "app.test": [PUBLIC],
+        "spa.test": [PUBLIC],
         "rebind.test": ["127.0.0.1"],
         "mixed.test": [PUBLIC, "10.0.0.1"],
         "meta.test": ["169.254.169.254"],
@@ -120,9 +127,10 @@ class FakeGuard(NetGuard):
         "2130706433": ["127.0.0.1"],  # what an OS resolver makes of a numeric host
     }
 
-    def __init__(self, upstream, allow_private=False):
+    def __init__(self, upstream, allow_private=False, refuse=False):
         super().__init__(allow_private, resolver=self._fake_getaddrinfo)
         self.upstream = upstream
+        self.refuse = refuse  # every allowed dial fails like a closed port
         self.dialed = []
         self.lookups = []
 
@@ -144,6 +152,8 @@ class FakeGuard(NetGuard):
 
     def _connect(self, sock, sockaddr):
         self.dialed.append(tuple(sockaddr[:2]))
+        if self.refuse:
+            raise ConnectionRefusedError("refused (test)")
         sock.connect(self.upstream)  # never the network: the checked public address maps to a local server
 
 
@@ -181,6 +191,43 @@ class EchoServer:
         self.sock.close()
 
 
+class StatusServer:
+    """Answers every request with the given status (and a small body), like a page host that errors."""
+
+    def __init__(self, status=503, body=b"Service Unavailable", extra=b""):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.addr = self.sock.getsockname()
+        self.reply = (f"HTTP/1.1 {status} X\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\n".encode()
+                      + extra + b"\r\n" + body)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._answer, args=(conn,), daemon=True).start()
+
+    def _answer(self, conn):
+        with conn:
+            try:
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        return
+                    data += chunk
+                conn.sendall(self.reply)
+            except OSError:
+                pass
+
+    def close(self):
+        self.sock.close()
+
+
 def exchange(port, data, until=b"\r\n\r\n", timeout=5.0):
     s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
     s.sendall(data)
@@ -204,6 +251,17 @@ def read_all(s):
             break
         buf += chunk
     return buf
+
+
+class _closing:
+    def __init__(self, server):
+        self.server = server
+
+    def __enter__(self):
+        return self.server
+
+    def __exit__(self, *exc):
+        self.server.close()
 
 
 class ProxyPolicyTests(unittest.TestCase):
@@ -261,6 +319,36 @@ class ProxyPolicyTests(unittest.TestCase):
             self.connect(target)[0].close()
         exchange(self.proxy.port, b"GET http://Public.Test:81/x HTTP/1.1\r\nHost: x\r\n\r\n")[0].close()
         self.assertEqual(self.proxy.requests, [("public.test", 443), ("rebind.test", 443), ("public.test", 81)])
+
+    def test_outcomes_record_refusals_failures_and_upstream_statuses(self):
+        self.connect("public.test:443")[0].close()
+        self.connect("rebind.test:443")[0].close()
+        refusing = FakeGuard(self.echo.addr, refuse=True)
+        proxy = GuardProxy(refusing, idle_timeout=5).start()
+        self.addCleanup(proxy.stop)
+        exchange(proxy.port, b"CONNECT public.test:443 HTTP/1.1\r\nHost: x\r\n\r\n")[0].close()
+        exchange(proxy.port, b"GET http://public.test/a?b=1 HTTP/1.1\r\nHost: x\r\n\r\n")[0].close()
+        self.assertEqual(self.proxy.outcomes, [("public.test", 443, "", 200, "upstream"),
+                                               ("rebind.test", 443, "", 403, "proxy")])
+        self.assertEqual(proxy.outcomes, [("public.test", 443, "", 502, "proxy"),
+                                          ("public.test", 80, "/a?b=1", 502, "proxy")])
+        with _closing(StatusServer(404)) as srv:
+            guard = FakeGuard(srv.addr)
+            statused = GuardProxy(guard, idle_timeout=5).start()
+            self.addCleanup(statused.stop)
+            s, _head = exchange(statused.port, b"GET http://public.test/x HTTP/1.1\r\nHost: x\r\n\r\n")
+            read_all(s)
+            s.close()
+            self.assertEqual(statused.outcomes, [("public.test", 80, "/x", 404, "upstream")])
+
+    def test_the_proxys_error_page_starts_with_the_marker(self):
+        from fresh_web.guardproxy import PROXY_MARKER
+
+        s, head = exchange(self.proxy.port, b"CONNECT rebind.test:443 HTTP/1.1\r\nHost: x\r\n\r\n")
+        body = head + read_all(s)
+        s.close()
+        self.assertIn(b"403", body.split(b"\r\n", 1)[0])
+        self.assertIn(PROXY_MARKER.encode() + b" blocked", body)
 
     def test_malformed_connect_targets(self):
         for target in ["public.test", "public.test:443/x", "user@public.test:443", "public.test:99999",
@@ -500,6 +588,10 @@ class RendererProcessTests(unittest.TestCase):
 
     def renderer(self, **kw):
         kw.setdefault("command", FAKE_BROWSER)
+        if "guard_factory" not in kw:  # like Chrome, the fake loads the page through the proxy: it needs a host to dial
+            echo = EchoServer()
+            self.addCleanup(echo.close)
+            kw["guard_factory"] = lambda: FakeGuard(echo.addr)
         return Renderer(tmp_root=self.root, **kw)
 
     def assert_no_profiles_left(self):
@@ -569,7 +661,7 @@ class RendererProcessTests(unittest.TestCase):
         self.assertIn("different host", str(ctx.exception))
         self.assert_no_profiles_left()
         # a browser that also contacts other hosts (its vendor's services, a CDN) is fine
-        res = self.renderer().render("https://127.0.0.1:9/?mode=proxy&target=127.0.0.1:9", 20)
+        res = self.renderer().render("https://public.test/?mode=proxy&target=127.0.0.1:9", 20)
         self.assertIn("CONNECT status", res.html)
 
     def test_shell_fingerprint(self):
@@ -581,32 +673,137 @@ class RendererProcessTests(unittest.TestCase):
 
     def test_a_dom_without_the_shells_own_tags_is_not_used(self):
         dom = "<html><body><script src='/static/js/main.js'></script>text</body></html>"
-        self.assertEqual(navigation_problem("https://a.test/", [], dom, ["/static/js/main.js", "/x.css"]), "")
-        self.assertIn("no longer contains", navigation_problem("https://a.test/", [], "<html>other</html>",
+        self.assertEqual(navigation_problem("https://a.test/", REQ, dom, ["/static/js/main.js", "/x.css"]), "")
+        self.assertIn("no longer contains", navigation_problem("https://a.test/", REQ, "<html>other</html>",
                                                                ["/static/js/main.js"]))
-        self.assertEqual(navigation_problem("https://a.test/", [], "<html>other</html>", []), "")
+        self.assertEqual(navigation_problem("https://a.test/", REQ, "<html>other</html>", []), "")
+
+    def test_fingerprints_are_compared_as_parsed_attribute_values(self):
+        url = "https://a.test/app"
+        shell_html = '<script src="/main.js?v=1&amp;h=2"></script><link rel=stylesheet href="/app.css?a=1&amp;b=2">'
+        fp = shell_fingerprint(shell_html)
+        self.assertEqual(fp, ["/main.js?v=1&h=2", "/app.css?a=1&b=2"])
+        # Chrome re-serialises & as &amp; in an attribute; the parsed values are equal
+        dom = '<html><body><script src="/main.js?v=1&amp;h=2"></script>text</body></html>'
+        self.assertEqual(navigation_problem(url, REQ, dom, fp), "")
+        # the same value in other quoting, or as an absolute URL
+        for tag in ("<script src='/main.js?v=1&h=2'></script>", "<script src=/main.js?v=1&amp;h=2></script>",
+                    '<script src="https://a.test/main.js?v=1&amp;h=2"></script>'):
+            with self.subTest(tag=tag):
+                self.assertEqual(navigation_problem(url, REQ, f"<html><body>{tag}</body></html>", fp), "")
+        # a bare substring in text or a comment is not a tag
+        self.assertIn("no longer contains", navigation_problem(url, REQ, "<html><body><p>/main.js?v=1&h=2 and "
+                                                               "/app.css?a=1&b=2</p></body></html>", fp))
+        self.assertIn("no longer contains", navigation_problem(url, REQ, "<html><!-- <script src='/main.js?v=1&h=2'>"
+                                                               "--></html>", fp))
+
+    def test_generic_fingerprints_are_ignored(self):
+        url = "https://a.test/app"
+        other = "<html><body>some other page</body></html>"
+        for generic in (["/"], ["/favicon.ico"], ["a.js"], ["/", "/favicon.ico", "x.css"], ["/apple-touch-icon.png"],
+                        ["/robots.txt?x=1"]):
+            with self.subTest(fingerprint=generic):
+                self.assertEqual(navigation_problem(url, REQ, other, generic), "")
+        # one specific value still counts, next to generic ones
+        self.assertIn("no longer contains", navigation_problem(url, REQ, other, ["/favicon.ico", "/static/app.3f2a.js"]))
+        self.assertEqual(navigation_problem(url, REQ, '<script src="/static/app.3f2a.js"></script>',
+                                            ["/favicon.ico", "/static/app.3f2a.js"]), "")
 
     def test_navigation_problem_detection(self):
         url = "https://www.example.com/app"
         ok = "<html><head><title>x</title></head><body>fine</body></html>"
-        self.assertEqual(navigation_problem(url, [], ok), "")
+        self.assertEqual(navigation_problem(url, [("www.example.com", 443)], ok), "")
         self.assertEqual(navigation_problem(url, [("www.example.com", 443), ("cdn.other.net", 443)], ok), "")
         self.assertEqual(navigation_problem("https://EXAMPLE.com./a", [("example.com", 443)], ok), "")
         self.assertIn("different host", navigation_problem(url, [("evil.test", 443)], ok))
         # the order says nothing: a real browser first talks to its vendor, and a CDN looks like a redirect
         self.assertEqual(navigation_problem(url, [("clients2.google.com", 80), ("www.example.com", 443)], ok), "")
+        req = [("www.example.com", 443)]
         for tag in ('<base href="https://evil.test/">', "<link rel='canonical' href=https://evil.test/p>",
                     '<link rel="alternate canonical" href="//evil.test/p">',
                     '<meta http-equiv="refresh" content="0; url=https://evil.test/x">',
                     '<META HTTP-EQUIV=Refresh CONTENT="3;URL=\'http://evil.test/\'">',
                     '<base href="https://evil.test/">'.replace("https:", "https&#58;")):
             with self.subTest(tag=tag):
-                self.assertIn("another site", navigation_problem(url, [], f"<html><head>{tag}</head></html>"))
+                self.assertIn("another site", navigation_problem(url, req, f"<html><head>{tag}</head></html>"))
         for tag in ('<base href="/sub/">', '<link rel="canonical" href="https://example.com/app">',
                     '<link rel="canonical" href="/app">', '<link rel="stylesheet" href="https://cdn.test/a.css">',
                     '<meta http-equiv="refresh" content="30">', '<base href="javascript:void(0)">'):
             with self.subTest(tag=tag):
-                self.assertEqual(navigation_problem(url, [], f"<html><head>{tag}</head></html>"), "")
+                self.assertEqual(navigation_problem(url, req, f"<html><head>{tag}</head></html>"), "")
+
+    def test_an_empty_proxy_log_means_the_browser_did_not_use_the_proxy(self):
+        ok = "<html><head><title>x</title></head><body>fine</body></html>"
+        problem = navigation_problem("https://a.test/", [], ok)
+        self.assertIn("did not go through the guard proxy", problem)
+        self.assertIn("policy", problem)
+        # whatever else is fine
+        self.assertEqual(navigation_problem("https://a.test/", [("a.test", 443)], ok), "")
+
+    def test_same_site_is_approximate_but_covers_subdomains(self):
+        # app.example-site.test with a canonical to the apex (verified live): not a navigation
+        url = "http://app.example-site.test/p"
+        req = [("app.example-site.test", 80)]
+        for target in ("https://example-site.test/p", "https://www.example-site.test/p",
+                       "https://deep.app.example-site.test/p", "http://app.example-site.test/other"):
+            with self.subTest(target=target):
+                self.assertEqual(navigation_problem(url, req, f"<link rel='canonical' href='{target}'>"), "")
+        for target in ("https://example-site.test.evil.test/p", "https://evil-example-site.test/p",
+                       "https://other.test/p"):
+            with self.subTest(target=target):
+                self.assertIn("another site", navigation_problem(url, req, f"<link rel='canonical' href='{target}'>"))
+
+    def test_targets_the_shell_already_had_are_ignored(self):
+        url = "https://myapp.vercel.test/page"
+        req = [("myapp.vercel.test", 443)]
+        shell_html = ('<html><head><link rel="canonical" href="https://www.brand.test/page">'
+                      '<base href="https://cdn.brand.test/assets/"></head><body><div id=root></div></body></html>')
+        known = shell_targets(shell_html, url)
+        self.assertEqual(known, ["https://www.brand.test/page", "https://cdn.brand.test/assets/"])
+        dom = shell_html.replace("<div id=root></div>", "<p>rendered</p>")
+        self.assertIn("another site", navigation_problem(url, req, dom))  # without the shell's list: a different site
+        self.assertEqual(navigation_problem(url, req, dom, known_targets=known), "")
+        # only what the shell had is ignored: a target that appears after rendering still counts
+        injected = dom.replace("</head>", '<link rel="canonical" href="https://evil.test/"></head>')
+        self.assertIn("another site", navigation_problem(url, req, injected, known_targets=known))
+        # a relative canonical in the shell resolves the same way in both
+        self.assertEqual(shell_targets('<link rel=canonical href="/a?x=1&amp;y=2">', "https://h.test/p"),
+                         ["https://h.test/a?x=1&y=2"])
+
+    def test_page_host_problem(self):
+        https = "https://app.test/x"
+        self.assertEqual(page_host_problem(https, []), "")
+        self.assertEqual(page_host_problem(https, [("app.test", 443, "", 200, "upstream")]), "")
+        self.assertIn("could not connect", page_host_problem(https, [("app.test", 443, "", 502, "proxy")]))
+        self.assertIn("could not connect", page_host_problem(https, [("app.test", 443, "", 403, "proxy")]))
+        # one tunnel that worked is enough; other hosts and ports do not count
+        self.assertEqual(page_host_problem(https, [("app.test", 443, "", 502, "proxy"),
+                                                   ("app.test", 443, "", 200, "upstream")]), "")
+        self.assertEqual(page_host_problem(https, [("cdn.test", 443, "", 502, "proxy"),
+                                                   ("app.test", 8443, "", 502, "proxy")]), "")
+        http = "http://app.test/x?y=1"
+        self.assertEqual(page_host_problem(http, [("app.test", 80, "/x?y=1", 200, "upstream")]), "")
+        self.assertEqual(page_host_problem(http, [("app.test", 80, "/x?y=1", 301, "upstream")]), "")
+        for status in (404, 429, 500, 503):
+            with self.subTest(status=status):
+                self.assertIn(f"HTTP {status}", page_host_problem(http, [("app.test", 80, "/x?y=1", status, "upstream")]))
+        self.assertIn("could not load", page_host_problem(http, [("app.test", 80, "/x?y=1", 502, "proxy")]))
+        # a failing subresource is not the document
+        self.assertEqual(page_host_problem(http, [("app.test", 80, "/x?y=1", 200, "upstream"),
+                                                  ("app.test", 80, "/api", 500, "upstream")]), "")
+        self.assertEqual(page_host_problem(http, [("app.test", 80, "/x?y=1", 200, "upstream"),
+                                                  ("app.test", 80, "/api", 502, "proxy")]), "")
+        # the last answer for the document wins (a retry)
+        self.assertEqual(page_host_problem(http, [("app.test", 80, "/x?y=1", 503, "upstream"),
+                                                  ("app.test", 80, "/x?y=1", 200, "upstream")]), "")
+        self.assertEqual(page_host_problem("http://app.test", [("app.test", 80, "/", 500, "upstream")]).count("500"), 1)
+
+    def test_the_proxys_own_error_text_is_never_the_page(self):
+        text = "fresh-web proxy: cannot connect to app.test:443 (ConnectionRefusedError)"
+        for dom in (f"<html><body><pre>{text}</pre></body></html>", f"<html><body>{text}\n</body></html>",
+                    f"<html><body><p>Some text. {text} More.</p></body></html>"):
+            with self.subTest(dom=dom):
+                self.assertIn("proxy's own error", navigation_problem("https://app.test/", REQ_APP, dom))
 
     def test_a_dom_that_points_to_another_site_is_not_used(self):
         inject = quote('<link rel="canonical" href="https://evil.test/">')
@@ -615,6 +812,227 @@ class RendererProcessTests(unittest.TestCase):
         self.assertIn("another site", str(ctx.exception))
         self.assert_no_profiles_left()
 
+    # ---- the page host's own errors, the proxy's error page
+    def test_a_connection_the_proxy_could_not_make_is_not_the_page(self):
+        echo = EchoServer()
+        self.addCleanup(echo.close)
+        for scheme in ("https", "http"):
+            with self.subTest(scheme=scheme):
+                renderer = self.renderer(guard_factory=lambda: FakeGuard(echo.addr, refuse=True))
+                with self.assertRaises(RenderError) as ctx:
+                    renderer.render(f"{scheme}://public.test/?mode=dump&show=1", 20)
+                self.assertIn("proxy could not", str(ctx.exception))
+                self.assertTrue(ctx.exception.transient)
+        self.assert_no_profiles_left()
+
+    def test_a_page_host_that_resolves_to_a_private_address_later_is_not_the_page(self):
+        # DNS rebinding between the fetch and the render: the proxy answers "blocked: ..." with 403
+        for scheme in ("https", "http"):
+            with self.subTest(scheme=scheme):
+                with self.assertRaises(RenderError) as ctx:
+                    self.renderer().render(f"{scheme}://rebind.test/?mode=dump&show=1", 20)
+                self.assertIn("proxy could not", str(ctx.exception))
+
+    def test_an_http_error_page_from_the_page_host_is_not_the_page(self):
+        for status in (404, 429, 500, 503):
+            with self.subTest(status=status), _closing(StatusServer(status)) as srv:
+                renderer = self.renderer(guard_factory=lambda: FakeGuard(srv.addr))
+                with self.assertRaises(RenderError) as ctx:
+                    renderer.render("http://public.test/?mode=dump&show=1", 20)
+                self.assertIn(f"HTTP {status}", str(ctx.exception))
+                self.assertTrue(ctx.exception.transient)
+        # success, and a redirect, are fine
+        for status, extra in ((200, b""), (301, b"Location: /elsewhere\r\n")):
+            with self.subTest(status=status), _closing(StatusServer(status, b"ok", extra)) as srv:
+                res = self.renderer(guard_factory=lambda: FakeGuard(srv.addr)).render(
+                    "http://public.test/?mode=dump", 20)
+                self.assertIn("This text exists only after JavaScript ran", res.html)
+        self.assert_no_profiles_left()
+
+    def test_the_proxy_marker_in_the_dom_is_never_accepted(self):
+        # whatever the outcomes say, a DOM carrying the proxy's error text is the error page, not the page
+        inject = quote("<p>fresh-web proxy: cannot connect to public.test:443 (ConnectionRefusedError)</p>")
+        with self.assertRaises(RenderError) as ctx:
+            self.renderer().render(f"https://public.test/?mode=dump&inject={inject}", 20)
+        self.assertIn("proxy's own error text", str(ctx.exception))
+
+    # ---- the browser did not use the proxy
+    def test_a_browser_that_ignores_the_proxy_is_not_used(self):
+        with self.assertRaises(RenderError) as ctx:
+            self.renderer().render("https://app.test/?mode=dump&noproxy=1", 20)
+        self.assertIn("did not go through the guard proxy", str(ctx.exception))
+        self.assertFalse(ctx.exception.transient)
+        self.assert_no_profiles_left()
+
+    # ---- browser policies that replace the proxy
+    def test_proxy_policies_disable_rendering(self):
+        win = lambda present: (lambda hive, key: present.get((hive, key), []))  # noqa: E731
+        chrome = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+        edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+        for names in (["ProxyMode"], ["ProxyServer"], ["ProxySettings"], ["ProxyPacUrl"], ["Homepage", "proxymode"]):
+            with self.subTest(names=names):
+                for hive in ("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"):
+                    got = proxy_policy_problem(chrome, "win32", registry=win({(hive, r"SOFTWARE\Policies\Google\Chrome"):
+                                                                              names}))
+                    self.assertIn("a browser policy sets the proxy", got)
+                    self.assertIn("Policies", got)
+        got = proxy_policy_problem(edge, "win32", registry=win({("HKEY_LOCAL_MACHINE", r"SOFTWARE\Policies\Microsoft\Edge"):
+                                                                ["ProxyMode"]}))
+        self.assertIn("policy", got)
+        # other policies, or the other vendor's key, do not count
+        self.assertEqual(proxy_policy_problem(chrome, "win32", registry=win(
+            {("HKEY_LOCAL_MACHINE", r"SOFTWARE\Policies\Google\Chrome"): ["HomepageLocation", "ProxyBypassList"]})), "")
+        self.assertEqual(proxy_policy_problem(chrome, "win32", registry=win(
+            {("HKEY_LOCAL_MACHINE", r"SOFTWARE\Policies\Microsoft\Edge"): ["ProxyMode"]})), "")
+        self.assertEqual(proxy_policy_problem(chrome, "win32", registry=win({})), "")
+
+    def test_proxy_policy_files_on_linux(self):
+        def run(browser, content, name="managed.json"):
+            with temp_dir() as d:
+                path = os.path.join(d, name)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+                return proxy_policy_problem(browser, "linux", policy_files=lambda directory: [path])
+
+        self.assertIn("ProxyMode", run("/usr/bin/google-chrome", '{"ProxyMode": "direct"}'))
+        self.assertIn("ProxyServer", run("/usr/bin/chromium", '{"HomepageLocation": "x", "ProxyServer": "p:1"}'))
+        self.assertEqual(run("/usr/bin/google-chrome", '{"HomepageLocation": "x"}'), "")
+        self.assertEqual(run("/usr/bin/google-chrome", "not json"), "")
+        self.assertEqual(run("/usr/bin/google-chrome", "[1, 2]"), "")
+        # macOS is not inspected (documented), a missing directory is no policy
+        self.assertEqual(proxy_policy_problem("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "darwin"), "")
+        self.assertEqual(proxy_policy_problem("/usr/bin/google-chrome", "linux",
+                                              policy_files=lambda directory: []), "")
+
+    def test_a_policy_makes_the_browser_unavailable_with_a_note_for_doctor(self):
+        with temp_dir() as d:
+            fake = os.path.join(d, "chrome.exe")
+            with open(fake, "w") as fh:
+                fh.write("x")
+            renderer = Renderer(tmp_root=d, env={"FRESH_WEB_BROWSER": fake},
+                                policy_check=lambda path: "a browser policy sets the proxy (test: ProxyMode)")
+            self.assertFalse(renderer.available())
+            self.assertIn("a browser policy sets the proxy", renderer.discovery().problem)
+            self.assertIn("so no page is rendered", renderer.problem())
+            with self.assertRaises(RenderError) as ctx:
+                renderer.render("https://app.test/", 5)
+            self.assertFalse(ctx.exception.transient)
+            ok = Renderer(tmp_root=d, env={"FRESH_WEB_BROWSER": fake}, policy_check=lambda path: "")
+            self.assertTrue(ok.available())
+            self.assertEqual(ok.problem(), "")
+        # the fake command of the tests is never subjected to the policy check
+        self.assertTrue(Renderer(command=FAKE_BROWSER, policy_check=lambda p: "x").available())
+
+    # ---- budget and Windows fallbacks
+    def test_a_profile_directory_that_cannot_be_created_is_a_render_error(self):
+        renderer = self.renderer()
+        renderer.discovery()
+        renderer._prepare()
+        with mock.patch.object(render_mod.tempfile, "mkdtemp", side_effect=PermissionError("denied")):
+            with self.assertRaises(RenderError) as ctx:
+                renderer.render("https://app.test/?mode=dump", 20)
+        self.assertIn("cannot create the browser profile directory", str(ctx.exception))
+        self.assert_no_profiles_left()
+
+    def test_kill_waits_share_one_deadline(self):
+        class Stuck:
+            pid = 1
+            returncode = None
+
+            def poll(self):
+                return None
+
+            def kill(self):
+                pass
+
+            def wait(self, timeout=None):
+                time.sleep(timeout)
+                raise subprocess.TimeoutExpired("x", timeout)
+
+        started = time.monotonic()
+        with mock.patch.object(render_mod.os, "killpg", create=True), \
+                mock.patch.object(render_mod.subprocess, "run", side_effect=lambda *a, **k: time.sleep(k["timeout"])):
+            render_mod._Tree(Stuck()).kill(started + 0.5)
+        self.assertLess(time.monotonic() - started, 1.0)  # not 5 s of taskkill plus 3 s of waiting
+
+    def test_the_proxy_is_stopped_in_the_background_when_it_is_slow(self):
+        real_stop = GuardProxy.stop
+
+        def slow_stop(proxy):
+            time.sleep(2.0)
+            real_stop(proxy)
+
+        started = time.monotonic()
+        with mock.patch.object(GuardProxy, "stop", slow_stop):
+            res = self.renderer().render("https://app.test/?mode=dump", 3)
+        self.assertIn("This text exists only after JavaScript ran", res.html)
+        self.assertLess(time.monotonic() - started, 3 + 0.5)
+
+    @unittest.skipUnless(os.name == "nt", "Windows job objects")
+    def test_windows_job_assignment_failure_falls_back_to_taskkill(self):
+        class RefusingJob:
+            closed = False
+
+            def assign(self, proc):
+                raise OSError("access denied (nested job)")
+
+            def terminate(self):
+                raise AssertionError("no job to terminate")
+
+            def close(self):
+                RefusingJob.closed = True
+
+        with mock.patch.object(render_mod, "_WinJob", RefusingJob):
+            tree = render_mod._start_browser([sys.executable, "-c", "import time; time.sleep(60)"], self.root)
+        try:
+            self.assertTrue(RefusingJob.closed)
+            self.assertIsNone(tree._job)  # no job: the tree is killed with taskkill /T
+            self.assertTrue(_alive(tree.proc.pid))  # it was resumed, not left suspended
+            tree.kill(time.monotonic() + 5)
+            self.assertFalse(_alive(tree.proc.pid))
+        finally:
+            tree.kill(time.monotonic() + 5)
+            tree.close()
+            tree.proc.stdout.close()
+
+    @unittest.skipUnless(os.name == "nt", "Windows job objects")
+    def test_windows_resume_failure_kills_the_suspended_browser(self):
+        job = mock.Mock()
+        started = []
+        real_popen = subprocess.Popen
+
+        def popen(*a, **k):
+            proc = real_popen(*a, **k)
+            started.append(proc)
+            return proc
+
+        with mock.patch.object(render_mod, "_WinJob", return_value=job), \
+                mock.patch.object(render_mod, "_resume_process", side_effect=OSError("resume refused")), \
+                mock.patch.object(render_mod.subprocess, "Popen", popen):
+            with self.assertRaises(OSError):
+                render_mod._start_browser([sys.executable, "-c", "import time; time.sleep(60)"], self.root)
+        job.assign.assert_called_once()
+        job.terminate.assert_called()
+        job.close.assert_called()
+        self.assertEqual(len(started), 1)
+        deadline = time.monotonic() + 5
+        while _alive(started[0].pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(_alive(started[0].pid))
+        started[0].stdout.close()
+
+    @unittest.skipUnless(os.name == "nt", "Windows job objects")
+    def test_windows_without_a_job_object_still_starts_the_browser(self):
+        with mock.patch.object(render_mod, "_WinJob", side_effect=OSError("no jobs here")):
+            tree = render_mod._start_browser([sys.executable, "-c", "print('hi')"], self.root)
+        try:
+            self.assertIsNone(tree._job)
+            self.assertEqual(tree.proc.stdout.read().strip(), b"hi")
+        finally:
+            tree.kill(time.monotonic() + 5)
+            tree.close()
+            tree.proc.stdout.close()
+
     def test_timeout_kills_the_whole_process_tree(self):
         pidfile = os.path.join(self.root, "pids.txt")
         started = time.monotonic()
@@ -622,7 +1040,7 @@ class RendererProcessTests(unittest.TestCase):
             self.renderer().render(f"https://app.test/?mode=hang&pidfile={quote(pidfile)}", 4)
         elapsed = time.monotonic() - started
         self.assertIn("did not finish", str(ctx.exception))
-        self.assertLess(elapsed, 4 + 3)  # the whole call, kill and cleanup included, fits the budget (+ a grace)
+        self.assertLess(elapsed, 4 + 1.5)  # the whole call, kill and cleanup included, fits the budget (+ a grace)
         with open(pidfile) as fh:
             pids = [int(p) for p in fh.read().split()]
         os.remove(pidfile)
@@ -710,16 +1128,29 @@ class RendererProcessTests(unittest.TestCase):
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o700)
         self.assertEqual(os.stat(path).st_uid, os.getuid())
         os.chmod(path, 0o755)
-        with self.assertRaises(RenderError):
-            user_profile_root(self.root)
+        fallback = user_profile_root(self.root)  # not private any more: a fresh private directory instead
+        self.assertNotEqual(fallback, path)
+        self.assertEqual(os.stat(fallback).st_mode & 0o777, 0o700)
         os.chmod(path, 0o700)
         os.rmdir(path)
         target = os.path.join(self.root, "elsewhere")
         os.makedirs(target)
         os.symlink(target, path)
-        with self.assertRaises(RenderError):
-            user_profile_root(self.root)
+        fallback = user_profile_root(self.root)  # a symlink is never followed or used
+        self.assertNotIn(fallback, (path, target))
         self.assertEqual(os.listdir(target), [])
+        self.assertTrue(os.path.isdir(fallback) and not os.path.islink(fallback))
+
+    def test_a_directory_pre_created_by_someone_else_does_not_block_rendering(self):
+        # (works on every platform: the name is taken by a plain file, which is not a usable directory)
+        blocker = os.path.join(self.root, os.path.basename(user_profile_root(self.root)))
+        os.rmdir(blocker)
+        with open(blocker, "w") as fh:
+            fh.write("squatter")
+        res = self.renderer().render("https://app.test/?mode=dump", 20)
+        self.assertIn("This text exists only after JavaScript ran", res.html)
+        with open(blocker) as fh:
+            self.assertEqual(fh.read(), "squatter")
 
     def test_user_directory_is_created_per_user(self):
         path = user_profile_root(self.root)
@@ -775,19 +1206,26 @@ HTML = {"Content-Type": "text/html; charset=utf-8"}
 
 
 class FakeRenderer:
-    def __init__(self, html="", error=None, available=True, refused=0, blocked=None):
+    def __init__(self, html="", error=None, available=True, refused=0, blocked=None, transient=True, problem=""):
         self.html, self.error, self._available, self.refused = html, error, available, refused
         self.blocked = blocked
+        self.transient = transient
+        self._problem = problem
         self.calls = []
+        self.known_targets = []
 
     def available(self):
         return self._available
 
-    def render(self, url, timeout, fingerprint=()):
+    def problem(self):
+        return self._problem
+
+    def render(self, url, timeout, fingerprint=(), known_targets=()):
         self.calls.append((url, timeout))
         self.fingerprints = list(fingerprint)
+        self.known_targets = list(known_targets)
         if self.error:
-            raise RenderError(self.error)
+            raise RenderError(self.error, transient=self.transient)
         return Rendered(self.html, "Chrome", self.refused, False, blocked=self.blocked)
 
 
@@ -800,6 +1238,7 @@ class ReaderWiringTests(unittest.TestCase):
         page = self.reader({"https://spa.test/": (200, HTML, SPA)}, fake).read("https://spa.test/")
         self.assertEqual(fake.calls[0][0], "https://spa.test/")
         self.assertEqual(fake.fingerprints, ["/static/js/main.js"])  # the browser's DOM must still hold these tags
+        self.assertEqual(fake.known_targets, [])
         self.assertLessEqual(fake.calls[0][1], 5.0)
         self.assertGreater(fake.calls[0][1], 4.0)
         self.assertIn("A genuine paragraph", page.text)
@@ -848,30 +1287,72 @@ class ReaderWiringTests(unittest.TestCase):
             scoped = r.read("https://spa.test/", url_check=lambda u: None)
             self.assertNotIn("A genuine paragraph", scoped.text)  # not served the rendered entry
 
-    def test_failed_renders_are_not_cached_but_successful_ones_are(self):
+    def cached_run(self, fake, reads=2, url="https://spa.test/"):
         from pathlib import Path
 
-        def run(fake, reads=2):
-            with temp_dir() as d:
-                fetcher = FakeFetcher({"https://spa.test/": (200, HTML, SPA)})
-                r = Reader(test_config(cache_enabled=True), fetcher, DiskCache(Path(d)), fake)
-                pages = [r.read("https://spa.test/") for _ in range(reads)]
-                return pages, len(fetcher.calls)
+        with temp_dir() as d:
+            fetcher = FakeFetcher({"https://spa.test/": (200, HTML, SPA)})
+            r = Reader(test_config(cache_enabled=True), fetcher, DiskCache(Path(d)), fake)
+            pages = [r.read(url) for _ in range(reads)]
+            return pages, len(fetcher.calls)
 
+    def test_transient_render_failures_are_not_cached_but_successful_ones_are(self):
         for fake in (FakeRenderer(error="the browser did not finish within 5s"),
                      FakeRenderer(error="other pages are being rendered; timed out waiting"),
-                     FakeRenderer(available=False)):
-            with self.subTest(error=fake.error, available=fake._available):
-                pages, fetches = run(fake)
+                     FakeRenderer(error="the proxy could not connect to the page's host; its text is not used")):
+            with self.subTest(error=fake.error):
+                pages, fetches = self.cached_run(fake)
                 self.assertEqual(fetches, 2)
                 self.assertFalse(any("served from cache" in n for p in pages for n in p.notes))
         ok = FakeRenderer(shell(f"<main><h1>Dashboard</h1>{ARTICLE}</main>"))
-        pages, fetches = run(ok)
+        pages, fetches = self.cached_run(ok)
         self.assertEqual(fetches, 1)
         self.assertEqual(len(ok.calls), 1)
         self.assertIn("served from cache", pages[1].notes)
-        pages, fetches = run(FakeRenderer(shell("<div id=root></div>")))  # "no more text" is a result, cached
+        pages, fetches = self.cached_run(FakeRenderer(shell("<div id=root></div>")))  # "no more text" is a result
         self.assertEqual(fetches, 1)
+
+    def test_deterministic_render_failures_are_cached_with_their_note(self):
+        for fake in (FakeRenderer(available=False), FakeRenderer(available=False, problem="a browser policy sets "
+                                                                                        "the proxy (x); no page is "
+                                                                                        "rendered"),
+                     FakeRenderer(error="the page is on a private address", transient=False),
+                     FakeRenderer(error="the rendered page points to another site (<base>); its text is not used",
+                                  transient=False)):
+            with self.subTest(error=fake.error, available=fake._available):
+                pages, fetches = self.cached_run(fake, reads=3)
+                self.assertEqual(fetches, 1)  # the second and third read come from the cache: no refetch, no Chrome
+                self.assertLessEqual(len(fake.calls), 1)
+                self.assertIn("served from cache", pages[2].notes)
+                self.assertTrue(any("may be incomplete" in n for n in pages[2].notes), pages[2].notes)
+
+    def test_an_unusable_browser_is_explained_in_the_note(self):
+        fake = FakeRenderer(available=False, problem="a browser policy sets the proxy (HKLM ...: ProxyMode); it would "
+                                                    "override fresh-web's proxy, so no page is rendered")
+        pages, _ = self.cached_run(fake, reads=1)
+        self.assertTrue(any("not rendered: a browser policy sets the proxy" in n for n in pages[0].notes), pages[0].notes)
+
+    def test_the_shells_own_targets_are_passed_to_the_renderer(self):
+        spa = shell('<div id="root"></div>', '<link rel="canonical" href="https://www.brand.test/p">'
+                    '<script defer src="/static/js/main.js"></script>').encode()
+        fake = FakeRenderer(shell(ARTICLE))
+        self.reader({"https://spa.test/": (200, HTML, spa)}, fake).read("https://spa.test/")
+        self.assertEqual(fake.known_targets, ["https://www.brand.test/p"])
+
+    def test_scoped_and_render_off_reads_have_separate_cache_entries(self):
+        from pathlib import Path
+
+        with temp_dir() as d:
+            cache = DiskCache(Path(d))
+            fetcher = FakeFetcher({"https://spa.test/": (200, HTML, SPA)})
+            off = Reader(test_config(cache_enabled=True), fetcher, cache, None)
+            scoped = Reader(test_config(cache_enabled=True), fetcher, cache, FakeRenderer(shell(ARTICLE)))
+            first = off.read("https://spa.test/")
+            self.assertTrue(any("does not run JS" in n for n in first.notes), first.notes)
+            second = scoped.read("https://spa.test/", url_check=lambda u: None)
+            self.assertTrue(any("not rendered" in n and "include_domains" in n for n in second.notes), second.notes)
+            self.assertFalse(any("served from cache" in n for n in second.notes), second.notes)
+            self.assertEqual(len(fetcher.calls), 2)
 
     def test_normal_pages_never_touch_the_renderer(self):
         class Untouchable:
@@ -931,7 +1412,9 @@ class ReaderWiringTests(unittest.TestCase):
 
     def test_end_to_end_with_the_fake_browser(self):
         with temp_dir() as root:
-            renderer = Renderer(command=FAKE_BROWSER, tmp_root=root)
+            echo = EchoServer()
+            self.addCleanup(echo.close)
+            renderer = Renderer(command=FAKE_BROWSER, tmp_root=root, guard_factory=lambda: FakeGuard(echo.addr))
             own = quote("<script defer src='/static/js/main.js'></script>")  # the shell's tag survives in its DOM
             page = self.reader({"https://spa.test/": (200, HTML, SPA)}, renderer).read(
                 f"https://spa.test/?mode=dump&inject={own}")

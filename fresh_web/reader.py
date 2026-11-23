@@ -20,7 +20,7 @@ from .extract import Extraction, extract_html
 from .feeds import is_feed, parse_feed, strip_tags
 from .fetcher import FetchError, Fetcher, Response
 from .pdf import extract_pdf
-from .render import RenderError, Renderer, looks_js_rendered, shell_fingerprint
+from .render import RenderError, Renderer, looks_js_rendered, shell_fingerprint, shell_targets
 from .sanitize import clean, collapse_ws, truncate
 from .urls import canonical, host_of
 
@@ -257,11 +257,11 @@ class Reader:
                 "news.google.com article links are JavaScript redirects and cannot be read directly; "
                 "use the publisher URL (search with kind='news' returns Bing News results with direct links)",
             )
-        # p3: pages read with the JavaScript fallback on and off are different entries (an app shell cached
-        # without rendering must not hide the rendered text, and the other way round).
+        # p4: pages read with the JavaScript fallback on, off and under a domain scope are different entries (an app
+        # shell cached without rendering must not hide the rendered text, and the notes differ).
         # A read under a domain scope (url_check) never renders: a browser could leave the scope.
-        renderer = self.renderer if url_check is None else None
-        key = f"v{__version__}|p3|{'js' if renderer is not None else 'nojs'}|{canonical(url)}|{links}|{url}"
+        mode = "scoped" if url_check is not None else "js" if self.renderer is not None else "nojs"
+        key = f"v{__version__}|p4|{mode}|{canonical(url)}|{links}|{url}"
         if use_cache:
             hit = self.cache.get("page", key, self.config.read_ttl)
             if isinstance(hit, dict):
@@ -272,8 +272,9 @@ class Reader:
                 except TypeError:
                     pass
         page = self._fetch_and_parse(url, links, timeout, url_check)
-        # A page whose rendering was tried and failed (timeout, busy slots, no browser) is not cached: the next
-        # read should try again instead of repeating the failure for the whole read_ttl.
+        # A page whose rendering failed for a transient reason (timeout, busy slots, a flaky page host) is not cached:
+        # the next read should try again. Deterministic outcomes (no browser, a private page, a navigation the checks
+        # reject) are cached with their note: retrying would only restart Chrome for the same answer.
         if use_cache and page.status < 400 and page.kind != "binary" and not getattr(page, "_volatile", False):
             self.cache.set("page", key, page.to_dict())
         return page
@@ -282,19 +283,24 @@ class Reader:
                 notes: List[str], shell: str = "") -> Tuple[Extraction, str, bool]:
         """Re-render *url* (already fetched, so its scope and robots.txt were checked) in a headless browser, within
         *remaining* seconds (what is left of the call's timeout after the fetch). Returns the extraction to use, the
-        JavaScript note to add (empty when rendering helped) and whether rendering failed (the result is then not
-        cached)."""
+        JavaScript note to add (empty when rendering helped) and whether the failure was transient (the result is
+        then not cached)."""
         renderer = self.renderer
         assert renderer is not None
         if not renderer.available():
+            why = getattr(renderer, "problem", lambda: "")()
+            if why and not why.startswith("no Chrome"):
+                return ex, (f"page appears to be rendered by JavaScript; extracted text may be incomplete (not "
+                            f"rendered: {why})"), False
             return ex, ("page appears to be rendered by JavaScript; extracted text may be incomplete (no local Chrome "
                         "or Edge was found to render it: install one or set FRESH_WEB_BROWSER, or use a browser tool "
-                        "such as Playwright MCP)"), True
+                        "such as Playwright MCP)"), False
         try:
-            result = renderer.render(url, remaining, shell_fingerprint(shell))
+            result = renderer.render(url, remaining, shell_fingerprint(shell),
+                                     known_targets=shell_targets(shell, url))
         except RenderError as exc:
             return ex, (f"page appears to be rendered by JavaScript; rendering it with a local headless browser "
-                        f"failed ({exc}); extracted text may be incomplete"), True
+                        f"failed ({exc}); extracted text may be incomplete"), bool(getattr(exc, "transient", True))
         rendered = extract_html(result.html, url, links=links, headers=headers)
         if len(rendered.markdown.strip()) <= len(ex.markdown.strip()):
             return ex, (f"page appears to be rendered by JavaScript; a local headless {result.browser} rendered it "

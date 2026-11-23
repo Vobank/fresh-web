@@ -8,8 +8,11 @@ The behaviour is chosen by the ``mode`` query parameter of the URL (the last arg
   big       print far more than any output cap
   fail      exit with code 3 and print nothing
 Parameters for any mode: ``lead=<host:port>`` makes the browser CONNECT there first (a navigation to another host),
-``inject=<html>`` adds markup to the dump, ``pidfile=<path>`` records the pid of a browser that was started.
-In ``proxy`` mode the first connection is a CONNECT to the page's own host, like Chrome's.
+``inject=<html>`` adds markup to the dump, ``pidfile=<path>`` records the pid of a browser that was started,
+``noproxy=1`` makes it ignore --proxy-server (a browser policy that overrides it), ``show=1`` adds the body of the
+page's own document response to the dump (what Chrome does with an error page).
+Like Chrome, it first loads the page itself through the proxy (every mode but hang and fail): a CONNECT to the page's
+host for https, an absolute-form GET of the URL for http.
 """
 
 import json
@@ -34,30 +37,55 @@ def page(body: str) -> bytes:
     return ("<html><head><title>Fake rendered</title></head><body>" + body + "</body></html>\n").encode("utf-8")
 
 
-def ask(proxy: str, request: bytes) -> str:
+def fetch(proxy: str, request: bytes):
     host, _, port = proxy.rpartition("//")[2].partition(":")
     with socket.create_connection((host, int(port)), timeout=5) as s:
         s.sendall(request)
         data = b""
-        while b"\r\n" not in data:
+        while b"\r\n\r\n" not in data:
             chunk = s.recv(4096)
             if not chunk:
                 break
             data += chunk
-    return data.split(b"\r\n", 1)[0].decode("latin-1")
+        head, _, body = data.partition(b"\r\n\r\n")
+        if request.startswith(b"GET "):  # a response with a body: read it to the end
+            s.settimeout(2)
+            try:
+                while True:
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        break
+                    body += chunk
+            except OSError:
+                pass
+    return head.split(b"\r\n", 1)[0].decode("latin-1"), body.decode("utf-8", "replace")
+
+
+def ask(proxy: str, request: bytes) -> str:
+    return fetch(proxy, request)[0]
 
 
 proxy = next((s.split("=", 1)[1] for s in switches if s.startswith("--proxy-server=")), "")
-first = query.get("lead") or (urlsplit(url).netloc + ("" if ":" in urlsplit(url).netloc else ":443")
-                              if mode == "proxy" else "")
-if first and proxy:
+if query.get("noproxy"):
+    proxy = ""
+shown = ""
+if proxy and mode not in ("hang", "fail"):
+    parts = urlsplit(url)
     try:
-        ask(proxy, f"CONNECT {first} HTTP/1.1\r\nHost: {first}\r\n\r\n".encode())
+        if query.get("lead"):
+            ask(proxy, f"CONNECT {query['lead']} HTTP/1.1\r\nHost: {query['lead']}\r\n\r\n".encode())
+        elif parts.scheme == "http":
+            status, body = fetch(proxy, f"GET {url} HTTP/1.1\r\nHost: {parts.netloc}\r\n\r\n".encode())
+            shown = body if query.get("show") else ""
+        else:
+            first = parts.netloc + ("" if ":" in parts.netloc else ":443")
+            status, body = fetch(proxy, f"CONNECT {first} HTTP/1.1\r\nHost: {first}\r\n\r\n".encode())
+            shown = body if query.get("show") else ""
     except OSError:
         pass
 if mode == "dump":
     text = "This text exists only after JavaScript ran in the fake browser. " * 8
-    out.write(page(f"<article><h1>Rendered app</h1><p>{text}</p></article>{query.get('inject', '')}"
+    out.write(page(f"<article><h1>Rendered app</h1><p>{text}</p></article>{query.get('inject', '')}<pre>{shown}</pre>"
                    f"<!--ARGS:{json.dumps(switches)}-->"))
 elif mode == "proxy":
     target = query.get("target", "127.0.0.1:9")

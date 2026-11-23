@@ -27,14 +27,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - The browser's proxy is public-only even with `FRESH_WEB_ALLOW_PRIVATE=1` (which only widens fresh-web's own
     fetches); a page on a non-public address is returned unrendered, with a note. Nothing is rendered under
     `include_domains` / `exclude_domains` (the browser fetches the URL itself and could leave the scope, or reach a
-    host whose `robots.txt` was never read). A render is dropped, with a note, when the browser never contacted the
-    page's host, the DOM has a `<base>`, canonical link or meta refresh pointing to another site, or none of the
-    fetched shell's own script/link tags is left in it; a navigation that avoids all of that is not detectable over
-    https and is documented in SECURITY.md.
+    host whose `robots.txt` was never read). A render is dropped, with a note, when the proxy never saw the browser
+    (an enterprise browser policy may override the proxy: such policies are looked for at discovery, Windows registry
+    and Linux policy files, and disable rendering, shown by `doctor`), when the page host's own request was refused or
+    failed or (plain http) answered HTTP 400 or more, when the DOM is the proxy's own error text, when the DOM has a
+    `<base>`, canonical link or meta refresh to another site that the fetched shell did not already have (subdomains
+    count as the same site), or when none of the fetched shell's specific script/link values is left in it (compared as
+    parsed attributes, so `&amp;` is no problem; generic values such as `/` or `favicon.ico` are ignored); a navigation
+    that avoids all of that is not detectable over https and is documented in SECURITY.md.
   - Fetch and render share one `FRESH_WEB_TIMEOUT`: the render gets what the fetch left, and slot wait, start-up, the
-    run, the kill and the cleanup fit in it (a locked profile directory is deleted in the background). A render that
-    failed (timeout, busy slots, no browser) is not cached.
-  - Profiles live in a private per-user directory (`fresh-web-<uid>` created 0700 and ownership-checked on POSIX);
+    run, the kill and the cleanup fit in it (the kill and cleanup waits share one deadline; the proxy stop and a
+    locked profile directory finish in the background). A render that failed for a transient reason (timeout, busy
+    slots, a failing page host) is not cached; a deterministic outcome (no usable browser, a private page, a rejected
+    navigation) is cached with its note. Scoped reads and `FRESH_WEB_RENDER=off` reads have separate cache entries. A
+    profile directory that cannot be created is a render failure (the page is still returned as fetched).
+  - Profiles live in a private per-user directory (`fresh-web-<uid>` created 0700 and ownership-checked on POSIX;
+    if that name is unusable, e.g. pre-created by another user, a fresh private `mkdtemp` directory is used);
     the stale-profile sweep runs once, before a slot is taken, makes one attempt, touches only the user's own
     directories and never follows a symlink. On Windows the browser is started suspended and joins the kill-on-close
     Job object before it can start a child. The refusal note counts only non-public refusals.

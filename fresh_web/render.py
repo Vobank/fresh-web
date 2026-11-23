@@ -31,6 +31,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urljoin, urlsplit
 
@@ -47,7 +48,13 @@ _MAX_PARALLEL = 2
 
 
 class RenderError(Exception):
-    """Rendering failed; the message is short and safe to show."""
+    """Rendering failed; the message is short and safe to show. *transient*: trying again may work (a timeout, busy
+    slots, a flaky page host); False for outcomes that will repeat (no usable browser, a page that cannot be
+    rendered safely), which the caller may cache."""
+
+    def __init__(self, message: str, transient: bool = True) -> None:
+        super().__init__(message)
+        self.transient = transient
 
 
 # ---------------------------------------------------------------------------- discovery
@@ -114,6 +121,79 @@ def browser_name(path: str) -> str:
     return os.path.basename(path) or "browser"
 
 
+# Managed-browser policies that replace the browser's proxy setting. A policy wins over --proxy-server, so with one
+# of these set the browser might not use fresh-web's guard proxy at all, and page JavaScript could reach the LAN.
+_PROXY_POLICIES = ("ProxyMode", "ProxyServer", "ProxyServerMode", "ProxySettings", "ProxyPacUrl")
+_WIN_POLICY_KEYS = {"Chrome": [r"SOFTWARE\Policies\Google\Chrome"], "Chromium": [r"SOFTWARE\Policies\Chromium",
+                                                                                 r"SOFTWARE\Policies\Google\Chrome"],
+                    "Edge": [r"SOFTWARE\Policies\Microsoft\Edge"]}
+_LINUX_POLICY_DIRS = {"Chrome": ["/etc/opt/chrome/policies/managed"], "Chromium": ["/etc/chromium/policies/managed"],
+                      "Edge": ["/etc/opt/edge/policies/managed"]}
+
+
+def _registry_names(hive: str, key: str) -> List[str]:
+    """Value names under HKLM/HKCU *key* (empty when the key is absent or this is not Windows)."""
+    try:
+        import winreg
+    except ImportError:
+        return []
+    names: List[str] = []
+    try:
+        with winreg.OpenKey(getattr(winreg, hive), key) as handle:
+            index = 0
+            while True:
+                try:
+                    names.append(winreg.EnumValue(handle, index)[0])
+                except OSError:
+                    break
+                index += 1
+    except OSError:
+        pass
+    return names
+
+
+def _policy_files(directory: str) -> List[str]:
+    try:
+        return [os.path.join(directory, n) for n in sorted(os.listdir(directory)) if n.lower().endswith(".json")]
+    except OSError:
+        return []
+
+
+def proxy_policy_problem(path: str, platform: Optional[str] = None,
+                         registry: Callable[[str, str], Sequence[str]] = _registry_names,
+                         policy_files: Callable[[str], Sequence[str]] = _policy_files) -> str:
+    """A non-empty reason when an enterprise policy sets the proxy of the browser at *path* ("" when none is found).
+
+    Windows: ProxyMode / ProxyServer / ProxySettings / ProxyPacUrl under HKLM or HKCU ``SOFTWARE\\Policies\\Google\\Chrome``
+    (``Microsoft\\Edge``). Linux: the same names in ``/etc/opt/chrome/policies/managed/*.json`` (Chromium:
+    ``/etc/chromium/...``, Edge: ``/etc/opt/edge/...``). macOS (managed preferences) is not inspected: SECURITY.md
+    says so, and a render whose browser did not use the proxy is dropped anyway (see navigation_problem)."""
+    platform = platform or sys.platform
+    kind = browser_name(path)
+    wanted = {n.lower() for n in _PROXY_POLICIES}
+    if platform.startswith("win"):
+        keys = _WIN_POLICY_KEYS.get(kind) or [k for ks in _WIN_POLICY_KEYS.values() for k in ks]
+        for hive in ("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"):
+            for key in keys:
+                hit = [n for n in registry(hive, key) if n.lower() in wanted]
+                if hit:
+                    return f"a browser policy sets the proxy ({hive[5:].replace('_', ' ').title()} {key}: {hit[0]})"
+    elif platform.startswith("linux"):
+        dirs = _LINUX_POLICY_DIRS.get(kind) or [d for ds in _LINUX_POLICY_DIRS.values() for d in ds]
+        for directory in dirs:
+            for file in policy_files(directory):
+                try:
+                    with open(file, encoding="utf-8") as fh:
+                        data = json.load(fh)
+                except (OSError, ValueError):
+                    continue
+                if isinstance(data, dict):
+                    hit = [n for n in data if isinstance(n, str) and n.lower() in wanted]
+                    if hit:
+                        return f"a browser policy sets the proxy ({file}: {hit[0]})"
+    return ""
+
+
 # ---------------------------------------------------------------------------- heuristic
 # An application mount point that is empty (or holds only a comment or a short "Loading..." text).
 _MOUNT_IDS = (r"root|app|__next|__nuxt|___gatsby|svelte|react-root|react-app|app-root|main-app|application|vue-app"
@@ -176,18 +256,27 @@ class _Tree:
         self.proc = proc
         self._job = job
 
-    def kill(self) -> None:
+    def kill(self, until: Optional[float] = None) -> None:
+        """Kill the tree. Every wait shares the one monotonic deadline *until* (default: 4 s from now), so the kill can
+        never use more than the time the caller reserved for it."""
+        if until is None:
+            until = time.monotonic() + 4.0
+
+        def left(cap: float) -> float:
+            return max(0.05, min(cap, until - time.monotonic()))
+
         if os.name == "nt":
-            if self.proc.poll() is None:
-                # The parent/child walk also catches a child of a process that is not in the job.
+            if self._job is not None:
+                self._job.terminate()  # instant, and every process the browser started is in the job
+            elif self.proc.poll() is None:
+                # No job (it could not be created or joined): walk the parent/child links. A child that was already
+                # orphaned (its parent exited earlier) is not reachable this way.
                 taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
                 try:
                     subprocess.run([taskkill, "/T", "/F", "/PID", str(self.proc.pid)], stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=5, creationflags=0x08000000)
+                                   stderr=subprocess.DEVNULL, timeout=left(5.0), creationflags=0x08000000)
                 except (OSError, subprocess.SubprocessError):
                     pass
-            if self._job is not None:
-                self._job.terminate()
         else:
             import signal
 
@@ -201,7 +290,7 @@ class _Tree:
             except OSError:
                 pass
         try:
-            self.proc.wait(timeout=3)
+            self.proc.wait(timeout=left(3.0))
         except subprocess.TimeoutExpired:  # pragma: no cover - the OS refused to kill it
             log.warning("browser process %s did not exit after being killed", self.proc.pid)
 
@@ -352,10 +441,23 @@ def _finish_profile(path: str, until: float) -> None:
     threading.Thread(target=_remove_tree, args=(path,), name="fw-render-cleanup", daemon=True).start()
 
 
+def _private_dir_problem(path: str) -> str:
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        return f"cannot use the temporary directory for the browser ({type(exc).__name__})"
+    if not stat.S_ISDIR(info.st_mode):
+        return "the temporary directory for the browser is not a directory"
+    if os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+        return "the temporary directory for the browser is not private to this user"
+    return ""
+
+
 def user_profile_root(base: str) -> str:
     """A private per-user directory below *base* for the browser profiles (``fresh-web-<uid>`` on POSIX,
     ``fresh-web-<user name>`` on Windows). On POSIX it is created 0700 and must be a real directory owned by the
-    current user; anything else (a symlink, someone else's directory) is refused, never followed."""
+    current user; anything else (a symlink, someone else's directory, e.g. pre-created by another user to block this
+    one) is never used or followed: a fresh private ``mkdtemp`` directory (0700, random name) is used instead."""
     if os.name == "nt":
         who = re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("USERNAME") or "user")[:40] or "user"
     else:
@@ -365,17 +467,14 @@ def user_profile_root(base: str) -> str:
         os.mkdir(path, 0o700)
     except FileExistsError:
         pass
+    except OSError:
+        pass  # the check below decides
+    if not _private_dir_problem(path):
+        return path
+    try:
+        return tempfile.mkdtemp(prefix=f"fresh-web-{who}-", dir=base)
     except OSError as exc:
         raise RenderError(f"cannot create the temporary directory for the browser ({type(exc).__name__})") from None
-    try:
-        info = os.lstat(path)
-    except OSError as exc:
-        raise RenderError(f"cannot use the temporary directory for the browser ({type(exc).__name__})") from None
-    if not stat.S_ISDIR(info.st_mode):
-        raise RenderError("the temporary directory for the browser is not a directory")
-    if os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
-        raise RenderError("the temporary directory for the browser is not private to this user")
-    return path
 
 
 def sweep_stale_profiles(root: str, now: Optional[float] = None) -> int:
@@ -468,6 +567,9 @@ _SCAN_DOM = 400_000
 _TAG = re.compile(r"<(base|meta|link)\b([^>]{0,2000})>", re.IGNORECASE)
 _ATTR = re.compile(r"""([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
 _REFRESH_URL = re.compile(r"""url\s*=\s*['"]?([^'";]+)""", re.IGNORECASE)
+# Values too generic to tell one page from another (every site has a favicon and links "/").
+_GENERIC_NAMES = {"favicon.ico", "favicon.png", "favicon.svg", "apple-touch-icon.png", "robots.txt", "manifest.json",
+                  "site.webmanifest", "sitemap.xml"}
 
 
 def _host_key(host: Optional[str]) -> str:
@@ -479,7 +581,11 @@ def _host_key(host: Optional[str]) -> str:
 
 
 def _same_site(a: str, b: str) -> bool:
-    return a == b or re.sub(r"^www[.]", "", a) == re.sub(r"^www[.]", "", b)
+    """Approximately the same site, without a public-suffix list: equal (ignoring ``www.``) or one is a subdomain of
+    the other (``app.example.com`` and ``example.com``). Too generous for hosts under a shared suffix such as
+    ``github.io`` (``user.github.io`` and ``github.io``): SECURITY.md lists this."""
+    a, b = re.sub(r"^www[.]", "", a), re.sub(r"^www[.]", "", b)
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
 
 
 _ASSET = re.compile(r"""<(?:script|link)\b[^>]{0,600}?\b(?:src|href)\s*=\s*(?:"([^"]{1,300})"|'([^']{1,300})'|([^\s"'>]{1,300}))""",
@@ -499,24 +605,40 @@ def shell_fingerprint(markup: str, limit: int = 40) -> List[str]:
     return found
 
 
-def navigation_problem(url: str, requests: Sequence[Tuple[str, int]], dom: str,
-                       fingerprint: Sequence[str] = ()) -> str:
-    """Why the rendered DOM cannot be trusted to be the page that was fetched from *url* ("" when nothing says so).
+def _generic(value: str) -> bool:
+    path = value.split("#", 1)[0].split("?", 1)[0]
+    name = path.rstrip("/").rsplit("/", 1)[-1].lower()
+    return len(value) < 6 or len(path.strip("/")) < 3 or name in _GENERIC_NAMES
 
-    Chrome fetches the URL again itself and may be sent elsewhere by an HTTP redirect (it can even be cloaked:
-    only the browser's User-Agent is redirected), a script (``location = ...``) or a meta refresh. Without
-    breaking TLS this is what can be told: the browser must have contacted the page's host at all; the DOM must
-    not carry a ``<base>``, ``<link rel=canonical>`` or meta refresh that points at another site; and, when the
-    fetched page had external script or link tags (*fingerprint*, see shell_fingerprint), at least one of them must
-    still be in the DOM. A navigation that avoids all of that (a hand-built page that copies the shell's tags) is
-    not detectable here; SECURITY.md says so. (The order of the proxy's requests says nothing: a real browser
-    first contacts its vendor's services, and a CDN request looks like a redirect.)"""
-    want = _host_key(urlsplit(url).hostname)
-    if requests and not any(_host_key(host) == want for host, _port in requests):
-        return "the browser never contacted the page's host (it was sent to a different host)"
-    if fingerprint and not any(f in dom for f in fingerprint):
-        return "the rendered page no longer contains the fetched page's own script or link tags (a different page)"
-    for m in _TAG.finditer(dom[:_SCAN_DOM]):
+
+class _AssetCollector(HTMLParser):
+    """The (already unescaped) src of every script and href of every link in a document."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.values: set = set()
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        wanted = "src" if tag == "script" else "href" if tag == "link" else ""
+        for name, value in attrs:
+            if name == wanted and value:
+                self.values.add(value.strip())
+
+
+def dom_assets(dom: str) -> set:
+    parser = _AssetCollector()
+    try:
+        parser.feed(dom[:_SCAN_DOM])
+        parser.close()
+    except Exception:  # html.parser is lenient, but never let a hostile DOM break the render
+        pass
+    return parser.values
+
+
+def _tag_targets(markup: str, url: str) -> List[Tuple[str, str]]:
+    """(tag, absolute URL) of every ``<base href>``, ``<link rel=canonical>`` and meta refresh target in *markup*."""
+    found: List[Tuple[str, str]] = []
+    for m in _TAG.finditer(markup[:_SCAN_DOM]):
         tag = m.group(1).lower()
         attrs = {k.lower(): (a or b or c) for k, a, b, c in _ATTR.findall(m.group(2))}
         target = ""
@@ -525,14 +647,102 @@ def navigation_problem(url: str, requests: Sequence[Tuple[str, int]], dom: str,
         elif tag == "link" and "canonical" in attrs.get("rel", "").lower().split():
             target = attrs.get("href", "")
         elif tag == "meta" and attrs.get("http-equiv", "").strip().lower() == "refresh":
-            found = _REFRESH_URL.search(attrs.get("content", ""))
-            target = found.group(1).strip() if found else ""
+            hit = _REFRESH_URL.search(attrs.get("content", ""))
+            target = hit.group(1).strip() if hit else ""
         if not target:
             continue
         try:
-            there = urlsplit(urljoin(url, _html.unescape(target)))
+            found.append((tag, urljoin(url, _html.unescape(target))))
         except ValueError:
             continue
+    return found
+
+
+def shell_targets(markup: str, url: str) -> List[str]:
+    """Absolute base / canonical / meta-refresh targets of the fetched page itself: the same ones in the rendered DOM
+    are the page's own doing, not a navigation."""
+    return [target for _tag, target in _tag_targets(markup, url)]
+
+
+def page_host_problem(url: str, outcomes: Sequence[Tuple[str, int, str, int, str]]) -> str:
+    """Why the proxy's record shows that the page's own document request failed ("" when it does not say so).
+
+    Chrome shows its own error page (or the proxy's error text) when it cannot load the URL, and that is not the page.
+    https: only the tunnel is visible, so it counts when the proxy refused or failed every CONNECT to the page's host.
+    Plain http: the document request (the page's path) is visible, so a refusal, failure or an HTTP status >= 400 for it
+    counts too (the page was fetched fine by fresh-web itself, so an error now is a different answer, or a flaky host)."""
+    parts = urlsplit(url)
+    want = _host_key(parts.hostname)
+    try:
+        port = parts.port or (80 if parts.scheme == "http" else 443)
+    except ValueError:
+        return ""
+    mine = [o for o in outcomes if _host_key(o[0]) == want and o[1] == port]
+    if not mine:
+        return ""
+    if parts.scheme == "http":
+        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        docs = [o for o in mine if o[2] == path]
+        if docs:
+            _h, _p, _path, status, origin = docs[-1]
+            if origin == "proxy":
+                return f"the proxy could not load the page from its host ({status})"
+            if status >= 400:
+                return f"the page's host answered the browser with HTTP {status}"
+            return ""
+    if any(o[4] == "proxy" for o in mine) and not any(o[4] == "upstream" for o in mine):
+        return "the proxy could not connect to the page's host"
+    return ""
+
+
+def navigation_problem(url: str, requests: Sequence[Tuple[str, int]], dom: str,
+                       fingerprint: Sequence[str] = (), outcomes: Sequence[Tuple[str, int, str, int, str]] = (),
+                       known_targets: Sequence[str] = ()) -> str:
+    """Why the rendered DOM cannot be trusted to be the page that was fetched from *url* ("" when nothing says so).
+
+    Chrome fetches the URL again itself and may be sent elsewhere by an HTTP redirect (it can even be cloaked:
+    only the browser's User-Agent is redirected), a script (``location = ...``) or a meta refresh. Without
+    breaking TLS this is what can be told: the proxy must have seen the browser at all (an empty request log means
+    it did not use the proxy, e.g. an enterprise policy replaced the proxy setting, and page JavaScript may have
+    reached the network directly); the DOM must not be the proxy's own error text; the page's own document request
+    must not have been refused, failed or (plain http) answered with HTTP >= 400 (*outcomes*, see page_host_problem);
+    the browser must have contacted the page's host at all (rarely false: the browser asks the page's host first,
+    before any redirect, so this only catches a browser that never loaded the page); the DOM must not carry a
+    ``<base>``, ``<link rel=canonical>`` or meta refresh that points at another site and was not already in the
+    fetched shell (*known_targets*, see shell_targets); and, when the fetched page had external script or link tags
+    (*fingerprint*, see shell_fingerprint), at least one of the specific ones must still be in the DOM. A navigation
+    that avoids all of that (a hand-built page that copies the shell's tags) is not detectable here; SECURITY.md says
+    so. (The order of the proxy's requests says nothing: a real browser first contacts its vendor's services, and a
+    CDN request looks like a redirect.)"""
+    from .guardproxy import PROXY_MARKER
+
+    want = _host_key(urlsplit(url).hostname)
+    if not requests:
+        return ("the browser's traffic did not go through the guard proxy (a browser policy may override the "
+                "proxy setting)")
+    problem = page_host_problem(url, outcomes)
+    if problem:
+        return problem
+    if PROXY_MARKER in dom:
+        return "the browser showed the proxy's own error text instead of the page"
+    if not any(_host_key(host) == want for host, _port in requests):
+        return "the browser never contacted the page's host (it was sent to a different host)"
+    specific = [f for f in fingerprint if not _generic(f)]
+    if specific:
+        present = dom_assets(dom)
+        absolute = set()
+        for value in present:
+            try:
+                absolute.add(urljoin(url, value))
+            except ValueError:
+                pass
+        if not any(f in present or urljoin(url, f) in absolute for f in specific):
+            return "the rendered page no longer contains the fetched page's own script or link tags (a different page)"
+    known = set(known_targets)
+    for tag, target in _tag_targets(dom, url):
+        if target in known:
+            continue  # the fetched shell already had it: not a navigation
+        there = urlsplit(target)
         if there.scheme in ("http", "https") and not _same_site(_host_key(there.hostname), want):
             return f"the rendered page points to another site (<{tag}>)"
     return ""
@@ -546,8 +756,10 @@ class Renderer:
     def __init__(self, allow_private: bool = False, max_bytes: int = 5_000_000, lang: str = "en-US",
                  browser_path: str = "", command: Optional[Sequence[str]] = None,
                  guard_factory: Optional[Callable[[], NetGuard]] = None, tmp_root: Optional[str] = None,
-                 env: Optional[Mapping[str, str]] = None) -> None:
+                 env: Optional[Mapping[str, str]] = None,
+                 policy_check: Callable[[str], str] = proxy_policy_problem) -> None:
         self.allow_private = allow_private
+        self._policy_check = policy_check
         self.max_bytes = max_bytes
         self.lang = lang
         self._command = list(command) if command else None
@@ -575,8 +787,18 @@ class Renderer:
                     env = dict(os.environ if self._env is None else self._env)
                     if self._browser_path:
                         env["FRESH_WEB_BROWSER"] = self._browser_path
-                    self._discovered = find_browser(env)
+                    found = find_browser(env)
+                    if found.path:
+                        policy = self._policy_check(found.path)
+                        if policy:
+                            found = Discovery(None, f"{policy}; it would override fresh-web's proxy, so no page is "
+                                                    "rendered")
+                    self._discovered = found
             return self._discovered
+
+    def problem(self) -> str:
+        """Why rendering is unavailable ("" when it is available)."""
+        return self.discovery().problem
 
     def available(self) -> bool:
         return self.discovery().path is not None
@@ -607,17 +829,19 @@ class Renderer:
             self._guard_factory().resolve(host, port)
         except BlockedAddressError:
             raise RenderError("the page is on a private address, and the browser is only allowed to reach public "
-                              "ones") from None
+                              "ones", transient=False) from None
         except (OSError, ValueError):
             raise RenderError("the page's host could not be checked for rendering") from None
 
-    def render(self, url: str, timeout: float, fingerprint: Sequence[str] = ()) -> Rendered:
+    def render(self, url: str, timeout: float, fingerprint: Sequence[str] = (),
+               known_targets: Sequence[str] = ()) -> Rendered:
         """Load *url* in a headless browser behind the guard proxy and return the serialized DOM. *timeout* is the
         whole budget, in seconds: waiting for a slot, starting, running, killing and cleaning up all fit in it.
-        *fingerprint*: script/link values of the fetched page, see :func:`navigation_problem`."""
+        *fingerprint*: script/link values of the fetched page, *known_targets*: its own base / canonical / refresh
+        targets, see :func:`navigation_problem`."""
         found = self.discovery()
         if not found.path:
-            raise RenderError(found.problem or "no browser found")
+            raise RenderError(found.problem or "no browser found", transient=False)
         command = self._command or [found.path]
         deadline = time.monotonic() + timeout
         root = self._prepare()
@@ -626,19 +850,22 @@ class Renderer:
         if not self._slots.acquire(timeout=max(0.0, deadline - time.monotonic() - 2.0)):
             raise RenderError("other pages are being rendered; timed out waiting")
         try:
-            return self._render(command, url, deadline, root, fingerprint)
+            return self._render(command, url, deadline, root, fingerprint, known_targets)
         finally:
             self._slots.release()
 
     def _render(self, command: List[str], url: str, deadline: float, root: str,
-                fingerprint: Sequence[str] = ()) -> Rendered:
+                fingerprint: Sequence[str] = (), known_targets: Sequence[str] = ()) -> Rendered:
         wall = deadline - time.monotonic()
         if wall < 1.0:
             raise RenderError("no time left to render")
         reserve = min(1.5, wall * 0.2)  # kept back for killing the tree and cleaning up
         run_until = deadline - reserve
         run_wall = wall - reserve
-        profile = tempfile.mkdtemp(prefix=_PROFILE_PREFIX, dir=root)
+        try:
+            profile = tempfile.mkdtemp(prefix=_PROFILE_PREFIX, dir=root)
+        except OSError as exc:
+            raise RenderError(f"cannot create the browser profile directory ({type(exc).__name__})") from None
         from .guardproxy import GuardProxy
 
         proxy = GuardProxy(self._guard_factory(), connect_timeout=min(10.0, wall),
@@ -687,8 +914,9 @@ class Renderer:
                     if time.monotonic() >= run_until:
                         timed_out = True
                         break
-            tree.kill()  # also after a normal exit: nothing the browser started may outlive the render
-            reader.join(timeout=1.0)
+            # also after a normal exit: nothing the browser started may outlive the render
+            tree.kill(min(deadline, time.monotonic() + reserve * 0.5))
+            reader.join(timeout=max(0.05, min(1.0, deadline - time.monotonic() - reserve * 0.3)))
             data = bytes(out)
             if timed_out and not (overflow.is_set() or data.rstrip().lower().endswith(b"</html>")):
                 # (a complete dump from a browser that was merely slow to exit is still used)
@@ -696,24 +924,34 @@ class Renderer:
             if not data.strip():
                 raise RenderError(f"the browser produced no page (exit code {proc.returncode})")
             dom = data.decode("utf-8", errors="replace")
-            problem = navigation_problem(url, list(proxy.requests), dom, fingerprint)
+            problem = navigation_problem(url, list(proxy.requests), dom, fingerprint, list(proxy.outcomes),
+                                         known_targets)
             if problem:
-                raise RenderError(problem + "; its text is not used")
+                # What is wrong with the page's host may pass; the rest (no proxy, another site) will repeat.
+                raise RenderError(problem + "; its text is not used",
+                                  transient=problem.startswith(("the proxy could not", "the page's host answered",
+                                                                "the browser showed the proxy's")))
             return Rendered(dom, self.name(), len(proxy.refused), overflow.is_set(),
                             [target for target, _ in proxy.refused], proxy.blocked)
         except OSError as exc:
             raise RenderError(f"could not start the browser ({type(exc).__name__})") from None
         finally:
-            if tree is not None:
-                if tree.proc.poll() is None:
-                    tree.kill()
-                tree.close()
-                if tree.proc.stdout is not None and (reader is None or not reader.is_alive()):
-                    tree.proc.stdout.close()  # (never under a reader still blocked in read: close would wait)
-            proxy.stop()
-            log.debug("render of %s: %d connection(s) through the proxy to %s", url[:200], len(proxy.allowed),
-                      ", ".join(sorted(set(proxy.allowed))[:30]))
-            if proxy.refused:
-                log.info("render of %s: proxy refused %d request(s): %s", url[:200], len(proxy.refused),
-                         "; ".join(f"{t} ({r})" for t, r in proxy.refused[:5]))
-            _finish_profile(profile, deadline)
+            try:
+                if tree is not None:
+                    if tree.proc.poll() is None:
+                        tree.kill(min(deadline, time.monotonic() + max(0.3, reserve * 0.5)))
+                    tree.close()
+                    if tree.proc.stdout is not None and (reader is None or not reader.is_alive()):
+                        tree.proc.stdout.close()  # (never under a reader still blocked in read: close would wait)
+                log.debug("render of %s: %d connection(s) through the proxy to %s", url[:200], len(proxy.allowed),
+                          ", ".join(sorted(set(proxy.allowed))[:30]))
+                if proxy.refused:
+                    log.info("render of %s: proxy refused %d request(s): %s", url[:200], len(proxy.refused),
+                             "; ".join(f"{t} ({r})" for t, r in proxy.refused[:5]))
+            finally:
+                # Stopping the proxy waits for its loop and threads; it must not eat the budget: whatever is not
+                # done in the time that is left finishes in the background.
+                stopper = threading.Thread(target=proxy.stop, name="fw-render-stop", daemon=True)
+                stopper.start()
+                stopper.join(timeout=max(0.05, min(1.0, deadline - time.monotonic() - 0.3)))
+                _finish_profile(profile, deadline)
