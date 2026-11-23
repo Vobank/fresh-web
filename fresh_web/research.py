@@ -361,12 +361,12 @@ def _key_terms(terms: List[str], question: str = "") -> List[str]:
     # の|く → "のく", いくら → "いく"): they are not topic words. Kept only when nothing else is left.
     content = [t for t in out if not _HIRAGANA_ONLY.fullmatch(t)] or out
     # Words that frame the question rather than name its topic ("in which year", "in the 2024-25 season",
-    # "what is X used for", "why does it matter") also occur on pages about anything else: "İstanbul'da
-    # kiralar bu yıl" matched "Istanbul hangi yıl fethedildi" on them. Dropped while two terms are left.
+    # "para qué se usa") also occur on pages about anything else: "İstanbul'da kiralar bu yıl" matched
+    # "Istanbul hangi yıl fethedildi" on them. Dropped while two terms are left.
     frame = _frame_words(question)
     if frame:
-        # The question's names are picked first and are never frame words: "USA" in "population of the
-        # USA" is not Spanish "usa" (uses), "Matter" in "What is Matter used for" is the smart-home standard.
+        # The question's names are picked first and are never frame words: "USA" in "la población de USA"
+        # is not Spanish "usa" (uses).
         names = _name_terms(question, content, acronyms_only=question_language(question) == "de")
         specific = [t for t in content if t not in frame or t in names]
         if len(specific) >= 2:
@@ -418,14 +418,8 @@ _FRAME_WORDS: Dict[Optional[str], frozenset] = {lang: frozenset(words.split()) f
     "tr": "yil yili yilinda sezon yarar",
     "pl": "rok roku sezon sluzy oznacza",
 }.items()}
-# English "used", "matter" and "mean" frame the question only as verbs after an auxiliary ("is X used for",
-# "why does it matter", "what does X mean"), or "used for/to/as": elsewhere they are its topic ("used cars",
-# "Who discovered dark matter?", "How to calculate the mean in Excel").
-_EN_FRAME = re.compile(
-    r"(?i)\b(?:(?:do|does|did|doesn't|don't|didn't|will|would|can|could|should|might|may|must)\s+"
-    r"(?:[\w'’-]+\s+){0,6}?(matter|mean)|(?:is|are|was|were|be|been|being|isn't|aren't|wasn't)\s+"
-    r"(?:[\w'’-]+\s+){0,6}?(used))(?=\s*(?:$|[?.!,;:]|(?:for|to|in|as|by|with|on|at|of|when|if|and|or|that)\b))"
-    r"|\b(used)\s+(?:for|to|as)\b|\b(?:it|this|that)\s+(matters)\b")
+# English "used", "matter" and "mean" are no frame words: they are as often the topic ("used cars", "dark
+# matter", "the mean in Excel").
 
 
 def _frame_words(question: str) -> Set[str]:
@@ -433,7 +427,6 @@ def _frame_words(question: str) -> Set[str]:
     question_language, or, for a question too short for that, by one of the language's own function words
     ("hangi", "cosa") or two shared ones ("para que") - English ones and the Cyrillic ones."""
     words = set(_FRAME_WORDS[None]) | _FRAME_WORDS["en"]
-    words.update(_stem(m.group(m.lastindex).lower()) for m in _EN_FRAME.finditer(question))
     for lg in _question_languages(question):
         words |= _FRAME_WORDS.get(lg, frozenset())
     return words
