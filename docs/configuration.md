@@ -10,9 +10,9 @@ For the plugin, set them in the environment Claude Code starts from; for `claude
 | `FRESH_WEB_TIMEOUT` | `15` | 2-120 seconds | Hard deadline for one fetch (including redirects); enforced even if a server trickles bytes. |
 | `FRESH_WEB_MAX_BYTES` | `5000000` | 50000-50000000 | Maximum response body read (and decompressed) per fetch. |
 | `FRESH_WEB_MAX_REDIRECTS` | `5` | 0-20 | Redirect hops followed; each hop is re-validated. |
-| `FRESH_WEB_ALLOW_PRIVATE` | `0` | `1/true/yes/on`, `0/false/no/off` | Allow localhost / private / link-local addresses. Off by default. |
+| `FRESH_WEB_ALLOW_PRIVATE` | `0` | `1/true/yes/on`, `0/false/no/off` | Allow localhost / private / link-local addresses. Off by default. Applies to fresh-web's own fetches only: the JavaScript-rendering browser stays public-only and a private page is never rendered. |
 | `FRESH_WEB_ROBOTS` | `respect` | `respect` or `ignore` | Honour `robots.txt` when reading pages. |
-| `FRESH_WEB_RENDER` | `auto` | `auto` or `off` | `auto`: an HTML page that yields almost no text and looks like an empty JavaScript app shell is re-rendered with a locally installed Chrome, Edge or Chromium (headless, behind fresh-web's address guard; see [SECURITY.md](../SECURITY.md)). No browser found: read as before. `off`: never start a browser. |
+| `FRESH_WEB_RENDER` | `auto` | `auto` or `off` | `auto`: an HTML page that yields almost no text and looks like an empty JavaScript app shell is re-rendered with a locally installed Chrome, Edge or Chromium (headless, behind fresh-web's address guard; see [SECURITY.md](../SECURITY.md)). No browser found: read as before. Never under `include_domains` / `exclude_domains`. Fetch and render together stay within `FRESH_WEB_TIMEOUT`. `off`: never start a browser. |
 | `FRESH_WEB_BROWSER` | discovered | path to an executable | Browser for `FRESH_WEB_RENDER=auto`. Default: Chrome, Edge, Chromium in their standard install locations, then on `PATH`. On Windows it must be an `.exe`. |
 | `FRESH_WEB_CACHE` | `1` | boolean | Enable the on-disk cache. |
 | `FRESH_WEB_CACHE_DIR` | per-user cache dir | path | Windows: `%LOCALAPPDATA%\fresh-web\Cache`; macOS: `~/Library/Caches/fresh-web`; Linux: `$XDG_CACHE_HOME/fresh-web` or `~/.cache/fresh-web`. |

@@ -66,6 +66,9 @@ def _parse_head(head: bytes) -> Tuple[str, str, List[Tuple[str, str]]]:
     except UnicodeDecodeError:  # pragma: no cover - latin-1 decodes every byte
         raise _Refused(400, "undecodable request head") from None
     lines = text.split("\r\n")
+    if any("\n" in ln or "\r" in ln for ln in lines):
+        # A bare CR or LF inside a line is a smuggling vector: another parser may treat it as a line end.
+        raise _Refused(400, "bare CR or LF in the request head")
     parts = lines[0].split(" ")
     if len(parts) != 3 or not _TOKEN.fullmatch(parts[0]) or not parts[2].startswith("HTTP/1."):
         raise _Refused(400, "malformed request line")
@@ -89,7 +92,9 @@ class GuardProxy:
         self.byte_budget = byte_budget
         self.max_connections = max_connections
         self.refused: List[Tuple[str, str]] = []  # (target, reason)
+        self.blocked = 0  # refusals because the address is not public (not malformed targets)
         self.allowed: List[str] = []
+        self.requests: List[Tuple[str, int]] = []  # (host, port) of every well-formed request, in order
         self.bytes_relayed = 0
         self._lock = threading.Lock()
         self._sockets: Set[socket.socket] = set()
@@ -136,7 +141,7 @@ class GuardProxy:
         for s in socks:
             _close(s)
         if self._thread is not None:
-            self._thread.join(timeout=5)
+            self._thread.join(timeout=1.0)
 
     def __enter__(self) -> "GuardProxy":
         return self.start()
@@ -162,6 +167,11 @@ class GuardProxy:
                 self.refused.append((target, reason))
         log.info("proxy refused %s: %s", target, reason)
 
+    def _note_request(self, host: str, port: int) -> None:
+        with self._lock:
+            if len(self.requests) < 5000:
+                self.requests.append((host.strip("[]").lower().rstrip("."), port))
+
     def _spend(self, n: int) -> bool:
         with self._lock:
             self.bytes_relayed += n
@@ -182,6 +192,7 @@ class GuardProxy:
             method, target, headers = _parse_head(head)
             if method == "CONNECT":
                 host, port = self._connect_target(target)
+                self._note_request(host, port)
                 upstream = self._dial(target, host, port)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 if rest and not self._send(upstream, rest):
@@ -226,6 +237,8 @@ class GuardProxy:
             sock = self.guard.create_connection((host.strip("[]"), port), self.connect_timeout)
         except BlockedAddressError as exc:
             self._refuse(target, str(exc))
+            with self._lock:
+                self.blocked += 1
             raise _Refused(403, f"blocked: {exc}") from None
         except OSError as exc:
             raise _Refused(502, f"cannot connect to {host}:{port} ({type(exc).__name__})") from None
@@ -238,6 +251,8 @@ class GuardProxy:
             # Only reachable with FRESH_WEB_ALLOW_PRIVATE=1: never let the proxy talk to itself.
             self._untrack(sock)
             self._refuse(target, "the proxy itself")
+            with self._lock:
+                self.blocked += 1
             raise _Refused(403, "blocked: the proxy itself")
         with self._lock:
             self.allowed.append(target)
@@ -255,15 +270,20 @@ class GuardProxy:
         except FetchError as exc:
             self._refuse(target[:200], str(exc))
             raise _Refused(400, str(exc)) from None
+        self._note_request(host, port)
         names = {n.lower() for n, _ in headers}
+        lengths = [v for n, v in headers if n.lower() == "content-length"]
         if "transfer-encoding" in names:
+            if lengths:
+                raise _Refused(400, "both Transfer-Encoding and Content-Length")
             raise _Refused(501, "chunked request bodies are not supported")
+        if len(lengths) > 1:
+            raise _Refused(400, "more than one Content-Length")
         length = 0
-        for name, value in headers:
-            if name.lower() == "content-length":
-                if not value.isdigit():
-                    raise _Refused(400, "bad Content-Length")
-                length = int(value)
+        if lengths:
+            if not re.fullmatch(r"[0-9]{1,12}", lengths[0]):
+                raise _Refused(400, "bad Content-Length")
+            length = int(lengths[0])
         listed = set()
         for name, value in headers:
             if name.lower() == "connection":

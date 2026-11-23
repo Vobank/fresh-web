@@ -3,31 +3,39 @@
 Used only when an HTML page fetched the normal way yields (almost) no text and its markup looks like a
 single-page-app shell (:func:`looks_js_rendered`). The browser:
 
-* reaches the network only through :class:`fresh_web.guardproxy.GuardProxy` (the same address policy as every
-  other fetch; loopback is not bypassed, QUIC and non-proxied WebRTC UDP are off);
+* reaches the network only through :class:`fresh_web.guardproxy.GuardProxy`: public addresses only, ALWAYS, even
+  with FRESH_WEB_ALLOW_PRIVATE=1 (a page on a private address is not rendered at all); loopback is not bypassed,
+  QUIC and non-proxied WebRTC UDP are off;
 * runs with a fresh temporary profile (no extensions, sync, first-run or background networking), its own
   sandbox left on, ``--headless=new --dump-dom`` with a virtual-time budget;
-* is bounded by a hard wall-clock timeout, after which its whole process tree is killed (a Job object on
-  Windows, a process group on POSIX), and by an output cap; the profile directory is always deleted.
+* is bounded by a hard wall-clock deadline (the caller passes the time it has left; slot wait, start-up, the
+  run and the cleanup all fit in it), after which its whole process tree is killed (a Job object on Windows that
+  the process joins before it can start a child, a process group on POSIX), and by an output cap; the profile
+  directory (inside a private per-user directory) is always deleted;
+* is not used when the DOM or the proxy log shows the browser left the page's host (see
+  :func:`navigation_problem`).
 """
 
 from __future__ import annotations
 
-import glob
+import html as _html
 import json
 import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, List, Mapping, Optional, Sequence
+from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+from urllib.parse import urljoin, urlsplit
 
-from .netguard import NetGuard
+from .domains import host_to_ascii
+from .netguard import BlockedAddressError, NetGuard
 
 log = logging.getLogger("fresh_web.render")
 
@@ -164,27 +172,18 @@ def looks_js_rendered(html: str, text: str) -> bool:
 class _Tree:
     """Kills a started process and everything it spawned (Windows Job object / POSIX process group)."""
 
-    def __init__(self, proc: "subprocess.Popen[bytes]") -> None:
+    def __init__(self, proc: "subprocess.Popen[bytes]", job: "Optional[_WinJob]" = None) -> None:
         self.proc = proc
-        self._job = None
-        if os.name == "nt":
-            try:
-                self._job = _WinJob()
-                self._job.assign(proc)
-            except OSError as exc:
-                log.debug("job object unavailable (%s); falling back to taskkill", exc)
-                if self._job is not None:
-                    self._job.close()
-                self._job = None
+        self._job = job
 
     def kill(self) -> None:
         if os.name == "nt":
             if self.proc.poll() is None:
-                # The parent/child walk also catches a child started before the process joined the job.
+                # The parent/child walk also catches a child of a process that is not in the job.
                 taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
                 try:
                     subprocess.run([taskkill, "/T", "/F", "/PID", str(self.proc.pid)], stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=10, creationflags=0x08000000)
+                                   stderr=subprocess.DEVNULL, timeout=5, creationflags=0x08000000)
                 except (OSError, subprocess.SubprocessError):
                     pass
             if self._job is not None:
@@ -202,7 +201,7 @@ class _Tree:
             except OSError:
                 pass
         try:
-            self.proc.wait(timeout=10)
+            self.proc.wait(timeout=3)
         except subprocess.TimeoutExpired:  # pragma: no cover - the OS refused to kill it
             log.warning("browser process %s did not exit after being killed", self.proc.pid)
 
@@ -210,6 +209,56 @@ class _Tree:
         if self._job is not None:
             self._job.close()  # KILL_ON_JOB_CLOSE: anything still in the job dies here
             self._job = None
+
+
+def _start_browser(args: List[str], cwd: str) -> _Tree:
+    """Start the browser in its own process group (POSIX) or, on Windows, suspended: it joins a kill-on-close Job
+    object BEFORE its first instruction runs, so no child it starts can ever escape the job."""
+    kwargs = {}
+    job: Optional[_WinJob] = None
+    if os.name == "nt":
+        try:
+            job = _WinJob()
+        except OSError as exc:
+            log.debug("job object unavailable (%s); falling back to taskkill", exc)
+        kwargs["creationflags"] = 0x08000000 | (0x00000004 if job is not None else 0)  # NO_WINDOW | SUSPENDED
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                cwd=cwd, **kwargs)
+    except BaseException:
+        if job is not None:
+            job.close()
+        raise
+    if job is None:
+        return _Tree(proc)
+    try:
+        try:
+            job.assign(proc)
+        except OSError as exc:  # e.g. a restrictive parent job: still start it, kill it with taskkill /T
+            log.debug("could not assign the browser to a job object (%s); falling back to taskkill", exc)
+            job.close()
+            job = None
+        _resume_process(proc)
+    except BaseException:
+        tree = _Tree(proc, job)
+        tree.kill()
+        tree.close()
+        raise
+    return _Tree(proc, job)
+
+
+def _resume_process(proc: "subprocess.Popen[bytes]") -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
+    ntdll.NtResumeProcess.restype = ctypes.c_long
+    status = ntdll.NtResumeProcess(int(proc._handle))  # type: ignore[attr-defined]
+    if status != 0:
+        raise OSError(f"could not resume the browser (NTSTATUS {status & 0xFFFFFFFF:#x})")
 
 
 class _WinJob:
@@ -270,35 +319,87 @@ class _WinJob:
             self.handle = None
 
 
-def _remove_tree(path: str) -> bool:
-    """Delete a profile directory; a killed browser can hold files open for a moment on Windows."""
+def _remove_tree(path: str, attempts: int = 25, until: Optional[float] = None) -> bool:
+    """Delete a profile directory; a killed browser can hold files open for a moment on Windows. Gives up after
+    *attempts* tries, or when the next pause would pass the monotonic time *until*."""
     def retry(func, p, _exc):
         try:
-            os.chmod(p, 0o700)
+            if not os.path.islink(p):  # chmod would follow a symlink out of the tree
+                os.chmod(p, 0o700)
             func(p)
         except OSError:
             pass
 
     # onerror is deprecated from Python 3.12 (onexc), but 3.9-3.11 only know onerror.
     handler = {"onexc": retry} if sys.version_info >= (3, 12) else {"onerror": retry}
-    for attempt in range(25):
+    for attempt in range(attempts):
         shutil.rmtree(path, **handler)
         if not os.path.exists(path):
             return True
-        time.sleep(0.2 if attempt < 10 else 0.5)
+        delay = 0.2 if attempt < 10 else 0.5
+        if attempt == attempts - 1 or (until is not None and time.monotonic() + delay > until):
+            break
+        time.sleep(delay)
     log.warning("could not delete the browser profile %s; it is removed on a later render", path)
     return False
 
 
+def _finish_profile(path: str, until: float) -> None:
+    """Delete the profile within the render's time budget; if files are still locked, keep trying in the background
+    (the caller does not wait for it)."""
+    if _remove_tree(path, until=until) or not os.path.lexists(path):
+        return
+    threading.Thread(target=_remove_tree, args=(path,), name="fw-render-cleanup", daemon=True).start()
+
+
+def user_profile_root(base: str) -> str:
+    """A private per-user directory below *base* for the browser profiles (``fresh-web-<uid>`` on POSIX,
+    ``fresh-web-<user name>`` on Windows). On POSIX it is created 0700 and must be a real directory owned by the
+    current user; anything else (a symlink, someone else's directory) is refused, never followed."""
+    if os.name == "nt":
+        who = re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("USERNAME") or "user")[:40] or "user"
+    else:
+        who = str(os.getuid())
+    path = os.path.join(base, f"fresh-web-{who}")
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    except OSError as exc:
+        raise RenderError(f"cannot create the temporary directory for the browser ({type(exc).__name__})") from None
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        raise RenderError(f"cannot use the temporary directory for the browser ({type(exc).__name__})") from None
+    if not stat.S_ISDIR(info.st_mode):
+        raise RenderError("the temporary directory for the browser is not a directory")
+    if os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise RenderError("the temporary directory for the browser is not private to this user")
+    return path
+
+
 def sweep_stale_profiles(root: str, now: Optional[float] = None) -> int:
-    """Delete profile directories older than an hour (left behind only if fresh-web itself was killed)."""
+    """Delete profile directories older than an hour in *root* (a per-user directory, see user_profile_root; they
+    are left behind only if fresh-web itself was killed). Only real directories owned by the current user are
+    touched (a symlink is never followed), each with a single attempt."""
     now = time.time() if now is None else now
     removed = 0
-    for path in glob.glob(os.path.join(root, _PROFILE_PREFIX + "*")):
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    for name in names:
+        if not name.startswith(_PROFILE_PREFIX):
+            continue
+        path = os.path.join(root, name)
         try:
-            if os.path.isdir(path) and now - os.path.getmtime(path) > _STALE_AFTER:
-                if _remove_tree(path):
-                    removed += 1
+            info = os.lstat(path)
+            if not stat.S_ISDIR(info.st_mode):
+                continue
+            if os.name != "nt" and info.st_uid != os.getuid():
+                continue
+            if now - info.st_mtime > _STALE_AFTER and _remove_tree(path, attempts=1):
+                removed += 1
         except OSError:
             continue
     return removed
@@ -359,11 +460,88 @@ class Rendered:
     refused: int  # requests the proxy refused (private addresses, malformed targets)
     truncated: bool
     refused_targets: List[str] = field(default_factory=list)
+    blocked: Optional[int] = None  # of those, refused because the address is not public (None: same as refused)
+
+
+# ---------------------------------------------------------------------------- navigation check
+_SCAN_DOM = 400_000
+_TAG = re.compile(r"<(base|meta|link)\b([^>]{0,2000})>", re.IGNORECASE)
+_ATTR = re.compile(r"""([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
+_REFRESH_URL = re.compile(r"""url\s*=\s*['"]?([^'";]+)""", re.IGNORECASE)
+
+
+def _host_key(host: Optional[str]) -> str:
+    h = (host or "").strip("[]").lower().rstrip(".")
+    try:
+        return host_to_ascii(h)
+    except ValueError:
+        return h
+
+
+def _same_site(a: str, b: str) -> bool:
+    return a == b or re.sub(r"^www[.]", "", a) == re.sub(r"^www[.]", "", b)
+
+
+_ASSET = re.compile(r"""<(?:script|link)\b[^>]{0,600}?\b(?:src|href)\s*=\s*(?:"([^"]{1,300})"|'([^']{1,300})'|([^\s"'>]{1,300}))""",
+                    re.IGNORECASE)
+
+
+def shell_fingerprint(markup: str, limit: int = 40) -> List[str]:
+    """The ``src`` / ``href`` values of the script and link tags in the fetched page: an app shell keeps its own
+    tags in the DOM the browser dumps, a page the browser was sent to instead does not."""
+    found: List[str] = []
+    for m in _ASSET.finditer(markup[:_SCAN_DOM]):
+        value = _html.unescape(m.group(1) or m.group(2) or m.group(3) or "").strip()
+        if value and not value.lower().startswith(("data:", "javascript:")) and value not in found:
+            found.append(value)
+            if len(found) >= limit:
+                break
+    return found
+
+
+def navigation_problem(url: str, requests: Sequence[Tuple[str, int]], dom: str,
+                       fingerprint: Sequence[str] = ()) -> str:
+    """Why the rendered DOM cannot be trusted to be the page that was fetched from *url* ("" when nothing says so).
+
+    Chrome fetches the URL again itself and may be sent elsewhere by an HTTP redirect (it can even be cloaked:
+    only the browser's User-Agent is redirected), a script (``location = ...``) or a meta refresh. Without
+    breaking TLS this is what can be told: the browser must have contacted the page's host at all; the DOM must
+    not carry a ``<base>``, ``<link rel=canonical>`` or meta refresh that points at another site; and, when the
+    fetched page had external script or link tags (*fingerprint*, see shell_fingerprint), at least one of them must
+    still be in the DOM. A navigation that avoids all of that (a hand-built page that copies the shell's tags) is
+    not detectable here; SECURITY.md says so. (The order of the proxy's requests says nothing: a real browser
+    first contacts its vendor's services, and a CDN request looks like a redirect.)"""
+    want = _host_key(urlsplit(url).hostname)
+    if requests and not any(_host_key(host) == want for host, _port in requests):
+        return "the browser never contacted the page's host (it was sent to a different host)"
+    if fingerprint and not any(f in dom for f in fingerprint):
+        return "the rendered page no longer contains the fetched page's own script or link tags (a different page)"
+    for m in _TAG.finditer(dom[:_SCAN_DOM]):
+        tag = m.group(1).lower()
+        attrs = {k.lower(): (a or b or c) for k, a, b, c in _ATTR.findall(m.group(2))}
+        target = ""
+        if tag == "base":
+            target = attrs.get("href", "")
+        elif tag == "link" and "canonical" in attrs.get("rel", "").lower().split():
+            target = attrs.get("href", "")
+        elif tag == "meta" and attrs.get("http-equiv", "").strip().lower() == "refresh":
+            found = _REFRESH_URL.search(attrs.get("content", ""))
+            target = found.group(1).strip() if found else ""
+        if not target:
+            continue
+        try:
+            there = urlsplit(urljoin(url, _html.unescape(target)))
+        except ValueError:
+            continue
+        if there.scheme in ("http", "https") and not _same_site(_host_key(there.hostname), want):
+            return f"the rendered page points to another site (<{tag}>)"
+    return ""
 
 
 class Renderer:
     """Renders pages with a local browser. *command* (tests) replaces the discovered binary; *guard_factory*
-    makes the NetGuard the proxy enforces (default: the same policy as the fetcher)."""
+    makes the NetGuard the proxy enforces (default: public addresses only). *allow_private* only tells the renderer
+    that the fetcher may have read a private page: such a page is NOT rendered, and the proxy stays public-only."""
 
     def __init__(self, allow_private: bool = False, max_bytes: int = 5_000_000, lang: str = "en-US",
                  browser_path: str = "", command: Optional[Sequence[str]] = None,
@@ -375,12 +553,12 @@ class Renderer:
         self._command = list(command) if command else None
         self._browser_path = browser_path
         self._env = env
-        self._guard_factory = guard_factory or (lambda: NetGuard(allow_private))
+        self._guard_factory = guard_factory or (lambda: NetGuard(False))
         self.tmp_root = tmp_root or tempfile.gettempdir()
         self._discovered: Optional[Discovery] = None
         self._lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(_MAX_PARALLEL)
-        self._swept = False
+        self._user_root: Optional[str] = None
 
     @classmethod
     def from_config(cls, config) -> "Renderer":
@@ -409,28 +587,58 @@ class Renderer:
             return "browser"
         return browser_name(path) if path else "browser"
 
-    def render(self, url: str, timeout: float) -> Rendered:
-        """Load *url* in a headless browser behind the guard proxy and return the serialized DOM."""
+    def _prepare(self) -> str:
+        """The private per-user profile directory (created once) and a single sweep of stale profiles in it. Runs
+        before a render slot is taken, so a slow sweep never holds one."""
+        with self._lock:
+            if self._user_root is None:
+                root = user_profile_root(self.tmp_root)
+                sweep_stale_profiles(root)
+                self._user_root = root
+            return self._user_root
+
+    def _require_public(self, url: str) -> None:
+        """With FRESH_WEB_ALLOW_PRIVATE=1 the fetcher may have read a page on a private address; the browser's proxy
+        never talks to one, so such a page is not rendered."""
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        try:
+            port = parts.port or (80 if parts.scheme == "http" else 443)
+            self._guard_factory().resolve(host, port)
+        except BlockedAddressError:
+            raise RenderError("the page is on a private address, and the browser is only allowed to reach public "
+                              "ones") from None
+        except (OSError, ValueError):
+            raise RenderError("the page's host could not be checked for rendering") from None
+
+    def render(self, url: str, timeout: float, fingerprint: Sequence[str] = ()) -> Rendered:
+        """Load *url* in a headless browser behind the guard proxy and return the serialized DOM. *timeout* is the
+        whole budget, in seconds: waiting for a slot, starting, running, killing and cleaning up all fit in it.
+        *fingerprint*: script/link values of the fetched page, see :func:`navigation_problem`."""
         found = self.discovery()
         if not found.path:
             raise RenderError(found.problem or "no browser found")
         command = self._command or [found.path]
         deadline = time.monotonic() + timeout
-        if not self._slots.acquire(timeout=max(0.0, timeout - 2.0)):
+        root = self._prepare()
+        if self.allow_private:
+            self._require_public(url)
+        if not self._slots.acquire(timeout=max(0.0, deadline - time.monotonic() - 2.0)):
             raise RenderError("other pages are being rendered; timed out waiting")
         try:
-            return self._render(command, url, deadline)
+            return self._render(command, url, deadline, root, fingerprint)
         finally:
             self._slots.release()
 
-    def _render(self, command: List[str], url: str, deadline: float) -> Rendered:
-        if not self._swept:
-            self._swept = True
-            sweep_stale_profiles(self.tmp_root)
+    def _render(self, command: List[str], url: str, deadline: float, root: str,
+                fingerprint: Sequence[str] = ()) -> Rendered:
         wall = deadline - time.monotonic()
         if wall < 1.0:
             raise RenderError("no time left to render")
-        profile = tempfile.mkdtemp(prefix=_PROFILE_PREFIX, dir=self.tmp_root)
+        reserve = min(1.5, wall * 0.2)  # kept back for killing the tree and cleaning up
+        run_until = deadline - reserve
+        run_wall = wall - reserve
+        profile = tempfile.mkdtemp(prefix=_PROFILE_PREFIX, dir=root)
         from .guardproxy import GuardProxy
 
         proxy = GuardProxy(self._guard_factory(), connect_timeout=min(10.0, wall),
@@ -442,19 +650,13 @@ class Renderer:
         try:
             _write_preferences(profile)
             proxy.start()
-            budget_ms = int(max(500, min(_VIRTUAL_TIME_MS, (wall - 1.0) * 1000 / 2)))
+            budget_ms = int(max(500, min(_VIRTUAL_TIME_MS, (run_wall - 1.0) * 1000 / 2)))
             # Virtual time stands still while a request is pending, so a hanging resource would hold the dump
             # back: --timeout makes the browser stop loading and dump what it has well before the hard kill.
-            stop_ms = int(max(500, min(wall - 3.0, wall * 0.75) * 1000))
+            stop_ms = int(max(500, min(run_wall - 3.0, run_wall * 0.75) * 1000))
             args = command + browser_args(proxy.url, profile, budget_ms, self.lang, stop_ms) + [url]
-            kwargs = {}
-            if os.name == "nt":
-                kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
-            else:
-                kwargs["start_new_session"] = True
-            proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, cwd=profile, **kwargs)
-            tree = _Tree(proc)
+            tree = _start_browser(args, profile)
+            proc = tree.proc
 
             def pump() -> None:
                 stream = proc.stdout
@@ -482,20 +684,23 @@ class Renderer:
                     proc.wait(timeout=0.1)
                     break
                 except subprocess.TimeoutExpired:
-                    if time.monotonic() >= deadline:
+                    if time.monotonic() >= run_until:
                         timed_out = True
                         break
             tree.kill()  # also after a normal exit: nothing the browser started may outlive the render
-            reader.join(timeout=5)
+            reader.join(timeout=1.0)
             data = bytes(out)
             if timed_out and not (overflow.is_set() or data.rstrip().lower().endswith(b"</html>")):
                 # (a complete dump from a browser that was merely slow to exit is still used)
                 raise RenderError(f"the browser did not finish within {wall:.0f}s")
             if not data.strip():
                 raise RenderError(f"the browser produced no page (exit code {proc.returncode})")
-            html = data.decode("utf-8", errors="replace")
-            return Rendered(html, self.name(), len(proxy.refused), overflow.is_set(),
-                            [target for target, _ in proxy.refused])
+            dom = data.decode("utf-8", errors="replace")
+            problem = navigation_problem(url, list(proxy.requests), dom, fingerprint)
+            if problem:
+                raise RenderError(problem + "; its text is not used")
+            return Rendered(dom, self.name(), len(proxy.refused), overflow.is_set(),
+                            [target for target, _ in proxy.refused], proxy.blocked)
         except OSError as exc:
             raise RenderError(f"could not start the browser ({type(exc).__name__})") from None
         finally:
@@ -511,4 +716,4 @@ class Renderer:
             if proxy.refused:
                 log.info("render of %s: proxy refused %d request(s): %s", url[:200], len(proxy.refused),
                          "; ".join(f"{t} ({r})" for t, r in proxy.refused[:5]))
-            _remove_tree(profile)
+            _finish_profile(profile, deadline)

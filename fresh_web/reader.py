@@ -6,6 +6,7 @@ import codecs
 import html
 import json
 import re
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -19,7 +20,7 @@ from .extract import Extraction, extract_html
 from .feeds import is_feed, parse_feed, strip_tags
 from .fetcher import FetchError, Fetcher, Response
 from .pdf import extract_pdf
-from .render import RenderError, Renderer, looks_js_rendered
+from .render import RenderError, Renderer, looks_js_rendered, shell_fingerprint
 from .sanitize import clean, collapse_ws, truncate
 from .urls import canonical, host_of
 
@@ -230,6 +231,9 @@ def _format_feed(text: str) -> str:
 
 _JS_NOTE = ("page appears to be rendered by JavaScript; extracted text may be incomplete "
             "(fresh-web does not run JS — use a browser tool such as Playwright MCP for this site)")
+_JS_NOTE_SCOPED = ("page appears to be rendered by JavaScript; extracted text may be incomplete (not rendered: with "
+                   "include_domains / exclude_domains a browser could navigate out of the scope; read the page with "
+                   "web_read, or use a browser tool such as Playwright MCP)")
 _JS_NOTE_AUTO = ("page may be rendered by JavaScript; extracted text may be incomplete (fresh-web renders only pages "
                  "that look like empty JavaScript app shells — use a browser tool such as Playwright MCP for this site)")
 
@@ -255,7 +259,9 @@ class Reader:
             )
         # p3: pages read with the JavaScript fallback on and off are different entries (an app shell cached
         # without rendering must not hide the rendered text, and the other way round).
-        key = f"v{__version__}|p3|{'js' if self.renderer is not None else 'nojs'}|{canonical(url)}|{links}|{url}"
+        # A read under a domain scope (url_check) never renders: a browser could leave the scope.
+        renderer = self.renderer if url_check is None else None
+        key = f"v{__version__}|p3|{'js' if renderer is not None else 'nojs'}|{canonical(url)}|{links}|{url}"
         if use_cache:
             hit = self.cache.get("page", key, self.config.read_ttl)
             if isinstance(hit, dict):
@@ -266,42 +272,48 @@ class Reader:
                 except TypeError:
                     pass
         page = self._fetch_and_parse(url, links, timeout, url_check)
-        if use_cache and page.status < 400 and page.kind != "binary":
+        # A page whose rendering was tried and failed (timeout, busy slots, no browser) is not cached: the next
+        # read should try again instead of repeating the failure for the whole read_ttl.
+        if use_cache and page.status < 400 and page.kind != "binary" and not getattr(page, "_volatile", False):
             self.cache.set("page", key, page.to_dict())
         return page
 
-    def _render(self, url: str, ex: Extraction, links: str, headers: Dict[str, str], timeout: Optional[float],
-                notes: List[str]) -> Tuple[Extraction, str]:
-        """Re-render *url* (already fetched, so its scope and robots.txt were checked) in a headless browser.
-        Returns the extraction to use and the JavaScript note to add (empty when rendering helped)."""
+    def _render(self, url: str, ex: Extraction, links: str, headers: Dict[str, str], remaining: float,
+                notes: List[str], shell: str = "") -> Tuple[Extraction, str, bool]:
+        """Re-render *url* (already fetched, so its scope and robots.txt were checked) in a headless browser, within
+        *remaining* seconds (what is left of the call's timeout after the fetch). Returns the extraction to use, the
+        JavaScript note to add (empty when rendering helped) and whether rendering failed (the result is then not
+        cached)."""
         renderer = self.renderer
         assert renderer is not None
         if not renderer.available():
             return ex, ("page appears to be rendered by JavaScript; extracted text may be incomplete (no local Chrome "
                         "or Edge was found to render it: install one or set FRESH_WEB_BROWSER, or use a browser tool "
-                        "such as Playwright MCP)")
+                        "such as Playwright MCP)"), True
         try:
-            result = renderer.render(url, timeout or self.config.timeout)
+            result = renderer.render(url, remaining, shell_fingerprint(shell))
         except RenderError as exc:
             return ex, (f"page appears to be rendered by JavaScript; rendering it with a local headless browser "
-                        f"failed ({exc}); extracted text may be incomplete")
+                        f"failed ({exc}); extracted text may be incomplete"), True
         rendered = extract_html(result.html, url, links=links, headers=headers)
         if len(rendered.markdown.strip()) <= len(ex.markdown.strip()):
             return ex, (f"page appears to be rendered by JavaScript; a local headless {result.browser} rendered it "
-                        "but produced no more text (login wall, blocked content or an empty app?)")
+                        "but produced no more text (login wall, blocked content or an empty app?)"), False
         meta, old = rendered.meta, ex.meta
         for attr in ("title", "author", "site", "description", "published", "modified", "lang"):
             if not getattr(meta, attr) and getattr(old, attr):
                 setattr(meta, attr, getattr(old, attr))
-        refused = (f"; {result.refused} request(s) to non-public addresses were refused" if result.refused else "")
+        blocked = result.refused if result.blocked is None else result.blocked
+        refused = (f"; {blocked} request(s) to non-public addresses were refused" if blocked else "")
         notes.append(f"the page needs JavaScript: text taken from the DOM rendered by a local headless "
                      f"{result.browser} (its network traffic went through fresh-web's address guard{refused})")
         if result.truncated:
             notes.append(f"rendered DOM truncated at {self.config.max_bytes:,} bytes (size cap)")
-        return rendered, ""
+        return rendered, "", False
 
     def _fetch_and_parse(self, url: str, links: str, timeout: Optional[float],
                          url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:
+        started = time.monotonic()
         kwargs = {"url_check": url_check} if url_check is not None else {}
         resp = self.fetcher.get(url, check_robots=self.config.respect_robots, timeout=timeout, **kwargs)
         head_text = decode_body(resp.body[:8192], resp.charset)
@@ -360,10 +372,16 @@ class Reader:
             if challenged:
                 notes.append("the site served a bot-challenge page; content is probably missing (needs a real browser)")
             ex = extract_html(text, resp.final_url, links=links, headers=resp.headers)
+            scoped = url_check is not None  # a domain scope is active: a browser could navigate out of it
             js_note = (_JS_NOTE if self.renderer is None else _JS_NOTE_AUTO) if _needs_js(text, ex.markdown) else ""
             if self.renderer is not None and not challenged and looks_js_rendered(text, ex.markdown):
                 # Only app shells get here; every other page takes the path above and nothing else.
-                ex, js_note = self._render(resp.final_url, ex, links, resp.headers, timeout, notes)
+                if scoped:
+                    js_note = _JS_NOTE_SCOPED
+                else:
+                    remaining = (timeout or self.config.timeout) - (time.monotonic() - started)
+                    ex, js_note, failed = self._render(resp.final_url, ex, links, resp.headers, remaining, notes, text)
+                    page._volatile = failed  # type: ignore[attr-defined]
             _fill_html(page, ex)
             notes.extend(ex.notes)
             if js_note:

@@ -24,6 +24,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     two renders at once.
   - Browser discovery: `FRESH_WEB_BROWSER`, then Chrome, Edge and Chromium in their standard Windows, macOS and Linux
     install locations, then `PATH` (on Windows only an `.exe` is accepted). `doctor` prints the browser used.
+  - The browser's proxy is public-only even with `FRESH_WEB_ALLOW_PRIVATE=1` (which only widens fresh-web's own
+    fetches); a page on a non-public address is returned unrendered, with a note. Nothing is rendered under
+    `include_domains` / `exclude_domains` (the browser fetches the URL itself and could leave the scope, or reach a
+    host whose `robots.txt` was never read). A render is dropped, with a note, when the browser never contacted the
+    page's host, the DOM has a `<base>`, canonical link or meta refresh pointing to another site, or none of the
+    fetched shell's own script/link tags is left in it; a navigation that avoids all of that is not detectable over
+    https and is documented in SECURITY.md.
+  - Fetch and render share one `FRESH_WEB_TIMEOUT`: the render gets what the fetch left, and slot wait, start-up, the
+    run, the kill and the cleanup fit in it (a locked profile directory is deleted in the background). A render that
+    failed (timeout, busy slots, no browser) is not cached.
+  - Profiles live in a private per-user directory (`fresh-web-<uid>` created 0700 and ownership-checked on POSIX);
+    the stale-profile sweep runs once, before a slot is taken, makes one attempt, touches only the user's own
+    directories and never follows a symlink. On Windows the browser is started suspended and joins the kill-on-close
+    Job object before it can start a child. The refusal note counts only non-public refusals.
+  - The proxy rejects bare CR/LF in header lines, more than one or a non-numeric Content-Length, and
+    Transfer-Encoding together with Content-Length.
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
   exclusion wins). The command line has `--include-domain` / `--exclude-domain` for `search` and `research`.

@@ -7,6 +7,9 @@ The behaviour is chosen by the ``mode`` query parameter of the URL (the last arg
   slowexit  print a complete page, then sleep instead of exiting
   big       print far more than any output cap
   fail      exit with code 3 and print nothing
+Parameters for any mode: ``lead=<host:port>`` makes the browser CONNECT there first (a navigation to another host),
+``inject=<html>`` adds markup to the dump, ``pidfile=<path>`` records the pid of a browser that was started.
+In ``proxy`` mode the first connection is a CONNECT to the page's own host, like Chrome's.
 """
 
 import json
@@ -22,6 +25,9 @@ query = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
 mode = query.get("mode", "dump")
 switches = sys.argv[1:-1]
 out = sys.stdout.buffer
+if "pidfile" in query and mode != "hang":
+    with open(query["pidfile"], "w") as fh:
+        fh.write(str(os.getpid()))
 
 
 def page(body: str) -> bytes:
@@ -41,11 +47,19 @@ def ask(proxy: str, request: bytes) -> str:
     return data.split(b"\r\n", 1)[0].decode("latin-1")
 
 
+proxy = next((s.split("=", 1)[1] for s in switches if s.startswith("--proxy-server=")), "")
+first = query.get("lead") or (urlsplit(url).netloc + ("" if ":" in urlsplit(url).netloc else ":443")
+                              if mode == "proxy" else "")
+if first and proxy:
+    try:
+        ask(proxy, f"CONNECT {first} HTTP/1.1\r\nHost: {first}\r\n\r\n".encode())
+    except OSError:
+        pass
 if mode == "dump":
     text = "This text exists only after JavaScript ran in the fake browser. " * 8
-    out.write(page(f"<article><h1>Rendered app</h1><p>{text}</p></article><!--ARGS:{json.dumps(switches)}-->"))
+    out.write(page(f"<article><h1>Rendered app</h1><p>{text}</p></article>{query.get('inject', '')}"
+                   f"<!--ARGS:{json.dumps(switches)}-->"))
 elif mode == "proxy":
-    proxy = next(s.split("=", 1)[1] for s in switches if s.startswith("--proxy-server="))
     target = query.get("target", "127.0.0.1:9")
     connect = ask(proxy, f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
     get = ask(proxy, f"GET http://{target}/secret HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())

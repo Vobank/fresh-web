@@ -20,7 +20,7 @@ position, so the main risks are the model being steered by page text and the ser
 |---|---|---|
 | **Prompt injection through pages, snippets, feeds, PDFs** | All fetched text is wrapped in `<untrusted-web-content id="<random>" source="...">` with a random per-call id in the closing tag, so a page cannot forge the end of the envelope. Page-controlled metadata (title, author, site name, redirect target, titles of skipped or unread results) goes inside an envelope too and is flagged like the text, and so do the details of a failed fetch (they can name redirect targets and quote the server); only fresh-web's own lines (requested URL and its host, parsed dates, fetch notes) are outside. Every search result field (title, URL, snippet, source, extra links) is cleaned and kept on one line when the result is created, for every backend, and `envelope()` cleans its body and source again as defence in depth. Printed URLs are percent-encoded (whitespace, controls, invisible characters, quotes, angle brackets), and a folded `Location` header cannot add text. Forged envelope tags in the content are replaced, including look-alikes (dash and space variants, fullwidth, CJK, Canadian-syllabics and other angle-bracket look-alikes, combining marks, common Cyrillic/Greek look-alike letters). Invisible characters used to hide text (zero-width, bidi overrides, Unicode tag characters, variation-selector smuggling, control characters) are stripped. Lines matching instruction-like heuristics are prefixed with a visible marker and a warning is added to the output. The bundled skill tells the model to treat the content as data. | `fresh_web/sanitize.py`, `fresh_web/tools.py`, `skills/fresh-web/SKILL.md` |
 | **SSRF / private network access** (localhost, LAN, cloud metadata, DNS rebinding, numeric and IPv6-embedded address tricks) | Only `http`/`https`; URLs with embedded credentials are rejected. The host is resolved once, every resolved address must be globally routable (loopback, private, link-local, multicast, reserved, carrier-grade NAT, IPv4 embedded in IPv6 including mapped/6to4/Teredo/NAT64 are refused), and the socket connects to that exact validated address, so there is no check-then-resolve gap. Local names (`localhost`, `.local`, `.internal`, `.home.arpa`) are refused up front. If any address of a name is non-public the request is refused. Off-switch: `FRESH_WEB_ALLOW_PRIVATE=1`. | `fresh_web/netguard.py`, `fresh_web/fetcher.py` |
-| **A headless browser bypassing the SSRF guard** (JavaScript rendering: subresources, redirects, fetch/XHR, iframes, websockets, WebRTC, QUIC) | The browser's only way out is a proxy fresh-web runs on `127.0.0.1` for one render; it applies the NetGuard policy above to every `CONNECT` and plain-http request (resolve once, connect to the checked address). Loopback is not exempt from the proxy, QUIC is off and WebRTC may not use non-proxied UDP. Fresh temporary profile, sandbox on, hard timeout with the whole process tree killed, output and traffic caps. See [JavaScript rendering](#javascript-rendering). Off-switch: `FRESH_WEB_RENDER=off`. | `fresh_web/render.py`, `fresh_web/guardproxy.py` |
+| **A headless browser bypassing the SSRF guard** (JavaScript rendering: subresources, redirects, fetch/XHR, iframes, websockets, WebRTC, QUIC) | The browser's only way out is a proxy fresh-web runs on `127.0.0.1` for one render; it applies the NetGuard policy above to every `CONNECT` and plain-http request (resolve once, connect to the checked address). Loopback is not exempt from the proxy, QUIC is off and WebRTC may not use non-proxied UDP. The proxy is public-only even with `FRESH_WEB_ALLOW_PRIVATE=1`. Fresh temporary profile, sandbox on, hard timeout with the whole process tree killed, output and traffic caps. See [JavaScript rendering](#javascript-rendering). Off-switch: `FRESH_WEB_RENDER=off`. | `fresh_web/render.py`, `fresh_web/guardproxy.py` |
 | **Redirects to internal targets** | Redirects are followed manually; every hop is re-validated (scheme, credentials, resolution, robots) and the number of hops is capped (`FRESH_WEB_MAX_REDIRECTS`, default 5). | `fresh_web/fetcher.py` |
 | **Credentials or request bodies leaking through redirects** | When a redirect leaves the original origin (scheme, host or port, so also https to http), `Authorization`, `X-Subscription-Token`, `Cookie` and similar headers are dropped, and a request body is never resent: a 307/308 to another origin fails instead. | `fresh_web/fetcher.py` |
 | **Code planted in the working directory** (a cloned repository with `fresh_web/__main__.py` or `json.py`) | `python -m` imports from the current directory first, so both launchers change to the plugin folder before starting Python; the Windows launcher also enforces Python 3.9+ for `py -3`. | `bin/fresh-web`, `bin/fresh-web.cmd` |
@@ -51,31 +51,53 @@ carrier-grade NAT ranges, cloud metadata (`169.254.169.254`, `metadata.google.in
 IPv4 embedded in IPv6; `.local`, `.internal` and `.home.arpa` names; the proxy itself. UDP cannot go around the proxy:
 QUIC/HTTP3 is disabled (`--disable-quic`) and WebRTC may not use non-proxied UDP
 (`--force-webrtc-ip-handling-policy=disable_non_proxied_udp`). A web page cannot open `file:` URLs. With
-`FRESH_WEB_ALLOW_PRIVATE=1` the proxy allows private addresses too, as the fetcher does (but never itself). These
-refusals were checked against a real Chrome: a page that fetched, embedded and opened websockets to `127.0.0.1`,
+`FRESH_WEB_ALLOW_PRIVATE=1` the fetcher may read private addresses, but the browser's proxy stays public-only: otherwise
+the third-party JavaScript of any public page could reach your LAN, localhost services (a Docker API on
+`127.0.0.1:2375`, say) or cloud metadata. A page whose own address is non-public (readable only because of that
+option) is therefore never rendered: its unrendered text is returned with a note. These refusals were checked against a real Chrome: a page that fetched, embedded and opened websockets to `127.0.0.1`,
 `localhost`, `[::1]`, `0x7f000001` and `169.254.169.254` got errors, and the local server saw no request.
 
 **The browser process.** A fresh temporary `--user-data-dir` (the user's profile, cookies and logins are never used;
 downloads land inside it), no extensions, sync, first-run, default apps, component updates or background networking,
 and the browser's own sandbox stays on (`--no-sandbox` is never passed; on Linux as root Chrome then refuses to start,
 and the page is read without rendering). A virtual-time budget and `--timeout` make it dump the DOM early; a hard
-wall-clock deadline (`FRESH_WEB_TIMEOUT`) kills the whole process tree: a Windows Job object with kill-on-close (so the
-tree also dies if fresh-web itself crashes), or the process group on POSIX. The DOM read is capped at
+deadline kills the whole process tree. On Windows the browser is started suspended and joins a Job object with
+kill-on-close before its first instruction runs, so no child it starts can escape the job, and the tree also dies if
+fresh-web itself crashes (checked against a real Chrome: killing fresh-web mid-render left no browser process). On
+POSIX it runs in its own process group, which is killed at the deadline; if the fresh-web server itself is killed there
+is no kill-on-close job, and the browser ends by Chrome's own `--timeout` (it stops loading and exits), so a crashed
+server leaves a browser behind for at most that long. The deadline is part of the `FRESH_WEB_TIMEOUT` of the whole
+read: the render gets what the fetch left (a page that used most of it is read unrendered, with a note), and waiting
+for a render slot, start-up, the run, the kill and the cleanup all fit in it; a profile directory that is still locked
+is deleted in the background afterwards. A render that failed is not cached. The DOM read is capped at
 `FRESH_WEB_MAX_BYTES`, the proxy at 10 times that (at least 20 MB) and 64 connections, and at most two renders run at
-once. The profile directory is deleted after every render; one left behind by a killed fresh-web is swept after an hour.
+once. Profiles live in a private per-user directory of the temp directory (`fresh-web-<uid>` on POSIX, created 0700 and
+refused unless it is a real directory owned by the current user; `fresh-web-<user name>` on Windows). A profile is
+deleted after every render; one left behind by a killed fresh-web is swept after an hour, once per process before a
+render slot is taken, with one attempt, only directories of the current user, never through a symlink.
 On Windows `FRESH_WEB_BROWSER` must name an `.exe`: a batch file would run through `cmd.exe`, which re-parses the page
 URL argument.
 
-**Scope and robots.txt.** The page is first fetched the normal way, so every redirect hop of the top-level URL is
-checked against the domain scope of `web_research` and against `robots.txt`; the browser then loads that final URL.
-The page's own subresource and API requests are not checked against `robots.txt` or the domain scope, as with any
-browser. A page with a meta refresh, a password field or a bot challenge is never rendered.
+**Scope and robots.txt.** What holds: the page is first fetched the normal way, so every redirect hop of the
+top-level URL is checked against `robots.txt` and, in `web_research`, against the domain scope. When a domain scope
+(`include_domains` / `exclude_domains`) is active nothing is rendered at all: the unrendered text is returned with a
+note, because the browser fetches the URL again on its own and could be sent out of the scope. What does not hold:
+without a scope the browser loads the final URL itself, with its own User-Agent. An HTTP redirect, a script
+(`location = ...`) or a meta refresh can send it to another public host, whose `robots.txt` nothing checks (only the
+address policy applies), and a server can answer the browser's User-Agent differently from fresh-web's. Detection is
+partial: the render is dropped (the unrendered text is returned, with a note) when the browser never contacted the
+page's host, when the dumped DOM has a `<base>`, `<link rel=canonical>` or meta refresh pointing to another site, or
+when none of the fetched page's own `<script src>` / `<link href>` values is left in the DOM (it is the DOM of
+another page). Over https the proxy sees only host names, and the order of its requests cannot tell a redirect from a
+CDN request, so a navigation that avoids all of this (a target page that copies the shell's tags) is not detected and
+its text is labelled with the original URL. The page's own subresource and API requests are never checked against
+`robots.txt` or the domain scope, as with any browser. A page with a meta refresh, a password field or a bot
+challenge is never rendered.
 
 **What it does not defend against.** A browser exploit: rendering executes untrusted JavaScript in your installed
 browser; its sandbox and the throw-away profile are the defence, so keep the browser updated, or set
-`FRESH_WEB_RENDER=off`. A page that navigates itself to another public site with script after loading: for https the
-proxy sees only host names, so that page's text would be read under the original URL (only public addresses, never
-internal ones). Text that scripts hide with stylesheet rules rather than attributes: hidden-text removal looks at
+`FRESH_WEB_RENDER=off`. A page that navigates itself to another public site in a way the checks under "Scope and
+robots.txt" do not catch: its text would be read under the original URL (only public addresses, never internal ones). Text that scripts hide with stylesheet rules rather than attributes: hidden-text removal looks at
 markup, so such text can reach the output (still inside the envelope and flagged). While a render runs, another local
 process could use the proxy, but it would only reach public addresses, which it can do anyway.
 
@@ -91,7 +113,8 @@ process could use the proxy, but it would only reach public addresses, which it 
   cannot be interrupted from Python.
 - The guard protects fetches made by fresh-web, and the browser it starts for JavaScript rendering. It does not
   sandbox the MCP client or other tools.
-- With `FRESH_WEB_ALLOW_PRIVATE=1` the SSRF protection is off for page reads. A SearXNG URL you configure is contacted even if it is private, by design.
+- With `FRESH_WEB_ALLOW_PRIVATE=1` the SSRF protection is off for page reads (not for the rendering browser: its proxy
+  stays public-only and a private page is not rendered). A SearXNG URL you configure is contacted even if it is private, by design.
 - `robots.txt` handling is a courtesy and an ethics feature, not a security boundary.
 - Search results come from scraped third-party services; their content is untrusted in the same way as pages.
 
@@ -107,5 +130,7 @@ hostile inputs that once cost super-linear time or smuggled text past the guards
 (`tests/test_hostile_input.py`), and the JavaScript fallback (`tests/test_render.py`): the app-shell heuristic,
 the proxy's address policy on a fake resolver (loopback, private, metadata, rebinding and malformed targets refused;
 public ones dialled at the checked address), CONNECT and plain-http handling, browser discovery, and the browser
-lifecycle with a fake browser script (safe switches, traffic through the proxy, timeout killing the whole process
-tree, output cap, profile cleanup).
+lifecycle with a fake browser script (safe switches, traffic through the proxy, a private page never rendered and
+`FRESH_WEB_ALLOW_PRIVATE` never opening the proxy, navigation detection, timeout killing the whole process tree within
+the budget, output cap, profile cleanup, per-user directory and sweep rules), plus rejection of ambiguous request
+framing (bare CR/LF, conflicting Content-Length, Transfer-Encoding with Content-Length) by the proxy.

@@ -158,9 +158,15 @@ looked for or started.
   that applies the same address check as every other fetch: the page's scripts, images, iframes, fetch/XHR calls and
   websockets cannot reach localhost, your LAN or cloud metadata addresses. Details:
   [SECURITY.md](SECURITY.md#javascript-rendering).
+- That holds with `FRESH_WEB_ALLOW_PRIVATE=1` too: the option lets fresh-web itself read a private page, but the
+  browser's proxy stays public-only, and a page on a private address is read as served, never rendered.
 - It runs with a fresh temporary profile (your own browser profile, cookies and logins are never used) and its sandbox
-  on; it is killed together with all its child processes when `FRESH_WEB_TIMEOUT` runs out, and the profile is
-  deleted afterwards.
+  on; it is killed together with all its child processes when the time runs out, and the profile is deleted afterwards.
+  Fetching and rendering together stay within `FRESH_WEB_TIMEOUT`: the render gets what the fetch left, and a page that
+  could not be rendered in time is read as served, with a note (and that result is not cached).
+- With `include_domains` / `exclude_domains` (`web_research`) nothing is rendered: the browser fetches the page again on
+  its own and could be sent out of the scope. A render is also dropped, with a note, when the page sent the browser to
+  another site (detected from its DOM, not in every case; see [SECURITY.md](SECURITY.md#javascript-rendering)).
 - `FRESH_WEB_RENDER=off` turns this off; `FRESH_WEB_BROWSER` points to a specific browser executable. Without a
   browser, pages are read as before and the note says how to enable rendering. `python -m fresh_web doctor` shows
   which browser is used.
@@ -247,7 +253,7 @@ network; a unit test fails if any number of any set drops below its floor (exact
 
 - **JavaScript is a fallback, not a browser session.** Only pages that look like empty app shells are rendered, and only
   when Chrome, Edge or Chromium is installed; content behind clicks, scrolling or a login stays out of reach, and other
-  script-heavy pages are read as served. If a page comes back nearly empty, try the site's RSS feed, docs or an article page.
+  script-heavy pages are read as served. Nothing is rendered under `include_domains` / `exclude_domains`. If a page comes back nearly empty, try the site's RSS feed, docs or an article page.
 - **Search backends are scraped.** DuckDuckGo HTML and Bing/Google News pages are not stable APIs and can change or start
   blocking. Run `python -m fresh_web doctor` to see which backends answer; use `FRESH_WEB_BACKENDS` /
   `FRESH_WEB_DISABLE_BACKENDS`, or add a Brave/Tavily key or a SearXNG instance for resilience.
@@ -264,7 +270,8 @@ network; a unit test fails if any number of any set drops below its floor (exact
 | Symptom | What to do |
 |---|---|
 | "every backend failed" / no results | Run `python -m fresh_web doctor`. Retry later, switch `kind`, or configure an extra backend. |
-| `blocked` error for a URL | The host resolves to a private/local address. Set `FRESH_WEB_ALLOW_PRIVATE=1` only if you really want that. |
+| `blocked` error for a URL | The host resolves to a private/local address. Set `FRESH_WEB_ALLOW_PRIVATE=1` only if you really want that; fresh-web then reads such pages itself but never renders them with the browser, whose proxy stays public-only. |
+| Note "rendering it with a local headless browser failed" | The page was too slow for what was left of `FRESH_WEB_TIMEOUT` after the fetch, other pages were being rendered, or the browser sent to another site; the text as served is returned and the failure is not cached, so retry (or raise `FRESH_WEB_TIMEOUT`). |
 | `robots` error | Either the site's `robots.txt` disallows automated reading (choose another source, or set `FRESH_WEB_ROBOTS=ignore` if you have the right to), or its `robots.txt` answered with a server error or timed out, so RFC 9309 treats the whole site as disallowed for a short while: the message says how long; retry after that. In a `web_research` call with `include_domains` / `exclude_domains`, a host whose `robots.txt` redirects outside that scope is skipped for the call ("robots.txt redirected outside the domain scope"): loosen the domain lists or read the page with `web_read`. |
 | Note "no local Chrome or Edge was found" | Install Chrome, Edge or Chromium, or set `FRESH_WEB_BROWSER` to its executable. On Linux as root, Chrome refuses to start with its sandbox on, and fresh-web never turns the sandbox off: run as a normal user. |
 | Stale answers | Lower `FRESH_WEB_READ_TTL` / `FRESH_WEB_SEARCH_TTL` or run `python -m fresh_web clear-cache`. |
@@ -293,7 +300,7 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-372 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
+393 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
 
 ## Also by Vobank
