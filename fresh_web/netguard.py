@@ -10,7 +10,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 import time
-from typing import List, Optional, Tuple, Union
+from typing import Callable, List, Optional, Tuple, Union
 
 IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 
@@ -88,15 +88,17 @@ def check_hostname(host: str) -> None:
 class NetGuard:
     """Resolves and validates addresses; provides a ``create_connection`` replacement."""
 
-    def __init__(self, allow_private: bool = False) -> None:
+    def __init__(self, allow_private: bool = False, resolver: Optional[Callable[..., List[Tuple]]] = None) -> None:
         self.allow_private = allow_private
+        # getaddrinfo-compatible; tests pass a fake one so the real policy runs without DNS.
+        self._getaddrinfo = resolver or socket.getaddrinfo
 
     def resolve(self, host: str, port: int) -> List[Tuple[int, Tuple]]:
         """Resolve *host* and return ``(family, sockaddr)`` pairs that are allowed."""
         if not self.allow_private:
             check_hostname(host)
         try:
-            infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+            infos = self._getaddrinfo(host, port, 0, socket.SOCK_STREAM)
         except socket.gaierror as exc:
             raise OSError(f"cannot resolve host '{host}': {exc.strerror or exc}") from None
         allowed: List[Tuple[int, Tuple]] = []
@@ -145,7 +147,7 @@ class NetGuard:
                     sock.settimeout(attempt_timeout)
                 if source_address:
                     sock.bind(source_address)
-                sock.connect(sockaddr)
+                self._connect(sock, sockaddr)
                 if timeout is not None:
                     sock.settimeout(timeout)  # callers expect their own timeout for I/O
                 return sock
@@ -155,3 +157,7 @@ class NetGuard:
         if deadline is not None and time.monotonic() >= deadline:
             raise socket.timeout(f"timed out connecting to {host}:{port}")
         raise last_error or OSError(f"could not connect to {host}:{port}")
+
+    def _connect(self, sock: socket.socket, sockaddr: Tuple) -> None:
+        """Dial the validated address (a seam for tests, which redirect it to a local server)."""
+        sock.connect(sockaddr)

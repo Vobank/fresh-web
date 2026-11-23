@@ -26,7 +26,8 @@ def fixture_text(name: str) -> str:
 
 
 def test_config(**overrides) -> Config:
-    base = dict(cache_enabled=False, cache_dir=None, host_interval=0.0, respect_robots=False, timeout=5.0)
+    # render="off": unit tests never start a real browser (render tests inject a fake one).
+    base = dict(cache_enabled=False, cache_dir=None, host_interval=0.0, respect_robots=False, timeout=5.0, render="off")
     base.update(overrides)
     return Config(**base)
 

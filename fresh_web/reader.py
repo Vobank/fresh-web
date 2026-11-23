@@ -8,17 +8,18 @@ import json
 import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
 from . import __version__
 from .cache import DiskCache
 from .config import Config
 from .dates import iso, parse_date
-from .extract import extract_html
+from .extract import Extraction, extract_html
 from .feeds import is_feed, parse_feed, strip_tags
 from .fetcher import FetchError, Fetcher, Response
 from .pdf import extract_pdf
+from .render import RenderError, Renderer, looks_js_rendered
 from .sanitize import clean, collapse_ws, truncate
 from .urls import canonical, host_of
 
@@ -190,6 +191,18 @@ def _needs_js(html: str, extracted: str) -> bool:
     return scripts >= 3 or "enable javascript" in low or "requires javascript" in low or 'id="root"></div>' in low or 'id="__next"' in low
 
 
+def _fill_html(page: Page, ex: Extraction) -> None:
+    page.text = ex.markdown
+    page.title = ex.meta.title
+    page.author = ex.meta.author
+    page.site = ex.meta.site
+    page.description = ex.meta.description
+    page.published = ex.meta.published.isoformat() if ex.meta.published else ""
+    page.modified = ex.meta.modified.isoformat() if ex.meta.modified else ""
+    page.lang = ex.meta.lang
+    page.hidden_removed = ex.hidden_removed
+
+
 def _feed_title(raw: str) -> str:
     """The channel's <title> content as text: XML entities decoded (CDATA is literal), then as HTML,
     the way item titles are read."""
@@ -215,11 +228,19 @@ def _format_feed(text: str) -> str:
     return "\n".join(lines)
 
 
+_JS_NOTE = ("page appears to be rendered by JavaScript; extracted text may be incomplete "
+            "(fresh-web does not run JS — use a browser tool such as Playwright MCP for this site)")
+_JS_NOTE_AUTO = ("page may be rendered by JavaScript; extracted text may be incomplete (fresh-web renders only pages "
+                 "that look like empty JavaScript app shells — use a browser tool such as Playwright MCP for this site)")
+
+
 class Reader:
-    def __init__(self, config: Config, fetcher: Fetcher, cache: DiskCache) -> None:
+    def __init__(self, config: Config, fetcher: Fetcher, cache: DiskCache, renderer: Optional[Renderer] = None) -> None:
         self.config = config
         self.fetcher = fetcher
         self.cache = cache
+        # Optional JavaScript fallback (FRESH_WEB_RENDER=auto): asked only about pages that look like app shells.
+        self.renderer = renderer
 
     def read(self, url: str, links: str = "dedupe", use_cache: bool = True, timeout: Optional[float] = None,
              url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:
@@ -232,7 +253,9 @@ class Reader:
                 "news.google.com article links are JavaScript redirects and cannot be read directly; "
                 "use the publisher URL (search with kind='news' returns Bing News results with direct links)",
             )
-        key = f"v{__version__}|p2|{canonical(url)}|{links}|{url}"
+        # p3: pages read with the JavaScript fallback on and off are different entries (an app shell cached
+        # without rendering must not hide the rendered text, and the other way round).
+        key = f"v{__version__}|p3|{'js' if self.renderer is not None else 'nojs'}|{canonical(url)}|{links}|{url}"
         if use_cache:
             hit = self.cache.get("page", key, self.config.read_ttl)
             if isinstance(hit, dict):
@@ -246,6 +269,36 @@ class Reader:
         if use_cache and page.status < 400 and page.kind != "binary":
             self.cache.set("page", key, page.to_dict())
         return page
+
+    def _render(self, url: str, ex: Extraction, links: str, headers: Dict[str, str], timeout: Optional[float],
+                notes: List[str]) -> Tuple[Extraction, str]:
+        """Re-render *url* (already fetched, so its scope and robots.txt were checked) in a headless browser.
+        Returns the extraction to use and the JavaScript note to add (empty when rendering helped)."""
+        renderer = self.renderer
+        assert renderer is not None
+        if not renderer.available():
+            return ex, ("page appears to be rendered by JavaScript; extracted text may be incomplete (no local Chrome "
+                        "or Edge was found to render it: install one or set FRESH_WEB_BROWSER, or use a browser tool "
+                        "such as Playwright MCP)")
+        try:
+            result = renderer.render(url, timeout or self.config.timeout)
+        except RenderError as exc:
+            return ex, (f"page appears to be rendered by JavaScript; rendering it with a local headless browser "
+                        f"failed ({exc}); extracted text may be incomplete")
+        rendered = extract_html(result.html, url, links=links, headers=headers)
+        if len(rendered.markdown.strip()) <= len(ex.markdown.strip()):
+            return ex, (f"page appears to be rendered by JavaScript; a local headless {result.browser} rendered it "
+                        "but produced no more text (login wall, blocked content or an empty app?)")
+        meta, old = rendered.meta, ex.meta
+        for attr in ("title", "author", "site", "description", "published", "modified", "lang"):
+            if not getattr(meta, attr) and getattr(old, attr):
+                setattr(meta, attr, getattr(old, attr))
+        refused = (f"; {result.refused} request(s) to non-public addresses were refused" if result.refused else "")
+        notes.append(f"the page needs JavaScript: text taken from the DOM rendered by a local headless "
+                     f"{result.browser} (its network traffic went through fresh-web's address guard{refused})")
+        if result.truncated:
+            notes.append(f"rendered DOM truncated at {self.config.max_bytes:,} bytes (size cap)")
+        return rendered, ""
 
     def _fetch_and_parse(self, url: str, links: str, timeout: Optional[float],
                          url_check: Optional[Callable[[str], Optional[str]]] = None) -> Page:
@@ -303,24 +356,18 @@ class Reader:
 
         text = decode_body(resp.body, resp.charset)
         if kind == "html":
-            if _challenge(text) and len(text) < 60000:
+            challenged = _challenge(text) and len(text) < 60000
+            if challenged:
                 notes.append("the site served a bot-challenge page; content is probably missing (needs a real browser)")
             ex = extract_html(text, resp.final_url, links=links, headers=resp.headers)
-            page.text = ex.markdown
-            page.title = ex.meta.title
-            page.author = ex.meta.author
-            page.site = ex.meta.site
-            page.description = ex.meta.description
-            page.published = ex.meta.published.isoformat() if ex.meta.published else ""
-            page.modified = ex.meta.modified.isoformat() if ex.meta.modified else ""
-            page.lang = ex.meta.lang
-            page.hidden_removed = ex.hidden_removed
+            js_note = (_JS_NOTE if self.renderer is None else _JS_NOTE_AUTO) if _needs_js(text, ex.markdown) else ""
+            if self.renderer is not None and not challenged and looks_js_rendered(text, ex.markdown):
+                # Only app shells get here; every other page takes the path above and nothing else.
+                ex, js_note = self._render(resp.final_url, ex, links, resp.headers, timeout, notes)
+            _fill_html(page, ex)
             notes.extend(ex.notes)
-            if _needs_js(text, ex.markdown):
-                notes.append(
-                    "page appears to be rendered by JavaScript; extracted text may be incomplete "
-                    "(fresh-web does not run JS — use a browser tool such as Playwright MCP for this site)"
-                )
+            if js_note:
+                notes.append(js_note)
         elif kind == "feed":
             page.text = _format_feed(text) or clean(text)
             m = re.search(r"<title[^>]*>(.*?)</title>", text[:5000], re.IGNORECASE | re.DOTALL)

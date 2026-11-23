@@ -48,6 +48,12 @@ def _doctor(config: Config) -> int:
            f"{'ALLOWED' if config.allow_private else 'blocked'}")
     keyed = [n for n, v in (("brave", config.brave_api_key), ("tavily", config.tavily_api_key), ("searxng", config.searxng_url)) if v]
     _print(f"optional backends configured: {', '.join(keyed) or 'none'}")
+    if rt.renderer is None:
+        _print("JavaScript rendering: off (FRESH_WEB_RENDER=off)")
+    else:
+        found = rt.renderer.discovery()
+        _print(f"JavaScript rendering: auto, browser {found.path}" if found.path else
+               f"JavaScript rendering: auto, but unavailable ({found.problem}); JS-only pages are read without it")
     query = "python programming language"
     problems: List[str] = []
     for kind in ("web", "news", "tech"):

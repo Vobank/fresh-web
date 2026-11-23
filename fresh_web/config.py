@@ -45,6 +45,11 @@ def _names(env: Mapping[str, str], name: str) -> FrozenSet[str]:
     return frozenset(p.strip().lower() for p in raw.split(",") if p.strip())
 
 
+def _render_mode(env: Mapping[str, str]) -> str:
+    raw = env.get("FRESH_WEB_RENDER", "").strip().lower()
+    return "off" if raw == "off" or raw in _FALSE else "auto"
+
+
 def default_cache_dir(env: Mapping[str, str]) -> Path:
     """Per-user cache directory following platform conventions."""
     if sys.platform.startswith("win"):
@@ -81,6 +86,8 @@ class Config:
     searxng_url: str = ""
     flag_injection: bool = True
     log_level: str = "WARNING"
+    render: str = "auto"  # "auto": re-render JS-only pages with a local headless browser; "off"
+    browser: str = ""  # explicit browser binary (FRESH_WEB_BROWSER); empty = discover
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Config":
@@ -109,6 +116,8 @@ class Config:
             searxng_url=(env.get("FRESH_WEB_SEARXNG_URL", "") or env.get("SEARXNG_URL", "")).strip().rstrip("/"),
             flag_injection=_bool(env, "FRESH_WEB_FLAG_INJECTION", True),
             log_level=(env.get("FRESH_WEB_LOG_LEVEL", "").strip() or "WARNING").upper(),
+            render=_render_mode(env),
+            browser=env.get("FRESH_WEB_BROWSER", "").strip().strip('"'),
         )
 
     def backend_enabled(self, name: str) -> bool:

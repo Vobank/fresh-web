@@ -11,6 +11,7 @@ from .fetcher import Fetcher
 from .netguard import NetGuard
 from .ratelimit import HostRateLimiter
 from .reader import Reader
+from .render import Renderer
 from .robots import RobotsPolicy
 from .search import SearchEngine
 
@@ -30,4 +31,6 @@ class Runtime:
             # allow private addresses for it, but never follow redirects away from it.
             private_fetcher = Fetcher(replace(c, max_redirects=0), self.limiter, NetGuard(True))
         self.search = SearchEngine(c, self.fetcher, self.cache, private_fetcher)
-        self.reader = Reader(c, self.fetcher, self.cache)
+        # JavaScript fallback: nothing is looked up or started until a page looks like an app shell.
+        self.renderer = Renderer.from_config(c) if c.render == "auto" else None
+        self.reader = Reader(c, self.fetcher, self.cache, self.renderer)
