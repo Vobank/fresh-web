@@ -591,7 +591,7 @@ def _has_term(term: str, vocab: set, stem: bool = True, name_stem: bool = False)
             return True
     if name_stem and not stem and term.isalpha() and term[0] < "Ѐ":
         # instead of the beginning rule below: "Kolumb" (Columbus) is not "Kolumbia"
-        return any(_same_name(term, v) for v in vocab if v[:4] == term[:4])
+        return any(_same_name(term, v) for v in vocab if v[:3] == term[:3])
     if any(v.startswith(term) and len(v) - len(term) <= 3 for v in vocab):  # "release" ~ "released", "releasing"
         return True
     if stem and len(term) >= 6 and term.isalpha() and term[0] < "Ѐ":
@@ -615,8 +615,17 @@ _PL_ENDINGS = ("ami", "ach", "owi", "iem", "ego", "emu", "ych", "ich", "ymi", "i
 
 
 def _name_stems(word: str) -> Set[str]:
-    """*word* and what is left of it without one Polish case ending (at least four letters)."""
-    return {word} | {word[:-len(e)] for e in _PL_ENDINGS if word.endswith(e) and len(word) - len(e) >= 4}
+    """*word* and what is left of it without one Polish case ending (at least four letters; five without "-o", a
+    vocative as often as a case ending, so "Mario" is not a form of "Maria"). In a word of 6+ letters, the locative
+    "-ce" / "-dze" of a name in "-ka" / "-ga" gives back the "k" / "g" ("Polsce" → "polsk", "Pradze" → "prag")."""
+    out = {word} | {word[:-len(e)] for e in _PL_ENDINGS
+                    if word.endswith(e) and len(word) - len(e) >= (5 if e == "o" else 4)}
+    if len(word) >= 6:
+        if word.endswith("dze"):
+            out.add(word[:-3] + "g")
+        elif word.endswith("ce"):
+            out.add(word[:-2] + "k")
+    return out
 
 
 def _same_name(term: str, word: str) -> bool:
@@ -624,13 +633,14 @@ def _same_name(term: str, word: str) -> bool:
     _NAME_INFLECTING): both have the same stem once a case ending is taken off ("Krakowa" ~ "Krakowie",
     "Warszawy" ~ "Warszawie", "Kolumbii" ~ "Kolumbią"), so "Kolumbia" is not "Kolumbem" (Columbus), "Colombia"
     not "Colombo", "Romania" not "romance". A page word that is the bare stem of the term counts only for a name
-    in "-ów", whose "ó" turns into "o" before an ending ("Krakowa" ~ "Kraków"): "Indiana" is not "Indian". Only
+    in "-ów", whose "ó" turns into "o" before an ending ("Krakowa" ~ "Kraków"), or one of 5+ letters in "-sk"
+    ("Gdańska" ~ "Gdańsk"): "Indiana" is not "Indian", "Martina" not "Martin", "Jacka" (Jacek) not "Jack". Only
     in languages that inflect names: in English "Columbia" is not "Columbus", in French "Guyane" not "Guyana"."""
     if word == term:
         return True
     term_stems, word_stems = _name_stems(term), _name_stems(word)
     if word in term_stems:  # the page has the bare stem
-        return word.endswith("ow")
+        return word.endswith("ow") or (word.endswith("sk") and len(word) >= 5)
     return bool(term_stems & word_stems)
 
 

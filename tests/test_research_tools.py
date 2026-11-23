@@ -305,9 +305,16 @@ class TextTests(unittest.TestCase):
                            ("warszawa", "warszawy"), ("kolumbia", "kolumbii"), ("kolumbii", "kolumbia"),
                            ("wroclaw", "wroclawiem"), ("lodz", "lodzi"), ("chopinowski", "chopinowskiego")):
             self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
+        # review #27: a genitive question against a nominative page: a bare stem in "-sk" (Gdańsk) like one in "-ów",
+        # and the k/c, g/dz change before the locative "-e" (Polska ~ w Polsce, Praga ~ w Pradze)
+        for term, word in (("gdanska", "gdansk"), ("gdansku", "gdansk"), ("smolenska", "smolensk"),
+                           ("polsce", "polska"), ("polska", "polsce"), ("ameryce", "ameryka"), ("pradze", "praga"),
+                           ("polsce", "polski"), ("rosja", "rosji"), ("marii", "maria")):
+            self.assertTrue(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
         for term, word in (("indiana", "indian"), ("colombia", "colombo"), ("romania", "romance"),
                            ("kolumbia", "kolumbem"), ("kolumbia", "kolumba"), ("kolumb", "kolumbia"),
-                           ("krakowa", "krakowskiego")):
+                           ("krakowa", "krakowskiego"), ("maria", "mario"), ("mario", "maria"), ("jacka", "jack"),
+                           ("martina", "martin"), ("roberta", "robert"), ("polsce", "polk"), ("nice", "nika")):
             self.assertFalse(_has_term(term, {word}, stem=False, name_stem=True), (term, word))
         self.assertFalse(_has_term("krakowa", {"krakowie"}, stem=False))  # only in a language that inflects names
         colombia = ("Kolumbia uzyskała niepodległość od Hiszpanii 20 lipca 1810 roku, choć walki o niezależność "
@@ -317,6 +324,9 @@ class TextTests(unittest.TestCase):
         question = "Kiedy Kolumbia uzyskała niepodległość?"
         self.assertTrue(on_topic(coverage(question, "Historia Kolumbii", colombia)))
         self.assertFalse(on_topic(coverage(question, "Wyprawy Krzysztofa Kolumba", columbus)))
+        gdansk = "Gdańsk: populacja miasta w 2024 roku wynosiła około 486 tysięcy osób według danych GUS. " * 2
+        self.assertTrue(on_topic(coverage("Jaka jest populacja Gdańska?", "Gdańsk w liczbach", gdansk)))
+        self.assertFalse(on_topic(coverage("Jaka jest populacja Gdańska?", "Populacja Warszawy", warsaw)))
 
     def test_latin_and_arabic_endings(self):
         for term, word in (("paneli", "panelleri"), ("nufusu", "nufus"), ("fotowoltaika", "fotowoltaiczna"),
