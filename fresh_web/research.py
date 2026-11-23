@@ -667,9 +667,9 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
                 if where & {-1, i, i + 1}:
                     shares[g] = 1.0
             score = sum(shares)
-            # A katakana word is found when most of its bigrams are (スカイツリー, not just ツリー), or its first
-            # one, which an abbreviation keeps (スマートフォン → スマホ, パーソナルコンピュータ → パソコン).
-            kana_found = any(shares[g] > 0.5 or groups[g][0] in window for g in kana_names)
+            # A katakana word is found when most of its bigrams are (スカイツリー, not just ツリー) or the page
+            # spells it another way (_kana_spelled).
+            kana_found = any(shares[g] > 0.5 for g in kana_names)
             if (names or kana_names) and not (found or kana_found):
                 score = min(score, len(groups) / 2)  # not on-topic without one of the question's names
             best = max(best, score)
@@ -809,17 +809,43 @@ def _kana_spelled(word: str, text: str) -> bool:
     """Whether a page passage *text* spells the question's katakana *word* (in its _kana_fold form) some other
     way, always as a whole word: another katakana spelling of the whole katakana word (ウィルス, バイオリン), or of
     its end when the word has 4+ letters, since Japanese compounds loanwords without a space (コロナウィルス,
-    ニンテンドー・スイッチ; インド is not the end of マインド), a common Latin alias (PC, ＴＶ), or a hiragana or kanji
-    form from _KANA_FORMS (たばこ, 玉ねぎ, じゃが芋)."""
+    ニンテンドー・スイッチ; インド is not the end of マインド), an abbreviation of the word or the word abbreviated
+    (_kana_abbreviates), a common Latin alias (PC, ＴＶ), or a hiragana or kanji form from _KANA_FORMS (たばこ, 玉ねぎ,
+    じゃが芋)."""
     text = unicodedata.normalize("NFKC", text)
     alias = _KANA_ALIASES.get(word)
     if alias and alias.search(text):
         return True
     for m in _KANA_WORD.finditer(text):
         whole = _kana_fold(m.group())
-        if whole == word or (len(word) >= 4 and whole.endswith(word)):
+        if whole == word or (len(word) >= 4 and whole.endswith(word)) or _kana_abbreviates(word, whole):
             return True
     return any(_kana_form(form).search(text) for form in _KANA_FORMS.get(word, ()))
+
+
+# Before the abbreviation test: no long-vowel marks, and フ with a small vowel read as the H row (スマートフォン →
+# スマトホン, which スマホ abbreviates).
+_KANA_F_ROW = (("フア", "ハ"), ("フイ", "ヒ"), ("フエ", "ヘ"), ("フオ", "ホ"))
+
+
+def _kana_skeleton(word: str) -> str:
+    word = word.replace("ー", "")
+    for f, h in _KANA_F_ROW:
+        word = word.replace(f, h)
+    return word
+
+
+def _kana_abbreviates(a: str, b: str) -> bool:
+    """Whether one of two katakana words (in their _kana_fold form) abbreviates the other: both start with the
+    same two letters, and the shorter one's letters (3+) appear in the longer one in order with letters left out
+    in between (スマホ ~ スマートフォン, パソコン ~ パーソナルコンピュータ; not スペース ~ スペイン, フライト ~ フランス, アメーバ
+    ~ アメリカ, ステキ ~ ステーキ, nor a word and its compound: インド ~ インドネシア, ウイルス ~ ウィルスキャン)."""
+    a, b = _kana_skeleton(a), _kana_skeleton(b)
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    if len(short) < 3 or len(short) == len(long) or short[:2] != long[:2] or long.startswith(short):
+        return False
+    rest = iter(long)
+    return all(c in rest for c in short)
 
 
 @functools.lru_cache(maxsize=128)
