@@ -662,9 +662,9 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         title_text = s.page.title or s.result.title or ""
         title = set(tokenize(title_text))
         passages = [set(tokenize(p)) for p in raw[s.index]] or [set()]
-        if names:  # names compare without their hyphens: Wi-Fi = WiFi = Wi–Fi
-            title_joined = _joined_words(title_text) | _aliased_names(names, title_text)
-            joined = [_joined_words(p) | _aliased_names(names, p) for p in raw[s.index]] or [set()]
+        if names:  # names a page writes another way ("USA" as "US")
+            title_aliased = _aliased_names(names, title_text)
+            aliased = [_aliased_names(names, p) for p in raw[s.index]] or [set()]
         spelled: Dict[int, Set[int]] = {}  # katakana word -> the passages (-1: the title) that spell it otherwise
         if kana_names:
             texts = [(-1, title_text)] + list(enumerate(raw[s.index]))
@@ -675,9 +675,8 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         for i in range(len(passages)):
             window = title | passages[i] | (passages[i + 1] if i + 1 < len(passages) else set())
             if names:
-                flat = window | title_joined | joined[i] | (joined[i + 1] if i + 1 < len(joined) else set())
-                found = {t for t in names
-                         if _has_term(t, window, False, name_stem) or _has_term(t.replace("-", ""), flat, False, name_stem)}
+                found = title_aliased | aliased[i] | (aliased[i + 1] if i + 1 < len(aliased) else set())
+                found |= {t for t in names if _has_term(t, window, False, name_stem)}
             shares = [sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
                       for g in groups]
             for g, where in spelled.items():
@@ -708,16 +707,6 @@ def _aliased_names(names: Set[str], text: str) -> Set[str]:
 
 
 _CAPITALISED = re.compile(r"(?P<start>^|[.!?¿¡:;]\s*)?(?P<word>[^\W\d_][\w'’‐‑-]*)")
-_HYPHENATED = re.compile(r"[^\W_]+(?:[-‐-–][^\W_]+)+")
-_DASHES = re.compile(r"[-‐-–]")
-
-
-def _joined_words(text: str) -> Set[str]:
-    """The hyphenated words of *text* written without their hyphens or dashes, as name terms compare
-    ("Wi-Fi", "Wi–Fi" → "wifi"; "GPT‒5" → "gpt5")."""
-    if not any(c in text for c in "-‐‑‒–"):
-        return set()
-    return {_stem(_fold(_DASHES.sub("", m.group()))) for m in _HYPHENATED.finditer(_prepare(text))}
 
 
 def _name_terms(question: str, terms: List[str], acronyms_only: bool = False) -> Set[str]:

@@ -170,12 +170,9 @@ class TextTests(unittest.TestCase):
         tokyo = "Численность населения Токио составляет около 14 миллионов человек, агломерации - 37 миллионов."
         self.assertFalse(on_topic(coverage("Какова численность населения Токио?", "Население Японии", japan)))
         self.assertTrue(on_topic(coverage("Какова численность населения Токио?", "Токио", tokyo)))
-        # names compare without hyphens or dashes; a non-breaking hyphen is a hyphen
+        # a non-breaking hyphen is a hyphen
         wifi = "The new standard has a theoretical maximum speed of 46 Gbps over 320 MHz channels."
-        for question, title in (("What is the maximum speed of Wi-Fi 7?", "WiFi 7 explained"),
-                                ("What is the maximum speed of WiFi 7?", "Wi–Fi 7 explained"),
-                                ("What is the maximum speed of Wi‑Fi 7?", "Wi-Fi 7 explained")):
-            self.assertTrue(on_topic(coverage(question, title, wifi)), (question, title))
+        self.assertTrue(on_topic(coverage("What is the maximum speed of Wi‑Fi 7?", "Wi-Fi 7 explained", wifi)))
         self.assertEqual(tokenize("GPT‑5 and Wi‑Fi"), ["gpt-5", "wi-fi"])
         # the first word of a sentence is no name
         from fresh_web.research import _name_terms
