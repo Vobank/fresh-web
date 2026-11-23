@@ -13,11 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   acronyms and names made of common words) and prints off-topic filter precision/recall, golden recall@3, hit@1,
   per-language and per-hard-case tables and the time taken. Current numbers: precision 92.3 %, recall 87.3 %,
   on-topic pages kept 95.5 %, recall@3 94.3 %, hit@1 100 % (first measured: 78.4 / 72.7 / 87.5 / 87.5 / 97.7 %).
-  A held-out set (`bench/holdout`, now 65 questions and 132 pages), written by a reviewer after the first round of
+  A held-out set (`bench/holdout`, now 78 questions and 158 pages), written by a reviewer after the first round of
   tuning, is evaluated alongside it (`--set` picks one set). It is not untouched: four rules were narrowed after its
-  first measurement, and two rounds of four reviewer probes were added to it and handled later, so its first
+  first measurement, and three rounds of reviewer probes were added to it and handled later, so its first
   measurement is the unbiased one: precision 90.6 %, recall 50.9 %, on-topic kept 94.9 %, recall@3 95.6 %, hit@1
-  94.7 % (57 questions). Now: 95.9 / 72.3 / 97.0 / 96.9 / 96.9 %. A unit test fails when any number of either set
+  94.7 % (57 questions). Now: 95.2 / 76.9 / 96.2 / 96.2 / 96.2 %. A unit test fails when any number of either set
   drops below its floor.
 - Domain scoping: `web_search` and `web_research` accept `include_domains` and `exclude_domains` (up to 10
   hostnames each; a domain matches itself and its subdomains, never look-alikes such as `evilpython.org`;
@@ -85,6 +85,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   (populacja Krakowa ~ w Krakowie; Indiana is still not Indian, Colombia not Colombo). The four probes were added to
   the held-out set. Benchmark unchanged; held-out (65 questions) precision 93.6 → 95.9 %, recall 67.7 → 72.3 %,
   on-topic kept 95.5 → 97.0 %, recall@3 95.4 → 96.9 %, hit@1 95.4 → 96.9 %.
+- `web_research` relevance, review #26: a katakana word the question needs is also found where a page spells it
+  another way: in hiragana (タバコ / たばこ, ジャガイモ / じゃがいも), as another katakana variant (ウイルス / ウィルス,
+  ヴァイオリン / バイオリン, with or without the long-vowel mark), half in kanji (タマネギ / 玉ねぎ, じゃが芋), or as a
+  common alias (パソコン / PC, テレビ / TV); the word is still required, so the page next to it (お酒と健康 for the
+  tobacco question, 犬の寿命 for the PC one) is still dropped. A name in a Polish question matches its case forms by
+  stem: one case ending (noun or adjective) is taken off both words and the stems must be equal, both ways
+  (Krakowa ~ Krakowie ~ Kraków, Kolumbii ~ Kolumbia), instead of a shared beginning, so "Kolumbia" no longer matches
+  "Kolumbem" (Columbus); Indiana is still not Indian, Colombia not Colombo. The reviewer's thirteen probes (ten
+  Japanese, three Polish) were added to the held-out set; one is still a miss (Ile mieszkańców ma Kraków? against a
+  page saying "w Krakowie mieszka": the noun and the verb do not share a stem). Benchmark unchanged; held-out
+  (78 questions) precision 88.1 → 95.2 %, recall 75.6 → 76.9 %, on-topic kept 90.0 → 96.2 %, recall@3 89.7 → 96.2 %,
+  hit@1 89.7 → 96.2 %.
+- Host names, review #26: the punctuation IDNA2008 allows in context is accepted (the Catalan middle dot between two
+  l's, `il·lustracio.cat`; the katakana middle dot in a label with kana or kanji; the Greek keraia; the Hebrew geresh
+  and gershayim), and the error for a host or domain that cannot be a hostname names the character
+  ("it has U+00AD (soft hyphen), which a hostname cannot contain"). A trailing dot is dropped before connecting, as
+  browsers do, so `https://example.com./` is fetched from example.com and its certificate matches. The robots.txt
+  request of a scoped `web_research` read checks each of its redirect hops against the scope too (a robots.txt that
+  redirects out of scope counts as unavailable, for that request only), so an excluded host is never asked for its
+  robots.txt either. A partial site-query note no longer repeats a bare reason ("2 of 3 site queries timed out;
+  results are incomplete").
 
 ### Security
 - Review #15: PDF literal strings are scanned by counting parentheses instead of a backtracking regex: a string that never closes and is full of `\(` no longer makes tokenizing quadratic while holding the GIL (a 631-byte PDF froze the server for ~2 minutes; now 0.01 s), and a 4 MB string needs ~26 MB instead of ~0.9 GB. Strings may now nest to any depth.
