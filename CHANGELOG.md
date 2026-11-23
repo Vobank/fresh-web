@@ -100,15 +100,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   and gershayim), and the error for a host or domain that cannot be a hostname names the character
   ("it has U+00AD (soft hyphen), which a hostname cannot contain"). A trailing dot is dropped before connecting, as
   browsers do, so `https://example.com./` is fetched from example.com and its certificate matches. The robots.txt
-  request of a scoped `web_research` read checks each of its redirect hops against the scope too (a robots.txt that
-  redirects out of scope counts as unavailable, for that request only), so an excluded host is never asked for its
-  robots.txt either. A partial site-query note no longer repeats a bare reason ("2 of 3 site queries timed out;
+  request of a scoped `web_research` read checks each of its redirect hops against the scope too (see review #30 for
+  what happens when it redirects out of scope), so an excluded host is never asked for its robots.txt either. A partial site-query note no longer repeats a bare reason ("2 of 3 site queries timed out;
   results are incomplete").
 - Host names, review #27: the katakana long-vowel mark is of no script (RFC 5892), so it does not allow a middle
   dot (`ー・ー.jp` is rejected); Arabic-Indic and extended Arabic-Indic digits may not be mixed in one label (A.8,
-  A.9); a second trailing dot is an empty label (`example.com..` is rejected, one trailing dot is still dropped). A
-  robots.txt that redirects out of a scoped `web_research` call's scope is remembered for the rest of that call,
-  so its other pages on the host do not ask for robots.txt again.
+  A.9); a second trailing dot is an empty label (`example.com..` is rejected, one trailing dot is still dropped).
 - Host names, review #29: an all-ASCII host gets the same character check as an internationalised
   one, so a backslash, "%" or a space in it is refused with the character named; IPv6 addresses are
   left to the address check.

@@ -242,7 +242,7 @@ network; a unit test fails if any number of any set drops below its floor (exact
 |---|---|
 | "every backend failed" / no results | Run `python -m fresh_web doctor`. Retry later, switch `kind`, or configure an extra backend. |
 | `blocked` error for a URL | The host resolves to a private/local address. Set `FRESH_WEB_ALLOW_PRIVATE=1` only if you really want that. |
-| `robots` error | Either the site's `robots.txt` disallows automated reading (choose another source, or set `FRESH_WEB_ROBOTS=ignore` if you have the right to), or its `robots.txt` answered with a server error or timed out, so RFC 9309 treats the whole site as disallowed for a short while: the message says how long; retry after that. |
+| `robots` error | Either the site's `robots.txt` disallows automated reading (choose another source, or set `FRESH_WEB_ROBOTS=ignore` if you have the right to), or its `robots.txt` answered with a server error or timed out, so RFC 9309 treats the whole site as disallowed for a short while: the message says how long; retry after that. In a `web_research` call with `include_domains` / `exclude_domains`, a host whose `robots.txt` redirects outside that scope is skipped for the call ("robots.txt redirected outside the domain scope"): loosen the domain lists or read the page with `web_read`. |
 | Stale answers | Lower `FRESH_WEB_READ_TTL` / `FRESH_WEB_SEARCH_TTL` or run `python -m fresh_web clear-cache`. |
 | `Python 3.9+ not found` | Install Python and make sure `python3` or `python` is on `PATH`. |
 | Garbled output on Windows terminal | Use `python -X utf8`; the MCP server itself always speaks UTF-8. |
