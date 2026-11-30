@@ -43,6 +43,10 @@ _EXACT_NAMES = {
     "cargo.lock": "cargo-lock",
     "go.sum": "go-sum",
     "go.mod": "go-mod",
+    # Settings, not dependencies: they only tell which index or registry the packages come from.
+    "pip.conf": "index-config",
+    "pip.ini": "index-config",
+    ".npmrc": "index-config",
 }
 SUPPORTED_NAMES = ("requirements*.txt", "constraints*.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock",
                    "package-lock.json", "npm-shrinkwrap.json", "Cargo.lock", "go.sum", "go.mod")
@@ -520,8 +524,65 @@ def parse_go_mod(text: str) -> Iterable[Package]:
             yield Package(GO, parts[0], parts[1], direct=not indirect)
 
 
+# ---------------------------------------------------------------------------- private indexes
+_PUBLIC_PYPI_HOSTS = ("pypi.org", "pypi.python.org", "files.pythonhosted.org")
+_PUBLIC_NPM_HOSTS = ("registry.npmjs.org", "registry.yarnpkg.com")
+_INDEX_OPTION_LINE = re.compile(
+    r"^[ \t]*(?:-i[ \t]*|(?:--index-url|--extra-index-url|index[-_]url|extra[-_]index[-_]url)(?:[ \t]*[=:][ \t]*|[ \t]+))(\S{1,2000})",
+    re.IGNORECASE | re.MULTILINE)
+_NPMRC_REGISTRY = re.compile(r"^\s*(?:(@[A-Za-z0-9._~-]+):)?registry\s*=\s*(\S+)", re.IGNORECASE)
+# [tool.uv] / [[tool.uv.index]] / [[tool.poetry.source]] ... and the lines up to the next table header.
+_TOML_INDEX_TABLE = re.compile(
+    r"^[ \t]*\[\[?[ \t]*(tool\.(?:uv(?:\.index|\.pip)?|poetry\.source|pdm\.source))[ \t]*\]\]?[ \t]*\r?\n"
+    r"((?:[ \t]*[^\[\s][^\n]*\n|[ \t]*\n)*)", re.MULTILINE)
+# Also inside inline tables: index = [{ url = "https://x.corp/simple" }]
+_TOML_INDEX_URL = re.compile(r"(?<![\w-])(?:url|index[-_]url|extra[-_]index[-_]url)[ \t]*=[ \t]*(\S[^\n]*)$",
+                             re.IGNORECASE | re.MULTILINE)
+
+
+def _host_of(url: str) -> str:
+    m = re.match(r"^\s*[\"']?(?:[A-Za-z][A-Za-z0-9+.-]*:)?//(?:[^/@\s]*@)?([^/:?#\s\"']*)", url)
+    return m.group(1).lower() if m else ""
+
+
+def _public(url: str, hosts: Tuple[str, ...]) -> bool:
+    return _host_of(url) in hosts            # anything else, an unparsable value or ${VARIABLE} included, is private
+
+
+def private_pypi_index(kind: str, text: str) -> bool:
+    """True when a requirements file, pip.conf or pyproject.toml declares an index other than PyPI. Fail closed:
+    packages of a project with a custom index may be internal names, so none of them is sent anywhere."""
+    low = text.lower()
+    if kind in ("requirements", "index-config") and ("index" in low or "-i" in low):
+        # One pass in C over the whole text: a file of millions of blank lines costs next to nothing.
+        for m in _INDEX_OPTION_LINE.finditer(text):
+            if not _public(m.group(1), _PUBLIC_PYPI_HOSTS):
+                return True
+    elif kind == "pyproject" and ("index" in low or "source" in low):
+        for table in _TOML_INDEX_TABLE.finditer(text + chr(10)):
+            for m in _TOML_INDEX_URL.finditer(table.group(2)):
+                if not _public(m.group(1), _PUBLIC_PYPI_HOSTS):
+                    return True
+    return False
+
+
+def private_npm_registries(text: str) -> Tuple[bool, List[str]]:
+    """(every package is private, private ``@scope`` prefixes) from an .npmrc."""
+    everything, scopes = False, []
+    for line in (text.splitlines()[:MAX_LINES] if "registry" in text.lower() else ()):
+        m = _NPMRC_REGISTRY.match(line[:MAX_LINE])
+        if m and not _public(m.group(2), _PUBLIC_NPM_HOSTS):
+            if m.group(1):
+                scopes.append(m.group(1).lower() + "/")
+            else:
+                everything = True
+    return everything, scopes
+
+
 # ---------------------------------------------------------------------------- entry points
 def _parse_one(kind: str, text: str, inv: Inventory) -> List[Package]:
+    if kind == "index-config":
+        return []
     if kind == "requirements":
         return list(parse_requirements(text, inv))
     if kind == "pyproject":
@@ -550,8 +611,22 @@ def build_inventory(files: List[Tuple[str, str]]) -> Inventory:
     unpinned: Dict[Tuple[str, str], Package] = {}
     go_mod_versions: Dict[str, str] = {}
     parsed: List[Tuple[str, str, List[Package]]] = []
+    private_pypi = False
+    npm_all, npm_scopes = False, []
     for name, text in files:
         kind = file_kind(name) or ""
+        if private_pypi_index(kind, text):
+            private_pypi = True
+            inv.notes.append(f"{os.path.basename(name)} declares a package index other than PyPI: Python packages "
+                             "are treated as private and not sent anywhere")
+        if kind == "index-config" and os.path.basename(name).lower() == ".npmrc":
+            everything, scopes = private_npm_registries(text)
+            npm_all = npm_all or everything
+            npm_scopes += scopes
+            if everything or scopes:
+                inv.notes.append(f"{os.path.basename(name)} declares a registry other than npmjs.org: "
+                                 f"{'npm packages are' if everything else 'scoped npm packages are'} treated as private "
+                                 "and not sent anywhere")
         try:
             pkgs = _parse_one(kind, text, inv)
         except LockfileError as exc:
@@ -569,6 +644,10 @@ def build_inventory(files: List[Tuple[str, str]]) -> Inventory:
                 continue                          # go.mod names the selected version exactly
             if not _valid(p.ecosystem, p.name, p.version):
                 inv.skip("invalid name or version")
+                continue
+            if (p.ecosystem == PYPI and private_pypi) or (
+                    p.ecosystem == NPM and (npm_all or p.name.lower().startswith(tuple(npm_scopes)))):
+                inv.skip(PRIVATE)
                 continue
             count += 1
             if p.direct and not p.version:   # manifests (pyproject) name direct dependencies without a version
@@ -621,6 +700,8 @@ def read_project(path: str) -> List[Tuple[str, str]]:
             except OSError as exc:
                 raise LockfileError(f"cannot list the directory: {exc.strerror or exc}") from None
             candidates += [os.path.join(base, n) for n in names if file_kind(n)]
+        if not any(file_kind(c) != "index-config" for c in candidates):
+            candidates = []
         if not candidates:
             raise LockfileError("no supported dependency file in this directory (looked for: "
                                 + ", ".join(SUPPORTED_NAMES) + ")")
