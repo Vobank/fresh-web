@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fresh_web.cache import DiskCache
 from fresh_web.fetcher import FetchError, Response
-from fresh_web.lockfiles import (CRATES, GO, NPM, PYPI, LockfileError, build_inventory, file_kind, parse_requirement,
+from fresh_web.lockfiles import (CRATES, GO, NPM, PRIVATE, PYPI, LockfileError, build_inventory, file_kind, parse_requirement,
                                  read_project)
 from fresh_web.pkgintel import (Advisory, PackageIntel, _crates_index_path, _go_escape, _go_private, _merge_aliases,
                                 _retracted, cvss3_score, format_intel, pep440_key)
@@ -47,7 +47,7 @@ class ParserTests(unittest.TestCase):
             "    --hash=sha256:abc\n"
             "flask>=2.0,<3\n"
             "-r other.txt\n"
-            "--index-url https://example.test/simple\n"
+            "--index-url https://pypi.org/simple\n"
             "-e git+https://github.com/x/y.git#egg=y\n"
             "pkg @ https://example.test/pkg.whl\n"
             "zope.interface===5.4.0\n"
@@ -60,6 +60,38 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(all(p.direct for p in got.packages))
         flask = next(p for p in got.packages if p.name == "flask")
         self.assertEqual(flask.spec, ">=2.0,<3")
+
+    def test_custom_index_makes_python_packages_private(self):
+        names = "internal-lib==1.0\nrequests==2.19.0\n"
+        for head in ("--index-url https://private/simple\n", "-i https://private/simple\n",
+                     "--extra-index-url=https://corp.example/simple\n", "index-url = https://private/simple\n"):
+            got = inv(("requirements.txt", head + names))
+            self.assertEqual(got.packages, [], head)
+            self.assertEqual(got.skipped.get(PRIVATE), 2, head)
+            self.assertTrue(any("package index other than PyPI" in n for n in got.notes))
+        got = inv(("requirements.txt", "--index-url https://pypi.org/simple\n" + names))
+        self.assertEqual(len(got.packages), 2)  # the public index changes nothing
+        for head in ("-ihttps://x.corp/simple\n", "-i\thttps://x.corp/simple\n"):
+            self.assertEqual(inv(("requirements.txt", head + names)).packages, [], head)
+        got = inv(("pyproject.toml", '[project]\ndependencies = ["internal-lib>=1"]\n'
+                                     '[tool.uv]\nindex = [{ url = "https://x.corp/simple" }]\n'))
+        self.assertEqual(got.packages, [])
+        # pip.conf next to a lockfile, and pyproject tables, taint the whole ecosystem the same way.
+        got = inv(("pip.conf", "[global]\nextra-index-url = https://private/simple\n"), ("requirements.txt", names))
+        self.assertEqual(got.packages, [])
+        got = inv(("pyproject.toml", '[project]\ndependencies = ["internal-lib>=1"]\n'
+                                     '[[tool.uv.index]]\nurl = "https://private/simple"\n'))
+        self.assertEqual(got.packages, [])
+        # npm: a registry line in .npmrc, for everything or for one scope
+        lock = json.dumps({"lockfileVersion": 3, "packages": {
+            "": {"dependencies": {"left-pad": "1.3.0", "@acme/x": "1.0.0"}},
+            "node_modules/left-pad": {"version": "1.3.0", "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"},
+            "node_modules/@acme/x": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/@acme/x/-/x-1.0.0.tgz"}}})
+        scoped = inv(("package-lock.json", lock), (".npmrc", "@acme:registry=https://npm.corp/\n"))
+        self.assertEqual([p.name for p in scoped.packages], ["left-pad"])
+        self.assertEqual(inv(("package-lock.json", lock), (".npmrc", "registry=https://npm.corp/\n")).packages, [])
+        public = inv(("package-lock.json", lock), (".npmrc", "registry=https://registry.npmjs.org/\n"))
+        self.assertEqual(len(public.packages), 2)
 
     def test_parse_requirement_rejects_urls_and_junk(self):
         self.assertIsNone(parse_requirement("name @ file:///etc/passwd"))
