@@ -37,75 +37,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   release happened (labelled unclear).
 - `web_research` with `kind=auto` also searches news for "this week", "today", "news", "latest" questions, and
   falls back to news when web search returns nothing.
-- `web_research` with a question in a non-Latin script (Russian, Japanese, Chinese, Korean, Arabic...) no longer drops
-  the English pages of the project the question names: a page in another script on the named thing's own site
-  (python.org, devguide.python.org for «Какая последняя стабильная версия Python») is checked for the question's
-  Latin-script names and numbers only, since it cannot contain the question's own words. Other sites, and pages in the
-  question's language, keep the usual key-term check. The question's script is decided as for the search region (most
-  of its letters, or its function words: «Как настроить nginx reverse proxy»); an English question with one foreign
-  word ("Python Москва meetup 2026") keeps the usual check.
-- `web_research` with a Russian or Ukrainian question that writes a program's or product's name in Cyrillic
-  («последняя стабильная версия питона», «пайтоні», «джаву», «джанго») no longer drops that thing's English
-  pages (python.org, devguide.python.org, blog.python.org) as off-topic: a short list of such names (about 80: Python,
-  Java, Linux, Windows, Node.js, Rust, Kotlin, Django, iPhone...) with their case forms counts like the name in
-  Latin letters, so on the thing's own site (also rust-lang.org, nodejs.org, kotlinlang.org, djangoproject.com) the page
-  is checked for the name as it writes it and the question's other names and numbers, and its passages with the name
-  are quoted. Ordinary words are not names, even where a site has that name («код» and code.org, «правда» and
-  pravda.sk, «опера», «сигнал», «докер»), and pages in the question's own script are judged as before. A few names on
-  the list are everyday words too (питон, котлин, перл, андроид, флаттер, нода: known collisions, documented); «телеграмма»
-  (a telegram) is not Telegram; «віндовс» and «тимс» never anchor to a site and only count as another name on a
-  platform. Katakana names (パイソン) are not covered.
-- Cross-script relevance filter, reviews #8-10: a messenger named in a forum title of another site (discuss.python.org,
-  "Telegram bot with asyncio") counts; on a platform's page a platform or messenger name never does, even when the
-  title is about both (known limit, HEAD dropped those too; an exception for it was tried and removed after three
-  reviews each found a bypass). desktop.github.com, cli.github.com, create.roblox.com and /blog on Discord and Figma
-  are the platforms' own pages.
-- Cross-script relevance filter, review #12: on a platform's users' pages (and a forum of the thing's own site) the
-  platform's name is no longer a free point, so the question's version is checked there again («Обзор iPhone 17 на
-  ютубе» does not take "iPhone 16 review - YouTube"). A name in Latin letters gets the sites its Cyrillic spelling has
-  ("Firefox" on support.mozilla.org, "ChatGPT" on help.openai.com, "Steam" on help.steampowered.com, "Rust" on
-  blog.rust-lang.org). "Mac" matches "macOS"; a year given as a date («в 2026 году», "2026年") is not looked for on
-  the named site, a version still is.
-- Cross-script relevance filter, review #13, one rule instead of more special cases: the named site or platform makes
-  a page more relevant only when the page has every version-like number of the question (every number but a generic
-  one such as "4K" and a year given as a date); otherwise the page is judged as on any other site. «Обзор Samsung
-  Galaxy S25 на ютубе» no longer takes "Samsung Galaxy S24 review - YouTube", nor «Что нового в Ubuntu 24.04 LTS?»
-  "Ubuntu 22.04 LTS released" on ubuntu.com (also Unreal Engine 5.5/5.4, Spring Boot 3.4/3.3, Kotlin 2.3/2.1,
-  Unity 2022/2023.2, RTX 5090/4090, iPhone 17/16). A year right after a name in Latin letters or next to «версии»,
-  «выпуска», «версії» is an edition or a version, not a date ("CES 2026 года", "FIFA 2026 года", «Office в 2021
-  версии»); «в 2024-м году», «с 2024-го года» are dates. «ноды», «ноди» are no longer Node.js (mostly the plural,
-  nodes: «Ноды в блендере»; the genitive «версия ноды» is a known miss). "mac" in any case is the name Mac.
-- Cross-script relevance filter, review #14, the same rule carried further: a year right after a name in Cyrillic (in
-  any case form) is a model year like one after a Latin name («Какой телевизор самсунг 2024 года выбрать» no longer
-  takes "2022 QLED 4K TVs" on samsung.com; also леново, нвидиа, хуавей, иксбокс), and a year the question also writes
-  as a version («Unity 2023 LTS вышла в 2023 году?») stays required. On the thing's own site its name is required but no
-  longer a free point («Как запустить Python скрипт в Docker на Windows» needs Docker on python.org). A maker's site
-  wider than the product counts only on the product's part of it: support.mozilla.org and www.mozilla.org/…/firefox/
-  for Firefox, help.openai.com and openai.com/chatgpt/ for ChatGPT, www.epicgames.com/fortnite/ for Fortnite; not MDN,
-  foundation.mozilla.org or blog.mozilla.org. discourse.*, ask.*, talk.* and bbs.* are forums. On a platform or forum
-  the other name must be in the title as a name is written: "Windows", "Teams", "Friends" with a capital letter or in an
-  identifier ("python/cpython"), not "clean windows", "NBA teams", "Tkinter window" (known miss: a title starting with
-  the everyday word, "Unity in diversity speech"). раст/Rust (the game) on rust-lang.org is documented as a known
-  collision, like питон. `_date_years` is linear on long runs without spaces ("2024г," × 8000).
-- A platform's own name no longer makes every page of the platform on-topic for a question in a non-Latin script:
-  «Как удалить репозиторий на GitHub/гитхабе?» is not answered by github.com/someone/recipes, nor «Что пишет
-  Wikipedia о Чернобыле?» by the article on Monty Python (wikipedia, youtube, google, github and *.github.io, reddit,
-  medium, wordpress, roblox, chatgpt, figma, discord, amazon, apple, microsoft and other hosts of other people's
-  pages). The question must name something else there (a name from the list, or a capitalised word in Latin letters
-  such as "Python" or "iPhone"; not a number or a generic word such as "HD", "PDF", "Online", "MP3", "Full HD", "4K"
-  or "4К"), in the page's title, not only in its body or description ("Join my Discord", "Our Telegram channel" are on
-  every video), and not the name of a platform or messenger (Discord, Telegram, Twitch...) or a product of the platform
-  the page is on (YouTube Shorts, Instagram Reels, GitHub Copilot, Discord Nitro); it is then looked for too. Forums and
-  mailing lists on the thing's own site (discuss.python.org, mail.python.org, lore.kernel.org, community.intel.com/t5/…)
-  need such another name too, except a project's announcement list (debian-announce, python-announce), and generic words are not looked for on the
-  thing's own site («Как скачать питон на PC?» keeps python.org/downloads). The platform's own pages about itself still count (docs.github.com, help.steampowered.com, Wikipedia's "Help:"
-  pages, YouTube's own paths such as /premium, the download, release notes, pricing and plan pages of Discord, Figma,
-  Spotify, Roblox and ChatGPT such as discord.com/download, spotify.com/us/premium), except on google, microsoft, apple, amazon and yandex, which make many
-  products, and on the subdomains of medium, wordpress, substack and weebly, whose users name their own. Wikipedia's
-  project pages ("Wikipedia:", "WP:", "Википедия:": help desks, noticeboards, the Signpost) count like its articles. A
-  product's maker's site is not the product's site («айфон» on apple.com), unless it is mostly about that product
-  (mozilla.org for фаерфокс, openai.com for чатгпт, epicgames.com for фортнайт); a site name of one or two letters
-  counts only on its known domain (go.dev, mi.com; not go.com, comune.mi.it).
+- `web_research` with a question in a non-Latin script (Russian, Ukrainian, Japanese, Chinese, Korean, Greek...) about
+  a version, a release, what is new, a download, an install or an update of a program no longer drops that program's
+  own English release page as off-topic: «Какая последняя версия питона?» and "Pythonの最新バージョン" keep
+  python.org/downloads/, «Как установить питон на виндовс» keeps python.org/downloads/windows/. Such a page cannot
+  contain the question's own words, so it is checked for the question's names and numbers only: names in Latin
+  letters, and for Russian and Ukrainian a short list of about 80 names written in Cyrillic with their case forms
+  (питон, пайтон, джава, линукс, нода, раст, джанго...). All four must hold, otherwise the page is judged exactly as
+  before: (a) the question asks about a version, a release, what is new, a download, an install or an update; (b) the
+  page is on the thing's own site (python.org, rust-lang.org, nodejs.org, kernel.org; on mozilla.org, openai.com and
+  epicgames.com only a page whose path names the product), never a platform of other people's pages (GitHub, YouTube,
+  Wikipedia, Reddit, Steam, Discord...), a forum, a mailing list or a bug tracker; (c) it is a releases, downloads,
+  changelog, release notes, what's new, install or getting-started page (by its path, or a downloads./releases.
+  subdomain), not a blog post, a store, a marketplace, an app directory, a press release or any other page of the
+  site; (d) it has every version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K",
+  nor a year given as a date, «в 2026 году»), in its title when the title has numbers (python.org's 3.12.0 release
+  page does not answer «Что нового в питон 3.14»). The thing's own name is then required, not counted, when the
+  question has another name or number («Как установить Python в Docker на Windows» needs Docker there). Ordinary words
+  are not names, even where a site has that name («код» and code.org, «правда» and pravda.sk). An English question
+  with one foreign word ("Python Москва meetup 2026") keeps the usual check. A wider first version of this rule (any
+  page of the named site, platforms' and forums' pages with another name in the title, product and store pages) was
+  narrowed to this after fifteen review rounds each found a new kind of wrong page it made on-topic. Known misses:
+  «мак» (also a poppy) is not a name, so python.org's Windows page also takes «Как скачать питон на мак?»; a few names
+  are everyday words too (питон, раст, котлин, нода; «ноды» is left out as mostly the plural, nodes); katakana names
+  (パイソン) are not covered. A page that writes "macOS" or "Mac OS X" matches the name Mac.
 - A name glued to a dotted version ("python3.14", "gpt-4.5", "v2.1") is matched as the name and the version
   ("Python 3.14"); "mp3", "ipv6", "python3" stay whole. Full-width letters and digits ("３．１４") read as ASCII.
 - `web_research` passages no longer spend the `max_chars` budget on boilerplate: a paragraph repeated word for word (a

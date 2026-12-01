@@ -44,11 +44,11 @@ sets.
 
 | Measure | Benchmark (44 q, 143 pages) | Held-out (87 q, 176 pages) | Probes (84 q, 84 pages) | All three (215 q) |
 |---|---|---|---|---|
-| Off-topic filter precision (dropped pages that were off-topic) | 88.7 % | 94.6 % | 77.8 % | 89.0 % |
+| Off-topic filter precision (dropped pages that were off-topic) | 88.7 % | 94.6 % | 75.7 % | 88.4 % |
 | Off-topic filter recall (off-topic pages dropped) | 85.5 % | 80.5 % | 96.6 % | 84.8 % |
-| On-topic pages kept | 93.2 % | 95.5 % | 85.5 % | 92.2 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 92.0 % | 96.0 % | 85.5 % | 91.9 % |
-| Hit@1 (best passage contains an answer) | 97.7 % | 96.6 % | 85.5 % | 93.5 % |
+| On-topic pages kept | 93.2 % | 95.5 % | 83.6 % | 91.8 % |
+| Golden recall@3 (answer passages among the 3 best passages) | 92.0 % | 96.0 % | 83.6 % | 91.4 % |
+| Hit@1 (best passage contains an answer) | 97.7 % | 96.6 % | 83.6 % | 93.0 % |
 
 Precision / recall / on-topic kept / recall@3 of the rules of 86b0a3a (before the benchmark existed), of 9af51f7
 (before the ablation) and now, on the same sets (the 74 probes and 205 questions before the Cyrillic-name probes):
@@ -70,63 +70,45 @@ roughly two in five off-topic pages through: treat `web_research` passages as ca
 answers.
 
 The held-out recall is the realistic weak spot: the filter still lets through off-topic pages that share most of the
-question's words (a dark-energy page for "Who discovered dark matter?"). Five of the probes' eight on-topic misses are
+question's words (a dark-energy page for "Who discovered dark matter?"). Five of the probes' nine on-topic misses are
 katakana words a page writes in Latin letters, hiragana or kanji (グーグル / Google, カツオ / かつお, ホタル / 蛍), which only a
-dictionary would fix.
+dictionary would fix; one is GitHub's help page for «Как удалить репозиторий на гитхабе?» (a platform is never a thing's
+own site, see below).
 
-A question in a non-Latin script (Russian, Japanese, Chinese, Korean, Arabic...) is matched against English pages only
-through the names it writes in Latin letters, with its numbers, and only on the named thing's own site (python.org,
-devguide.python.org for «Какая последняя стабильная версия Python»): an English page cannot contain the question's
-Russian words, and a lone name such as "Python" on any other site is too weak a match. Whether a question is in a
-non-Latin script is decided as for the search region (most of its letters, or its function words: «Как настроить nginx
-reverse proxy» is Russian); an English question with one foreign word ("Python Москва meetup 2026") is judged by all
-its words. A Russian or Ukrainian question
-may also write the name in Cyrillic («версия питона», «пайтоні», «джаву», «джанго»): a short list of about 80 such
-names (`_CYRILLIC_NAME_TABLE`, with the thing's other sites such as rust-lang.org or nodejs.org) counts like the Latin
-name, in its singular case forms. A product's maker's site does not count as the product's (apple.com for айфон,
-microsoft.com for віндовс): three reviews found its pages to be about other products or users' content (app stores,
-forums, community answers), so such a name anchors nowhere, as before; a maker whose site is mostly about the one
-product is listed (mozilla.org for фаерфокс, openai.com for чатгпт, epicgames.com for фортнайт). A site name of one or
-two letters counts only on its known domain (go.dev, mi.com: not go.com or comune.mi.it). It is a list, not a rule: comparing any
-Cyrillic word with the site's name by sound took ordinary words for names (код / code.org, правда / pravda.sk, сигнал /
-signal.org), and names that are mostly everyday words (опера, хром, зум, свифт, федора, докер) are not on it. Some names
-on it are everyday words too, known collisions on the thing's own site: «питон» (the snake: «Сколько живёт питон в
-неволе?» keeps python.org), «котлин» (Kotlin Island), «перл» (a pearl), «андроид» (a robot), «флаттер» (flutter),
-«нода» (IT slang for a cluster's node), Ukrainian «телеграма» (a telegram). The Russian «телеграмма», «телеграмму», «телеграмме» (a telegram) are not taken for
-Telegram; «віндовс» and «тимс» never anchor to a site ("window" and "team" name many sites), they only count as another
-name on a platform. On a platform whose
-pages are other people's (github.com and *.github.io, wikipedia.org, youtube.com, reddit, medium, wordpress, roblox,
-chatgpt, figma, discord, a store, a portal) the platform's name, alone or with a number, is not enough: the question
-must name something else there (a name from the list, or a word in Latin letters with a capital such as "Python" or
-"iPhone", but not a generic one such as "HD", "PDF", "Online", "MP3", "Full HD", "1080p", "4K" or "4К"), in the
-page's title: a video's description and a forum signature carry the same lines on every page ("Join my Discord", "Our
-Telegram channel", "Watch on Android"), so a name only in the body does not count. Nor does the name of a platform or
-messenger (discord, telegram, twitch, instagram...; not a maker of many products such as Google or Apple: "Google Drive"
-in a video's title is its subject), nor a product of the platform the page is on (YouTube Shorts, Music, Premium;
-Instagram Reels; GitHub Copilot, Actions; Discord Nitro): users' pages have them in their titles for being there
-("Funny cat #shorts", "Nitro giveaway"). That holds for a platform's pages only, even when the title is about both (known limit: a
-two-platform question such as "How to connect YouTube to Discord" or the source of Telegram on GitHub is dropped on a
-platform page; HEAD dropped them too, and an exception for them was removed after three reviews each found a bypass);
-on a forum of another site (discuss.python.org: "Telegram bot with asyncio") a messenger counts. This replaced word lists of boilerplate after seven reviews each found
-another one. The platform's own pages about
-itself are exempt (docs.github.com, desktop.github.com, cli.github.com, help.steampowered.com, Wikipedia's "Help:" / "Справка:" / "Довідка:" pages, a
-short list of YouTube's own paths such as /premium; the download, release notes, changelog, pricing and plan pages
-of Discord, Figma, Spotify, Roblox and ChatGPT, such as discord.com/download, discord.com/nitro, spotify.com/us/premium),
-except for a company with many products (google, microsoft, apple,
-amazon, yandex) and the subdomains of a platform whose users name their own (medium, wordpress, substack, weebly).
-The forums and mailing lists of the thing's own site count like a platform's pages, also under a subdomain such as
-support (discuss.python.org, mail.python.org, lore.kernel.org, forums.developer.nvidia.com, community.intel.com/t5/…,
-support.discord.com/hc/…/community/posts/…, support.mozilla.org/…/questions/…); a project's announcement list
-is its release news, not a forum (lists.debian.org/debian-announce, mail.python.org/…/python-announce-list). Generic
-words are not looked for on the thing's own site either («Как скачать питон на PC?» keeps python.org/downloads).
-Wikipedia's project pages ("Wikipedia:", "WP:", "Википедия:" in any language: help desks, noticeboards, the Signpost,
-WikiProjects) count like its articles, by another name of the question. Known limits: a name in the plural is not matched («питоны»: the plural is where a
-name meets the everyday word), and on a thing's own site users' pages other than its forums and mailing lists count
-like the rest (hub.docker.com/r/someone/…, another game's page on store.epicgames.com that mentions Fortnite), as for
-a name in Latin letters. The question's other names are looked for on the thing's own site as the question writes
-them, the general rule for a second name: «Как установить питон на Mac?» needs "Mac" on python.org/downloads/macos/,
-whose page writes "macOS". Without a translation, other English pages for such a
-question are still skipped as off-topic, and katakana names (パイソン) are not matched to Latin ones. Passages leave out repeated paragraphs and the
+A question in a non-Latin script (Russian, Ukrainian, Japanese, Chinese, Korean, Greek...) is matched against an English
+page only when the question is about a version, a release, what is new, a download, an install or an update of a
+program (`_release_question`) and the page is that program's own release page (`_named_site`): python.org/downloads/
+for «Какая последняя версия питона?», python.org/downloads/windows/ for «Как установить питон на виндовс». The page is
+then checked for the question's names, as the page writes them, and its numbers only, since it cannot contain the
+question's own words. Whether a question is in a non-Latin script is decided as for the search region (most of its
+letters, or its function words: «Как настроить nginx reverse proxy» is Russian); an English question with one foreign
+word ("Python Москва meetup 2026") is judged by all its words. The program is named in Latin letters or, for Russian
+and Ukrainian, through a short list of about 80 names written in Cyrillic (`_CYRILLIC_NAME_TABLE`: «питона»,
+«пайтоні», «джаву», «джанго», with the thing's other sites such as rust-lang.org or nodejs.org), in their singular case
+forms. It is a list, not a rule: comparing any Cyrillic word with the site's name by sound took ordinary words for
+names (код / code.org, правда / pravda.sk, сигнал / signal.org), and names that are mostly everyday words (опера, хром,
+зум, свифт, федора, докер) are not on it. A product's maker's site does not count as the product's (apple.com for
+айфон, microsoft.com for віндовс); a maker whose site is mostly about the one product (mozilla.org for фаерфокс,
+openai.com for чатгпт, epicgames.com for фортнайт) counts only on pages whose path names the product. A site name of
+one or two letters counts only on its known domain (go.dev, mi.com: not go.com or comune.mi.it). A platform of other
+people's pages (GitHub, Wikipedia, YouTube, Reddit, Steam, Discord, a store, a portal) is never a thing's own site; a
+forum, a mailing list or a bug tracker (discuss.*, discourse.*, mail.*, bugs.*, bugzilla.*, …/t5/…) and a blog post, a
+store, a marketplace, an app directory or a press release are never its release page. The page must have every
+version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K" or "на PC", nor a year
+given as a date, «в 2026 году»), in its title when the title has numbers; with another name or number to test, the
+thing's own name is required but not counted («Как установить Python в Docker на Windows» needs Docker). Otherwise the
+page is judged by the question's words, as on any other site.
+
+This is the narrowed form of a wider rule (any page of the named site; a platform's or forum's page with another name
+of the question in its title; product, store and model-year pages): fifteen review rounds each found a new kind of
+wrong page that rule made on-topic (titles in Title Case on a platform, store and marketplace pages, a maker's other
+products, Cyrillic model numbers such as «а54», model years, bug trackers), and patching each kind did not converge.
+Known misses: «мак» (a poppy) is not a name, so python.org's Windows page also takes «Как скачать питон на мак?»; a
+few names on the list are everyday words too («питон», the snake; «раст», also the game; «котлин»; «нода», IT slang
+for a cluster's node; «ноды» is left out, mostly the plural); a name in the plural is not matched; katakana names
+(パイソン) are not matched to Latin ones; other English pages for such a question are still skipped as off-topic.
+
+Passages leave out repeated paragraphs and the
 blocks that were mostly links in the page's HTML (tag lists, "More on this story" teaser cards), so the `max_chars`
 budget goes to the article text.
 

@@ -13,7 +13,7 @@ import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 from urllib.parse import unquote, urlsplit
 
 from .domains import DomainScope
@@ -596,22 +596,22 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
             tokens[(src.index, pos)] = toks
             all_docs.append(toks)
     bm25 = BM25(all_docs)
-    # On a page in another script on the site of a thing the question names in Cyrillic (python.org for "последняя
-    # версия питона", see topic_coverage), the passages with the name as the page writes it ("python") are the ones
-    # about the question: the question's own words cannot be there.
+    # On a thing's own release page in another script (python.org/downloads/ for "последняя версия питона", see
+    # topic_coverage), the passages with its name as the page writes it ("python") are the ones about the question:
+    # the question's own words cannot be there.
     key_terms = _key_terms(q_terms, question)
     groups = _term_groups(question, key_terms)
     anchors, scripts = _anchor_groups(question, groups)
-    cyrillic = _cyrillic_names(groups) if "cyrillic" in scripts else {}
-    latin_names = _latin_names(question, key_terms) if cyrillic else _NO_NAMES
+    cyrillic = _cyrillic_names(groups) if "cyrillic" in scripts and _release_question(question) else {}
     dates = _date_years(question) if cyrillic else set()
+    numbers = _version_numbers(question, dates) if cyrillic else set()
     for src in sources:
         query = q_terms
-        title_text = src.page.title or src.result.title or ""
-        parts = [set(tokenize(title_text))] + [set(tokens[(src.index, pos)]) for pos in range(len(raw[src.index]))]
+        parts = [set(tokenize(src.page.title or src.result.title or ""))]
+        parts += [set(tokens[(src.index, pos)]) for pos in range(len(raw[src.index]))]
         if cyrillic and _other_script(scripts, parts):
-            named = _named_site(groups, anchors, cyrillic, src.page.final_url or src.result.url, latin_names,
-                                title_text, dates, set().union(*parts))
+            named = _named_site(groups, anchors, cyrillic, src.page.final_url or src.result.url, dates, numbers,
+                                parts[0], set().union(*parts))
             if named:
                 query = q_terms + [cyrillic[i][0] for i in named[0] + named[2] if i in cyrillic]
         for pos, passage in enumerate(raw[src.index]):
@@ -812,10 +812,12 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     names |= {t for t, word in _ANY_CASE_NAMES.items() if t in terms and word.search(question)}
     name_stem = bool(names) and bool(_question_languages(question) & _NAME_INFLECTING)
     kana_names = _katakana_names(question, groups)
-    anchors, scripts = _anchor_groups(question, groups)
+    # Only a question about a version, a release, a download, an install or an update of a thing (_release_question)
+    # can be answered by the thing's own release page in another script (_named_site).
+    anchors, scripts = _anchor_groups(question, groups) if _release_question(question) else ([], set())
     cyrillic = _cyrillic_names(groups) if "cyrillic" in scripts else {}
-    latin_names = _latin_names(question, terms) if scripts else _NO_NAMES
     dates = _date_years(question) if scripts else set()
+    numbers = _version_numbers(question, dates) if scripts else set()
     out: Dict[int, float] = {}
     for s in sources:
         if not groups:
@@ -829,14 +831,12 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         site_only = False  # only the question's names and numbers are tested (on the named thing's own site)
         required: List[int] = []  # and the thing's name must be there too
         if (anchors or cyrillic) and _other_script(scripts, [title] + passages):
-            # A page in another script cannot have the question's own words. On the site of a thing the question
-            # names in Latin letters (python.org, devguide.python.org for "Какая последняя версия Python") or in
-            # Cyrillic ("какая последняя версия питона", "пайтоні"; _cyrillic_names), only those names, as the page
-            # writes them ("python"), and the question's numbers are looked for (_named_site). Being on a platform
-            # (github.com, wikipedia.org) is not enough for that, nor is a page without every version number of the
-            # question.
-            named = _named_site(groups, anchors, cyrillic, s.page.final_url or s.result.url, latin_names, title_text,
-                                dates, set().union(title, *passages))
+            # A page in another script cannot have the question's own words. On the thing's own release page
+            # (python.org/downloads/ for "Какая последняя версия Python", "последняя версия питона",
+            # "Pythonの最新バージョン"), only the question's names, as the page writes them ("python"), and its numbers
+            # are looked for.
+            named = _named_site(groups, anchors, cyrillic, s.page.final_url or s.result.url, dates, numbers, title,
+                                set().union(title, *passages))
             if named:
                 tested, page_groups, required = named
                 site_only = True
@@ -872,8 +872,8 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
             kana_found = any(shares.get(g, 0.0) > 0.5 for g in kana_names)
             if ((names or kana_names) and not (found or kana_found) and not site_only
                     or not all(_has_term(t, window) for i in required for t in page_groups[i])):
-                # not on-topic without one of the question's names (on a named site, only names are tested anyway),
-                # nor on the named site without the thing's name (_named_site)
+                # not on-topic without one of the question's names (on the thing's release page, only names are
+                # tested anyway), nor on that page without the thing's name (_named_site)
                 score = min(score, len(tested) / 2)
             best = max(best, score)
             if best == len(tested):
@@ -973,7 +973,7 @@ _SHORT_SITES = frozenset("go.dev mi.com qt.io hp.com lg.com ea.com vk.com".split
 # (chromium), "зум" (a camera's zoom), "скала", "блендер", "сигнал", "вики", "докер" (a dock worker). Some names on it
 # are an everyday word too, known collisions on the thing's own site: "питон" (the snake), "раст" and "Rust" (also
 # the survival game: «как играть в раст», «системные требования Rust» take rust-lang.org's pages, review #14; no
-# word of such a question tells the two apart in general), "котлин" (Kotlin Island),
+# word of such a question tells the two apart in general, though only a release page counts), "котлин" (Kotlin Island),
 # "перл" (a pearl), "андроид" (a robot), "флаттер" (aeroelastic flutter), "нода" (IT slang for a cluster's node:
 # «как добавить ноду в кластер» keeps nodejs.org; not its plural "ноды", "ноди", far more often a cluster's,
 # blockchain's or Blender's nodes than Node.js, so the genitive singular «версия ноды», Ukrainian «версія ноди», is a
@@ -1009,24 +1009,18 @@ _CYRILLIC_NAME_TABLE = (
     ("ардуино", "arduino", ()), ("распберри", "raspberry", ("raspberrypi",)), ("амазон", "amazon", ()),
 )
 # A product's maker's site (microsoft.com for Windows, apple.com for the iPhone) does not count as the product's site
-# (reviews #3, #4): its pages are about the maker's other products and full of users' content (app stores, forums,
-# community answers), so a name whose only site is its maker's (айфон, эксель, фотошоп) anchors nowhere, as before.
-# A maker whose site is mostly about the one product is listed (review #6): mozilla.org for Firefox
-# (support.mozilla.org, mozilla.org/firefox/releases), openai.com for ChatGPT (help.openai.com; chatgpt.com, users'
-# shared chats, stays a platform), epicgames.com for Fortnite. Its pages still need the name as the page writes it.
-# Such a maker's site is wider than the product (review #14: developer.mozilla.org is MDN, the web's documentation;
-# foundation.mozilla.org, blog.mozilla.org, platform.openai.com, store.epicgames.com are about anything the maker
-# does): it counts as the product's site only on the product's part of it (_maker_part), its listed subdomains
-# (_WIDE_MAKERS: support.mozilla.org, help.openai.com) and, on the main host, the paths that name the product
-# (www.mozilla.org/en-US/firefox/releases/, openai.com/chatgpt/, www.epicgames.com/fortnite/). The other site names
-# in the table are the thing's own (rust-lang.org, nodejs.org, kernel.org, mi.com, steampowered.com).
-# None for the sites: a name whose form as a page writes it is a common word ("windows" and "teams" are "window" and "team" as
-# terms, the name of many sites): it never anchors to a site, and only counts as another name of the question on a
-# platform (_named_site).
+# (reviews #3, #4): a name whose only site is its maker's (айфон, эксель, фотошоп) anchors nowhere. A maker whose site
+# is mostly about the one product is listed (review #6): mozilla.org for Firefox, openai.com for ChatGPT,
+# epicgames.com for Fortnite; being wider than the product (developer.mozilla.org is MDN, the web's documentation),
+# it counts only on pages whose path names the product (_maker_part: www.mozilla.org/en-US/firefox/releases/). The
+# other site names in the table are the thing's own (rust-lang.org, nodejs.org, kernel.org, mi.com, steampowered.com).
+# None for the sites: a name whose form as a page writes it is a common word ("windows" and "teams" are "window" and
+# "team" as terms, the name of many sites): it never anchors to a site, and is only another name of the question
+# looked for on the release page of a thing it names (python.org/downloads/windows/ for «установить питон на виндовс»).
 # _NOT_NAMES: forms of the everyday "телеграмма" (a telegram) that the doubled-consonant spelling "телеграмм" shares
 # («отправить телеграмму»); "телеграмм", "телеграммом" and the single-"м" forms stay Telegram.
 _NOT_NAMES = frozenset("телеграмма телеграмму телеграмме".split())
-_WIDE_MAKERS = {"mozilla": frozenset(["support"]), "openai": frozenset(["help"]), "epicgames": frozenset()}
+_WIDE_MAKERS = frozenset("mozilla openai epicgames".split())
 # A Cyrillic name (_cyrillic_name): the name as a page writes it and the thing's own site names.
 _CyrillicName = Tuple[str, FrozenSet[str]]
 # Russian and Ukrainian spellings of one name read the same in this form: each Cyrillic letter as the Latin letter it
@@ -1089,9 +1083,6 @@ _CYRILLIC_NAMES = _cyrillic_name_index()
 # the Latin name, so the Latin name gets the same sites (review #12).
 _LATIN_SITE_NAMES = {tokenize(latin)[0]: frozenset(t for s in sites for t in tokenize(s))
                      for _, latin, sites in _CYRILLIC_NAME_TABLE if sites}
-# Each Cyrillic name as a page writes it, by its question term ("window" → "windows"; _title_writes).
-_CYRILLIC_LATIN = {tokenize(latin)[0]: frozenset([latin]) for _, latin, _ in _CYRILLIC_NAME_TABLE}
-_NO_NAMES: Mapping[str, FrozenSet[str]] = {}
 # A year a question gives as a date, not a version: before a word for "year" ("в 2026 году", "у 2026 році", "2026 г.",
 # "с 2024-го года", "2026年", "2026년") or after "в"/"во"/"у"/"in" ("в 2026", "в 2024-м"). "Unity 2022", "Office 2021"
 # stay numbers to look for, and so does a year right after a name in Latin letters ("CES 2026 года", "FIFA 2026 года",
@@ -1119,8 +1110,8 @@ _WORD_QUOTES = "([«\"'„“"
 
 
 def _date_years(question: str) -> Set[str]:
-    """The years *question* gives as a date (_DATE_YEAR), as question terms: on a named site they are not looked for
-    (_named_site). Not one next to a word for a version (_VERSION_AFTER, _VERSION_BEFORE), nor, before a word for
+    """The years *question* gives as a date (_DATE_YEAR), as question terms: on a thing's release page they are not
+    looked for (_named_site). Not one next to a word for a version (_VERSION_AFTER, _VERSION_BEFORE), nor, before a word for
     "year", one right after a name in Latin letters or in Cyrillic (_cyrillic_name), nor a year the question also
     writes elsewhere not as a date."""
     out: Set[str] = set()
@@ -1178,225 +1169,28 @@ def _cyrillic_names(groups: List[List[str]]) -> Dict[int, _CyrillicName]:
 
 # Sites whose pages are about anything their users or other projects put there (an encyclopedia, a video or code
 # host, a blog or social platform, a store, a portal) and hosts of other projects' sites (someone.github.io,
-# x.netlify.app, x.readthedocs.io): being on one does not make a page about the question. "Как удалить репозиторий
-# на гитхабе?" is not answered by github.com/someone/recipes, nor "Что пишет Wikipedia о Чернобыле?" by the article
-# on Monty Python.
+# x.netlify.app, x.readthedocs.io): never a thing's own site (_named_site), whatever the question names.
 _PLATFORM_SITES = frozenset("""wikipedia wikimedia wiktionary wikia fandom youtube youtu google blogspot blogger github
     gitlab bitbucket sourceforge medium substack wordpress tumblr livejournal reddit quora stackoverflow stackexchange
     twitter facebook instagram tiktok linkedin pinterest amazon ebay aliexpress yandex vk vkontakte dzen habr
     pikabu rutube vimeo dailymotion twitch netlify vercel herokuapp readthedocs pages firebaseapp appspot glitch
     replit notion wix squarespace weebly gitbook hashnode archive imgur flickr soundcloud spotify steampowered
     steamcommunity apple microsoft roblox chatgpt figma discord""".split())
-
-
-def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int, _CyrillicName],
-                url: str, latin_names: Mapping[str, FrozenSet[str]] = _NO_NAMES, title: str = "",
-                dates: Set[str] = frozenset(),
-                words: Set[str] = frozenset()) -> Optional[Tuple[List[int], List[List[str]], List[int]]]:
-    """For a page in another script than the question, on the site of a thing the question names, in Latin letters
-    (python.org for "Какая последняя версия Python") or in Cyrillic (_cyrillic_names: "версия питона"): the term groups
-    to test, the question's names and numbers (anchors) and its Cyrillic names, and the term groups with each Cyrillic
-    name as the page writes it ("python"). None on another site, and on a platform (_PLATFORM_SITES), except its own
-    pages (_platform_page), when the question names no other thing that the page's title has: "Как удалить репозиторий
-    на GitHub?" needs its other words there, and the platform's name alone never counts. A
-    second name is tested too, in either script: "питон в Docker" and "Python на виндовс" need it on python.org.
-    On a platform, and on a forum or mailing list of the site (_forum_page), the other name is a Cyrillic one or one of
-    *latin_names* (_latin_names: "iPhone", not "HD"), in the page's *title* as a name is written (_title_writes), and
-    neither a platform nor a product of this platform (_platform_name); the platform's (or forum's site's) own name is
-    then not tested. On the thing's own site, its name is not tested either when the question has another name or a
-    number to test: it is then only required (the third list), a page without it is not about the thing. A generic
-    word in Latin letters ("на PC", "в MP3", "4K"; _generic_latin) and a year among *dates* (_date_years: "в 2026 году")
-    are not looked for anywhere: no question about the thing is answered by its pages for having them.
-
-    One rule over all of that (review #13): the site can only make a page more relevant when the page's *words* (its
-    title and text) have every version-like number of the question, that is every number in Latin letters or digits
-    other than a generic one and a year among *dates* ("S25", "RTX 5090", "5.5", "24.04", "Unity 2022", "CES 2026
-    года"). Without one, None: the page is judged as on any other site. The site's or platform's own name never stands
-    in for a number, nor counts as one of the tested groups when the question has another (review #14)."""
-    site = _site_words(url)
-    if not site:
-        return None
-    # The name itself is the site's name ("python"; "rust-lang" for раст, "nodejs" for нода), in Latin letters too
-    # ("Rust" on blog.rust-lang.org, "Firefox" on support.mozilla.org; _LATIN_SITE_NAMES, review #12); on a maker's
-    # site wider than the thing only on the thing's part of it (_maker_part, review #14).
-    named = {i for i in anchors if any(t in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site and _maker_part(url, t)
-                                       for t in groups[i])}
-    named |= {i for i, (term, names) in cyrillic.items() if names & site and (term in site or _maker_part(url, term))}
-    if not named:
-        return None
-    # Review #13: «Обзор Samsung Galaxy S25 на ютубе» took "Samsung Galaxy S24 review - YouTube" for 2 of 3, «Что нового
-    # в Ubuntu 24.04 LTS?» "Ubuntu 22.04 LTS released" on ubuntu.com: a page without one of the question's numbers is
-    # about another version, whatever names it shares.
-    if any(any(c.isdigit() for t in groups[i] for c in t) and not all(map(_generic_latin, groups[i]))
-           and not set(groups[i]) <= dates and not all(_has_term(t, words) for t in groups[i])
-           for i in set(anchors) - named):
-        return None
-    # A year the question gives as a date ("в 2026 году"; _date_years) is not looked for: the site's pages about the
-    # thing are not dated by it. A year that names a version ("Unity 2022") is, as any other number.
-    tested = sorted(i for i in set(anchors) | set(cyrillic)
-                    if i in named or not (all(map(_generic_latin, groups[i])) or set(groups[i]) <= dates))
-    page_groups = [[cyrillic[i][0]] if i in cyrillic else g for i, g in enumerate(groups)]
-    label = _site_label(url)
-    if (label in _PLATFORM_SITES and not _platform_page(url)) or _forum_page(url):
-        # The platform's own name ("GitHub", "гитхаб") is not enough, nor a number with it ("видео с ютуба в 2026
-        # году" is not answered by any video of 2026), nor a generic word in Latin letters ("в HD", "в mp3"); another
-        # name of the question is, and is looked for too. The same on the users' pages of the thing's own site
-        # (discuss.python.org for "последняя версия питона"). What such a page is about is its title: its body and
-        # description carry the same lines on every page ("Join my Discord", "Our Telegram channel", "Watch on
-        # Android", a forum signature), so the other name counts only in the title (review #7). Nor does the name of
-        # a platform or messenger, nor a product of this platform ("YouTube Shorts", "Discord Nitro"): a video, a
-        # stream, a server or a repository has those in its title for being there ("Funny cat #shorts", "Nitro
-        # giveaway server", "copilot-prompts"), not for being about them (_platform_name), even when the title is
-        # about both (known limit: HEAD dropped those too). That is for a platform's pages only: on a forum of another site
-        # (discuss.python.org: "Telegram bot with asyncio - Python Help") a messenger is the subject. The title must
-        # write the name as a name is written (_title_writes, review #14): "Windows", "Teams", "Friends", not the
-        # everyday words "How to clean windows", "Top 10 NBA teams", "Me and my friends prank".
-        platform = label in _PLATFORM_SITES
-        others = {i for i in set(tested) - named if (i in cyrillic or all(t in latin_names for t in groups[i]))
-                  and not (platform and any(_platform_name(t, label) for t in page_groups[i]))
-                  and all(_title_writes(_CYRILLIC_LATIN[cyrillic[i][0]] if i in cyrillic else latin_names[t], title)
-                          for t in groups[i])}
-        if not others:
-            return None
-        # The platform's own name (and the thing's name on its own forum: "Python Help") is on every page there, in
-        # its title and its site's name: tested, it would be a free point, so that "Обзор iPhone 17 на ютубе" took
-        # "iPhone 16 review - YouTube" for 2 of 3 (review #12). Only the other names and the numbers are tested.
-        tested = [i for i in tested if i not in named]
-    # On the thing's own site its name is on nearly every page too (review #14: «Как запустить Python скрипт в Docker
-    # на Windows» took python.org's "Python Releases for Windows" for 2 of 3, Docker unchecked). With another name or
-    # a number to test, the name is only required: a page without it is no more relevant than without the others.
-    required = [i for i in tested if i in named]
-    if len(required) < len(tested):
-        tested = [i for i in tested if i not in required]
-    else:
-        required = []
-    return tested, page_groups, required
-
-
-def _maker_part(url: str, term: str) -> bool:
-    """Whether *url* is on the part of its site that is the thing *term*'s (a question term, "firefox"): any page of a
-    site that is not a maker's wider than the thing (_WIDE_MAKERS); on one, its listed subdomains (support.mozilla.org)
-    and, on the main host, a path that names the thing (www.mozilla.org/en-US/firefox/releases/)."""
-    label = _site_label(url)
-    if label not in _WIDE_MAKERS:
-        return True
-    subdomains = [s for s in _subdomains(url) if s != "www"]
-    if subdomains:
-        return len(subdomains) == 1 and subdomains[0] in _WIDE_MAKERS[label]
-    return term in tokenize(_URL_PATH_SPLIT.sub(" ", _url_path(url)))
-
-
-_URL_PATH_SPLIT = re.compile(r"[\W_]+")
-# A word in Latin letters and digits, with its apostrophes, hyphens and dots ("iPhone's", "Windows-11", "Node.js",
-# "python.org"); not the other letters a question writes it next to ("YouTubeでiPhone").
-_LATIN_RUN = re.compile(r"[A-Za-z\u00c0-\u024f0-9]+(?:['’‐‑.-][A-Za-z\u00c0-\u024f0-9]+)*")
-_POSSESSIVE = re.compile(r"['’]s?$")
-_RUN_PARTS = re.compile("[‐‑.-]")
-# Marks that join a name written in lowercase to a repository, package, file or account name ("python/cpython",
-# "my_python_bot", "@python"): there it is the name.
-_IDENTIFIER_MARKS = frozenset("/_@")
-
-
-def _spellings(run: str) -> List[str]:
-    """A word in Latin letters (_LATIN_RUN) without a possessive, and its hyphen- or dot-joined parts: "Windows-11" →
-    "Windows-11", "Windows", "11"."""
-    run = _POSSESSIVE.sub("", run)
-    return [run] + _RUN_PARTS.split(run)
-
-
-def _title_writes(forms: FrozenSet[str], title: str) -> bool:
-    """Whether a page's *title* writes a name as a name: a word, or a hyphen- or dot-joined part of one ("Windows-11",
-    "Python.org"), that is one of its *forms* (lowercase: as the question writes it, or as a page writes a Cyrillic
-    name, "windows"), with a capital letter or as part of an identifier ("python/cpython", "python.org"). Not the
-    everyday word ("clean windows", "NBA teams"), nor another form of it ("Tkinter window" for "Windows"; review #14).
-    Known limit: a title that starts with the everyday word ("Unity in diversity speech") or is written in capitals."""
-    for m in _LATIN_RUN.finditer(title):
-        run = m.group()
-        identifier = ("." in run or title[m.start() - 1:m.start()] in _IDENTIFIER_MARKS
-                      or title[m.end():m.end() + 1] in _IDENTIFIER_MARKS)
-        if any(w.lower() in forms and (identifier or w != w.lower()) for w in _spellings(run)):
-            return True
-    return False
-
-# Users' pages on a thing's own site, where they ask, discuss and report (review #6): forums and mailing lists by their
-# subdomain (discuss.python.org, mail.python.org, lore.kernel.org, forums.developer.nvidia.com, users.rust-lang.org)
-# or path (community.intel.com/t5/…, support.discord.com/hc/…/community/posts/…, support.mozilla.org/…/questions/…);
-# also a Discourse forum by its usual subdomain (discourse.ubuntu.com, discourse.haskell.org, discourse.mozilla.org),
-# a Q&A site (ask.fedoraproject.org, ask.libreoffice.org), talk.* and bbs.archlinux.org (review #14).
+# Users' pages on a thing's own site, where they ask, discuss and report: forums, mailing lists and bug trackers by
+# their subdomain (discuss.python.org, mail.python.org, bugs.python.org, bugzilla.kernel.org,
+# forums.developer.nvidia.com) or path (community.intel.com/t5/…, support.discord.com/hc/…/community/posts/…): never
+# the thing's release pages.
 _FORUM_SUBDOMAINS = frozenset("""discuss discourse forum forums community communities discussion discussions users
-    internals lore mail lists bugs answers groups ask talk bbs""".split())
+    internals lore mail lists bugs bugzilla issues tracker answers groups ask talk bbs""".split())
 _FORUM_PATH = re.compile(r"/(?:community/posts|forums?|t5|questions)/", re.IGNORECASE)
-# A project's announcement list on its list server is its own release news, not users' posts (review #7):
-# lists.debian.org/debian-announce/…, mail.python.org/archives/list/python-announce-list@python.org/…; a forum topic
-# whose title has the word ("discuss.python.org/t/how-to-announce-a-package") stays a forum page.
-_LIST_SUBDOMAINS = frozenset("lists mail".split())
-_ANNOUNCE_LIST = re.compile(r"/[\w.]+-announce(?:-list)?(?:[@/]|$)", re.IGNORECASE)
-
-
-def _forum_page(url: str) -> bool:
-    """Whether *url* is a forum or mailing list page of its site (_FORUM_SUBDOMAINS, _FORUM_PATH), not an announcement
-    list (_ANNOUNCE_LIST): it counts like a platform's page in _named_site."""
-    path = _url_path(url)
-    subdomains = _subdomains(url)
-    if _LIST_SUBDOMAINS.intersection(subdomains) and _ANNOUNCE_LIST.search(path):
-        return False
-    return bool(_FORUM_SUBDOMAINS.intersection(subdomains)) or bool(_FORUM_PATH.search(path))
-
-
-# The platform's own pages about itself, by the subdomain right before its name (docs.github.com,
-# help.steampowered.com) or the path (_PLATFORM_OWN_PATHS): a question about the platform is answered there. Not for
-# a company with many products (google, microsoft, apple, amazon, yandex): support.google.com/mail is about Gmail, not
-# "гугл аккаунт". Not under a host of users' sites (docs.github.io is a user's site, see _USER_HOSTS), nor on a
-# platform whose users name their own subdomains (_USER_SUBDOMAINS: a user's site may be called "blog" or "learn").
-_FIRST_PARTY_SUBDOMAINS = frozenset("docs help support developer developers learn blog about status".split())
-_OWN_SUBDOMAINS = {"github": frozenset("desktop cli resources education skills".split()),
-                   "roblox": frozenset(["create"])}
-_MULTI_PRODUCT = frozenset("google microsoft apple amazon yandex".split())
-# Platforms that host users' sites under their own domain (someone.medium.com, someone.wordpress.com,
-# someone.substack.com, someone.weebly.com) next to their own subdomains: a subdomain there is not taken for theirs.
-_USER_SUBDOMAINS = frozenset("medium wordpress substack weebly".split())
-# Hosts whose every subdomain is a user's site (also livejournal.com, tumblr.com).
-_USER_HOSTS = ("github.io", "gitlab.io", "bitbucket.io", "sourceforge.io", "netlify.app", "vercel.app",
-               "readthedocs.io", "pages.dev", "herokuapp.com", "firebaseapp.com", "web.app", "appspot.com", "glitch.me",
-               "replit.app", "blogspot.com", "hashnode.dev", "fandom.com", "wikia.org", "gitbook.io", "notion.site",
-               "wixsite.com", "livejournal.com", "tumblr.com")
-# Paths of a platform's own pages: Wikipedia's help pages (Help:, Справка:, Довідка:; not its articles, nor its
-# project pages, Wikipedia: / WP: / Википедия: in any language, which are mostly where users ask, discuss, report and
-# write: help desks, noticeboards, the Signpost, WikiProjects, de Wikipedia:Auskunft, ja Wikipedia:井戸端; such a page
-# counts like an article, by another name of the question, review #5), YouTube's pages about YouTube (a list of them:
-# any other path is a video, a channel, a hashtag, a feed, a post or a redirect), GitHub's pages about the product (not
-# a user's or a repository). A product's platform whose top-level paths are not its users' names (Discord, Figma,
-# Spotify, Roblox, ChatGPT; review #7: discord.com/download, figma.com/release-notes, spotify.com/us/premium,
-# roblox.com/download): its download, release notes, changelog, pricing and plan pages, after a locale ("/us",
-# "/de-en"), are its own. Not on platforms whose top-level paths are users' names (twitch.tv/downloads is a streamer).
-_PRODUCT_PAGES = re.compile(r"(?:/[a-z]{2}(?:-[a-z]{2,4})?)?/(?:downloads?|release-notes|changelog|whats-new|pricing"
-                            r"|premium|nitro|blog)(?:[/?#]|$)", re.IGNORECASE)
-_PLATFORM_OWN_PATHS = {
-    "wikipedia": re.compile(r"/wiki/(?:help|справка|довідка):", re.IGNORECASE),
-    "youtube": re.compile(r"/(?:premium|about|howyoutubeworks|creators|t|yt|intl|kids|ads|jobs|new)(?:[/?#]|$)",
-                          re.IGNORECASE),
-    "github": re.compile(r"/(?:features|pricing|about|security|enterprise)(?:[/?#]|$)", re.IGNORECASE),
-    "discord": _PRODUCT_PAGES, "figma": _PRODUCT_PAGES, "spotify": _PRODUCT_PAGES, "roblox": _PRODUCT_PAGES,
-    "chatgpt": _PRODUCT_PAGES,
-}
-# Names that on a platform's page say where the page is or where its author is, not what it is about (review #7,
-# _named_site): the platforms (_PLATFORM_SITES; not the makers of many products, _MULTI_PRODUCT: "Google Drive" or
-# "Apple TV" in a video's title is its subject) and messengers and creators' channels, and each platform's own
-# products, which its users' pages carry in their titles for being there ("#shorts", "LIVE", "Nitro giveaway",
-# "copilot-prompts", a "Free Robux" game). The platform's pages about them are its own pages (_platform_page).
-_PLATFORM_NAMES = frozenset(t for w in (_PLATFORM_SITES - _MULTI_PRODUCT) | set(
-    """telegram whatsapp viber skype signal patreon boosty snapchat threads kick wechat steam""".split()) for t in tokenize(w))
-_PLATFORM_PRODUCTS = {label: frozenset(t for w in words.split() for t in tokenize(w)) for label, words in (
-    ("youtube", "shorts music premium studio kids live"), ("youtu", "shorts music premium studio kids live"),
-    ("instagram", "reels stories live"), ("tiktok", "live"), ("twitch", "prime turbo"),
-    ("github", "copilot actions codespaces pages gist"), ("discord", "nitro"), ("spotify", "premium"),
-    ("roblox", "robux premium"), ("reddit", "premium"))}
-
-
-def _platform_name(term: str, label: str) -> bool:
-    """Whether a question's term, as a page writes it, names a platform or messenger (_PLATFORM_NAMES) or a product of
-    the platform *label* (_PLATFORM_PRODUCTS): on that platform's users' pages it is no other name of the question."""
-    return term in _PLATFORM_NAMES or term in _PLATFORM_PRODUCTS.get(label, frozenset())
+# A thing's release pages besides _RELEASE_PATH: its install and getting-started pages (go.dev/doc/install,
+# docs.docker.com/get-started/) and the subdomains that serve its downloads and releases (downloads.raspberrypi.com,
+# releases.ubuntu.com). Not a blog post, nor a store's, marketplace's or app directory's page, whatever else its path
+# says (store.example.com/…/download, example.com/apps/…/install).
+_INSTALL_PATH = re.compile(r"/(?:install(?:ation|ing)?|getting-started|get-started)(?=[/._-]|$)", re.IGNORECASE)
+_RELEASE_SUBDOMAINS = frozenset("download downloads release releases".split())
+_NOT_RELEASE_PATH = re.compile(r"/(?:blog|store|shop|marketplace|apps?)(?=[/._-]|$)", re.IGNORECASE)
+_NOT_RELEASE_SUBDOMAINS = frozenset("blog store shop marketplace apps appgallery assetstore addons".split())
 
 
 def _url_path(url: str) -> str:
@@ -1407,23 +1201,82 @@ def _url_path(url: str) -> str:
         return ""
 
 
-def _platform_page(url: str) -> bool:
-    """Whether *url*, on a platform (_PLATFORM_SITES), is one of the platform's own pages about itself (see
-    _FIRST_PARTY_SUBDOMAINS): docs.github.com/…/deleting-a-repository, en.wikipedia.org/wiki/Help:Contents,
-    youtube.com/premium; not github.com/someone/recipes, someone.github.io, a YouTube video, a Wikipedia article or
-    project page (Wikipedia:Help_desk)."""
-    label = _site_label(url)
-    host = host_of(url)
-    if label in _MULTI_PRODUCT or any(host.endswith("." + h) for h in _USER_HOSTS):
+def _release_page(url: str) -> bool:
+    """Whether *url* is a releases, downloads, changelog, what's new or install page of its site (_RELEASE_PATH,
+    _INSTALL_PATH, _RELEASE_SUBDOMAINS): python.org/downloads/windows/, kubernetes.io/releases/,
+    docs.python.org/3/whatsnew/3.14.html. Not a press release or a news item (_PRESS_PATH), a blog, a store or an app
+    directory (_NOT_RELEASE_PATH), nor a forum, mailing list or bug tracker (_FORUM_SUBDOMAINS, _FORUM_PATH)."""
+    path = _url_path(url)
+    subdomains = set(_subdomains(url))
+    if (subdomains & (_FORUM_SUBDOMAINS | _NOT_RELEASE_SUBDOMAINS) or _FORUM_PATH.search(path)
+            or _PRESS_PATH.search(path) or _NOT_RELEASE_PATH.search(path)):
         return False
-    before = _subdomains(url)
-    if (before and label not in _USER_SUBDOMAINS
-            and before[-1] in _FIRST_PARTY_SUBDOMAINS | _OWN_SUBDOMAINS.get(label, frozenset())):
-        return True
-    pattern = _PLATFORM_OWN_PATHS.get(label)
-    if pattern is None:
-        return False
-    return bool(pattern.match(_url_path(url)))
+    return bool(subdomains & _RELEASE_SUBDOMAINS or _RELEASE_PATH.search(path) or _INSTALL_PATH.search(path))
+
+
+def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int, _CyrillicName], url: str,
+                dates: Set[str] = frozenset(), numbers: Set[str] = frozenset(), title: Set[str] = frozenset(),
+                words: Set[str] = frozenset()) -> Optional[Tuple[List[int], List[List[str]], List[int]]]:
+    """For a page in another script than a question about a version, a release, a download, an install or an update
+    of a thing (_release_question), when the page is a release page (_release_page) of the thing's own site: the term
+    groups to test, the term groups with each Cyrillic name as the page writes it ("python"), and the groups only
+    required. None otherwise: the page is judged by the question's words, as on any other site.
+
+    The thing's own site is the one named as the thing in Latin letters (python.org for "Какая последняя версия
+    Python") or in Cyrillic (_cyrillic_names: "версия питона"), or by one of the thing's other site names
+    (_CYRILLIC_NAME_TABLE: rust-lang.org, nodejs.org, kernel.org; on a maker's site wider than the thing, only a page
+    whose path names it, _maker_part); never a platform (_PLATFORM_SITES). Every version-like number of the question
+    (*numbers*, _version_numbers) must be on the page, in its *words* (title and text): "S25", "5.5", "24.04", "Unity
+    2022", "PHP 8" (review #13: «Что нового в Ubuntu 24.04 LTS?» is not answered by "Ubuntu 22.04 LTS released").
+    When the page's *title* has numbers, the page is about that version, so the question's numbers must be in the
+    title (review #15: «Что нового в питон 3.14» is not answered by "Python Release Python 3.12.0" that says "3.14 is
+    in development").
+
+    Tested are the question's names and numbers (anchors) and its Cyrillic names. The thing's own name, on nearly
+    every page of its site, is only required when there is another name or a number to test (review #14: «Как
+    запустить Python скрипт в Docker на Windows» needs Docker and Windows on python.org/downloads/windows/)."""
+    site = _site_words(url)
+    if not site or _site_label(url) in _PLATFORM_SITES or not _release_page(url):
+        return None
+    named = {i for i in anchors if any(t in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site and _maker_part(url, t)
+                                       for t in groups[i])}
+    named |= {i for i, (term, names) in cyrillic.items() if names & site and (term in site or _maker_part(url, term))}
+    if not named:
+        return None
+    title_numbers = {t for t in title if any(c.isdigit() for c in t)}
+    if not all(_has_term(n, title_numbers or words) for n in numbers):
+        return None
+    # A generic word ("на PC", "в HD") and a year the question gives as a date (*dates*, _date_years: "в 2026 году")
+    # are not looked for: the thing's release page is not dated by it.
+    tested = sorted(i for i in set(anchors) | set(cyrillic)
+                    if i in named or not (all(map(_generic_latin, groups[i])) or set(groups[i]) <= dates))
+    page_groups = [[cyrillic[i][0]] if i in cyrillic else g for i, g in enumerate(groups)]
+    required = [i for i in tested if i in named]
+    if len(required) < len(tested):
+        tested = [i for i in tested if i not in required]
+    else:
+        required = []
+    return tested, page_groups, required
+
+
+_URL_PATH_SPLIT = re.compile(r"[\W_]+")
+# A number of one digit in a question ("PHP 8", "Python 3"): not a question term (tokenize), still a version.
+_DIGIT = re.compile(r"(?<![\w.,])\d(?![\w,]|\.\d)")
+
+
+def _version_numbers(question: str, dates: Set[str]) -> Set[str]:
+    """The version-like numbers of *question*, as question terms: its terms with a digit ("3.14", "24.04", "s25",
+    "11", "2022" in "Unity 2022") and its one-digit numbers ("PHP 8"); not a generic one ("4K", "1080p", "MP3";
+    _generic_latin), nor a year among *dates* (_date_years: "в 2026 году")."""
+    terms = set(tokenize(question, query=True)) | set(_DIGIT.findall(question))
+    return {t for t in terms if any(c.isdigit() for c in t) and not _generic_latin(t) and t not in dates}
+
+
+def _maker_part(url: str, term: str) -> bool:
+    """Whether *url* is on the part of its site that is the thing *term*'s (a question term, "firefox"): any page of a
+    site that is not a maker's wider than the thing (_WIDE_MAKERS); on one, a page whose path names the thing
+    (www.mozilla.org/en-US/firefox/releases/, not www.mozilla.org/en-US/thunderbird/releases/)."""
+    return _site_label(url) not in _WIDE_MAKERS or term in tokenize(_URL_PATH_SPLIT.sub(" ", _url_path(url)))
 
 
 # Names a page often writes differently from the question: "USA" as "US" or "United States" ("us" alone is a
@@ -1442,34 +1295,13 @@ def _aliased_names(names: Set[str], text: str) -> Set[str]:
     return {n for n in names if n in _NAME_ALIASES and _NAME_ALIASES[n].search(text)}
 
 
-# Latin-script words that are no one's name: formats, qualities, devices in general ("скачать видео с ютуба в HD",
-# "в MP3", "в Full HD"), and a number with a unit of resolution or frame rate ("1080p", "4K", "60fps"; also with the
+# Latin-script words that are no one's name: formats, qualities, devices in general ("скачать питон на PC", "в HD",
+# "в MP3"), and a number with a unit of resolution or frame rate ("1080p", "4K", "60fps"; also with the
 # Cyrillic letter a Russian keyboard types for it, "4К", "1080р", review #7).
 _GENERIC_LATIN = frozenset("""hd sd hq fhd uhd hdr full ultra pc pdf app apps apk api faq tv usb vpn ok ai dvd cd sms
     id ui ux os vs pro free online video audio download mp3 mp4 m4a aac wav flac ogg mkv avi mov wmv flv webm mpeg mpg
     hevc gif png jpg jpeg webp heic svg bmp fps url doc docx xls xlsx ppt pptx txt csv zip rar""".split())
 _GENERIC_NUMBER = re.compile(r"\d+(?:p|k|fps?|hz|к|р)")
-_LATIN_WORD = re.compile(r"[A-Za-z\u00c0-\u024f][\w'’‐‑-]*")
-
-
-def _latin_names(question: str, terms: List[str]) -> Dict[str, FrozenSet[str]]:
-    """Coverage terms of the words in Latin letters of a question in another script that are written with a capital
-    letter ("Python", "GitHub", "iPhone", "Docker", also first in the question: in a Cyrillic question a Latin word
-    is not capitalised for starting it), except generic ones (_GENERIC_LATIN: "HD", "PDF", "Online"): names. Each
-    with the words that write it, in lowercase ("friend" → "friends"; _title_writes)."""
-    keep = set(terms)
-    out: Dict[str, FrozenSet[str]] = {}
-    for m in _LATIN_WORD.finditer(question):
-        word = m.group()
-        if any(c.isupper() for c in word) and not _generic_latin(word.lower()):
-            names = [t for t in tokenize(word) if t in keep]
-            for run in _LATIN_RUN.findall(word):
-                for t in tokenize(run):
-                    if t in names:
-                        out[t] = out.get(t, frozenset()).union(_spellings(run.lower()))
-            for t in names:
-                out.setdefault(t, frozenset([t]))
-    return out
 
 
 def _generic_latin(term: str) -> bool:
@@ -1715,10 +1547,32 @@ _LATEST_VERSION = re.compile(
     r"|\bultima\s+versione|\bversione\s+pi[uù]\s+recente"
     r"|\bnajnowsz\w*\s+wersj|\ben\s+(?:son|güncel)\s+sürüm|最新(?:版本|バージョン|版|的版本)|최신\s*버전",
     re.IGNORECASE)
-_RELEASE_PATH = re.compile(r"/(?:releases?|downloads?|changelog|change-log|release-notes|releasenotes|whatsnew)"
-                           r"(?=[/._-]|$)", re.IGNORECASE)
+_RELEASE_PATH = re.compile(r"/(?:releases?|downloads?|changelog|change-log|release-notes|releasenotes|whatsnew"
+                           r"|whats-new)(?=[/._-]|$)", re.IGNORECASE)
 # Press releases and news items about changes are not a project's release page.
 _PRESS_PATH = re.compile(r"/(?:press|news|newsroom|media|pressroom)(?=[/._-]|$)", re.IGNORECASE)
+# A question about a version, a release, what is new, a download, an install or an update of something, besides
+# _LATEST_VERSION ("when did it come out" too, «когда вышел»): in Russian and Ukrainian (also a reinstall,
+# «переустановить»), Japanese, Chinese, Korean and Greek,
+# the languages whose questions a page in another script answers through the thing's name (_named_site), and English
+# words in them ("Python 3.14 changelog"). A word for a version starts a word: not «диверсия», «конверсия». Not
+# «загрузка», «завантаження»: also a processor's load.
+_RELEASE_QUESTION = re.compile(
+    r"(?<!\w)(?:верси|версі|релиз|реліз|выпуск|випуск|вышел|вышл|вийшов|вийшл|обнов|онов|(?:пере)?установ"
+    r"|(?:пере)?встанов|инстал|інстал|скача|завантажит|что\s+нового|що\s+нового|нововведен|новые\s+функци|нові\s+функці"
+    r"|version|release|changelog|download|install|update|upgrade|what'?s\s+new"
+    r"|[εέ]κδ[οό]σ|κυκλοφορ|λ[ηή]ψη|κατ[εέ]βασ|εγκατ[αά]στ|ενημ[εέ]ρωσ|αναβ[αά]θμισ)"
+    r"|バージョン|リリース|最新版|ダウンロード|インストール|アップデート|更新|新機能|変更点"
+    r"|版本|发布|發布|下载|下載|安装|安裝|升级|升級|新功能|新特性"
+    r"|버전|릴리스|릴리즈|다운로드|설치|업데이트|업그레이드|새로운\s*기능",
+    re.IGNORECASE)
+
+
+def _release_question(question: str) -> bool:
+    """Whether *question* asks about a version, a release, what is new, a download, an install or an update of
+    something (_LATEST_VERSION, _RELEASE_QUESTION): the only questions that a thing's release page in another script
+    answers through the thing's name (_named_site)."""
+    return bool(_LATEST_VERSION.search(question) or _RELEASE_QUESTION.search(question))
 
 
 def _specificity(r: SearchResult, terms: Set[str], latest_version: bool = False) -> float:

@@ -7,8 +7,8 @@ from fresh_web.extract import extract_html
 from fresh_web.fetcher import FetchError
 from fresh_web.reader import Page
 from fresh_web.research import (BM25, _PLATFORM_SITES, SourcePassages, _cyrillic_name, _cyrillic_names, _date_years,
-                                _forum_page, _maker_part,
-                                _generic_latin, _has_term, _key_terms, _named_site, _platform_page, _site_label, drop_boilerplate, on_topic,
+                                _generic_latin, _has_term, _key_terms, _maker_part, _named_site, _release_page,
+                                _release_question, _site_label, _version_numbers, drop_boilerplate, on_topic,
                                 pick_candidates, run_research, split_passages, tokenize, topic_coverage)
 from fresh_web.search import SearchOutcome, SearchResult
 from fresh_web.search.locale import query_script
@@ -575,7 +575,8 @@ class TextTests(unittest.TestCase):
         status = "The main branch is currently the future Python 3.16. The latest release for each Python version is on the download page."
         # The project's own site, in English: the Russian words cannot be there, so Python alone is looked for.
         self.assertTrue(on_topic(coverage(q, "https://www.python.org/downloads/", "Download Python", releases)))
-        self.assertTrue(on_topic(coverage(q, "https://devguide.python.org/versions/", "Status of Python versions", status)))
+        # Not a page of the site other than a release page (it is judged as on any other site).
+        self.assertFalse(on_topic(coverage(q, "https://devguide.python.org/versions/", "Status of Python versions", status)))
         # Another site, or a page in the question's language, still needs the question's words.
         monty = "Monty Python were a British comedy troupe formed in 1969. Their sketch show ran for four series."
         self.assertFalse(on_topic(coverage(q, "https://en.wikipedia.org/wiki/Monty_Python", "Monty Python", monty)))
@@ -597,25 +598,30 @@ class TextTests(unittest.TestCase):
         releases = "Python releases by version number:\n\n1. Python 3.14.1 Dec. 2, 2025 Download Release notes\n" * 3
         status = "The main branch is currently the future Python 3.16. The latest release for each Python version is on the download page."
         blog = "Python 3.14.1 is the first maintenance release of 3.14, containing around 550 bugfixes since 3.14.0."
-        # The reported question writes Python in Cyrillic ("питона"): python.org, its devguide and its blog are the
-        # site of the thing the question names, so "python" alone is looked for there (blind evaluation, ru).
+        # The reported question writes Python in Cyrillic ("питона"): python.org/downloads/ is the release page of
+        # the thing the question names, so "python" alone is looked for there (blind evaluation, ru). Its other pages
+        # (the devguide, the blog) are judged as on any other site.
         q = "какая сейчас последняя стабильная версия питона и когда её выпустили"
-        for url, title, text in (("https://www.python.org/downloads/", "Download Python", releases),
-                                 ("https://devguide.python.org/versions/", "Status of Python versions", status),
+        self.assertTrue(on_topic(coverage(q, "https://www.python.org/downloads/", "Download Python", releases)))
+        for url, title, text in (("https://devguide.python.org/versions/", "Status of Python versions", status),
                                  ("https://blog.python.org/2025/12/python-3141.html", "Python Insider", blog)):
-            self.assertTrue(on_topic(coverage(q, url, title, text)), url)
+            self._falls_back(q, url, title, text)
         # Other case forms and spellings, and Ukrainian.
         for question in ("Что нового в последней версии питона?", "Как установить пакет в питоне?",
-                         "Как работать с питоном на сервере?", "Какая последняя версия пайтона?",
-                         "Яка остання стабільна версія пайтона?", "Що нового в пайтоні?"):
+                         "Какая последняя версия пайтона?", "Яка остання стабільна версія пайтона?", "Що нового в пайтоні?"):
             self.assertTrue(on_topic(coverage(question, "https://www.python.org/downloads/", "Download Python", releases)),
                             question)
         java = "Java SE 25 is the latest Long-Term Support release of the Java platform. Download Java for your desktop."
         self.assertTrue(on_topic(coverage("Как скачать джаву для компьютера?", "https://www.java.com/en/download/", "Java",
                                           java)))
         self.assertTrue(on_topic(coverage("Як встановити джаву?", "https://www.java.com/en/download/", "Java", java)))
+        # Not a question about a version, a release, a download, an install or an update: as on any other site.
+        self._falls_back("Как работать с питоном на сервере?", "https://www.python.org/downloads/", "Download Python",
+                         releases)
         # The question's numbers are still looked for: a page of the site without "3.14" is not about Python 3.14.
-        self.assertTrue(on_topic(coverage("Когда вышел питон 3.14?", "https://blog.python.org/x", "Python Insider", blog)))
+        self.assertTrue(on_topic(coverage("Когда вышел питон 3.14?", "https://www.python.org/downloads/release/python-3141/",
+                                          "Python Release Python 3.14.1", blog)))
+        self._falls_back("Когда вышел питон 3.14?", "https://blog.python.org/x", "Python Insider", blog)
         self.assertFalse(on_topic(coverage("Когда вышел питон 3.14?", "https://www.python.org/downloads/", "Download Python",
                                            "Python 3.13.9 Oct. 14, 2025 Download Release notes. " * 3)))
         # Only the site the question names: another site about Python, a site whose name only starts the same and a
@@ -671,10 +677,7 @@ class TextTests(unittest.TestCase):
                 ("Что пишет википедия о выборах 1969 года?", "https://en.wikipedia.org/wiki/Monty_Python",
                  "Monty Python - Wikipedia", monty + " From Wikipedia, the free encyclopedia.")):
             self.assertFalse(on_topic(coverage(question, url, title, text)), question)
-        # The platform's own pages about itself answer a question about the platform (review #2): its docs and help
-        # subdomains, Wikipedia's help pages, YouTube's own pages. A company with many products stays strict:
-        # "гугл аккаунт" is not Gmail's help. (Wikipedia's project pages need another name, review #5: see
-        # test_wikipedia_project_pages_need_another_name.)
+        # A platform's own pages about itself are judged as on any other site too.
         delete_repo = ("You can delete any repository or fork if you're an organization owner or have admin permissions. "
                        "On GitHub, navigate to the main page of the repository, click Settings, then Delete this repository.")
         notability = ("On Wikipedia, notability is a test used by editors to decide whether a given topic warrants its "
@@ -691,7 +694,7 @@ class TextTests(unittest.TestCase):
                 ("сколько стоит ютуб премиум", "https://www.youtube.com/premium", "YouTube Premium", premium),
                 ("Как вернуть деньги за игру в стиме?", "https://help.steampowered.com/en/faqs/view/5FDE",
                  "Steam Refunds - Steam Support", refund)):
-            self.assertTrue(on_topic(coverage(question, url, title, text)), question)
+            self._falls_back(question, url, title, text)
         self.assertFalse(on_topic(coverage("Как вернуть деньги за игру в стиме?", "https://store.steampowered.com/app/1/",
                                            "Some Game on Steam", "Buy Some Game on Steam. A puzzle adventure. " * 5)))
         # A product's maker's site is not the product's site (reviews #3, #4): its pages are about other products or
@@ -714,23 +717,20 @@ class TextTests(unittest.TestCase):
                 ("Как скачать видео с YouTube без программ?", "https://docs.google.com/document/d/1abc/edit",
                  "Notes - Google Docs", "My notes: watch the YouTube lecture again, buy milk, call mum. " * 3)):
             self.assertFalse(on_topic(coverage(question, url, title, text)), question)
-        # ... unless the question names something else there, which is then looked for too.
         cpython = "The Python programming language. This is Python version 3.15.0 alpha. GitHub is where people build software."
-        self.assertTrue(on_topic(coverage("Где лежит исходный код питона на гитхабе?", "https://github.com/python/cpython",
-                                          "python/cpython", cpython)))
+        self._falls_back("Где лежит исходный код питона на гитхабе?", "https://github.com/python/cpython", "python/cpython",
+                         cpython)
         self.assertFalse(on_topic(coverage("Где лежит исходный код питона на гитхабе?", "https://github.com/someone/recipes",
                                            "someone/recipes", recipes)))
         # A second name is looked for too, in either script: "питон в Docker", "Python на виндовс".
         self.assertFalse(on_topic(coverage("Как запустить питон в Docker?", "https://www.python.org/downloads/",
                                            "Download Python", releases)))
         docker = "Run Python in Docker: use the official python image. Python 3.14 images are published on Docker Hub."
-        self.assertTrue(on_topic(coverage("Как запустить питон в Docker?", "https://www.python.org/x", "Python", docker)))
-        self.assertFalse(on_topic(coverage("Как поставить Python на виндовс?", "https://www.python.org/downloads/",
+        self.assertTrue(on_topic(coverage("Как установить питон в Docker?", "https://www.python.org/downloads/docker/",
+                                          "Python", docker)))
+        self.assertFalse(on_topic(coverage("Как установить Python на виндовс?", "https://www.python.org/downloads/",
                                            "Download Python", releases)))
-        # On the named site the question's other names are not required beyond the tested ones (as before, for a
-        # name in Latin letters): "Москве" is not looked for on python.org.
-        self.assertTrue(on_topic(coverage("Курсы питона в Москве", "https://www.python.org/downloads/", "Download Python",
-                                          releases)))
+        self._falls_back("Курсы питона в Москве", "https://www.python.org/downloads/", "Download Python", releases)
         # A page in the question's own script on that site is judged as before: by the question's words.
         ru_page = "Python — язык программирования для всех задач. Он подходит для веб-разработки и анализа данных."
         for question in (q, "Яка остання стабільна версія пайтона?"):
@@ -744,19 +744,26 @@ class TextTests(unittest.TestCase):
             cyrillic = _cyrillic_names(groups)
             return bool(cyrillic) and _named_site(groups, [], cyrillic, url) is not None
 
-        # Real hosts of the thing, with case forms, Ukrainian spellings and the project's other site names.
-        for term, url in (("питона", "https://www.python.org/"), ("питоном", "https://docs.python.org/3/"),
-                          ("пайтоні", "https://www.python.org/"), ("пітона", "https://www.python.org/"),
-                          ("джавы", "https://www.java.com/"), ("линукса", "https://www.linux.org/"),
-                          ("лінукс", "https://www.kernel.org/"), ("хуавея", "https://consumer.huawei.com/"),
-                          ("убунту", "https://ubuntu.com/download"), ("раст", "https://www.rust-lang.org/"),
-                          ("ноду", "https://nodejs.org/en"), ("котлине", "https://kotlinlang.org/"),
-                          ("джанго", "https://www.djangoproject.com/"), ("ларавеля", "https://laravel.com/"),
-                          ("телеграма", "https://telegram.org/"), ("хуавеем", "https://www.huawei.com/"),
-                          ("голанга", "https://go.dev/doc/devel/release"), ("вікіпедії", "https://uk.wikipedia.org/wiki/Help:x"),
-                          ("раста", "https://www.rust-lang.org/"), ("нодою", "https://nodejs.org/"),
-                          ("хуавею", "https://consumer.huawei.com/en/"), ("стиме", "https://help.steampowered.com/")):
+        # Release pages of the thing, with case forms, Ukrainian spellings and the project's other site names.
+        for term, url in (("питона", "https://www.python.org/downloads/"),
+                          ("питоном", "https://docs.python.org/3/whatsnew/3.14.html"),
+                          ("пайтоні", "https://www.python.org/downloads/"), ("пітона", "https://www.python.org/downloads/"),
+                          ("джавы", "https://www.java.com/en/download/"), ("линукса", "https://www.linux.org/pages/download/"),
+                          ("лінукс", "https://www.kernel.org/releases.html"),
+                          ("хуавея", "https://consumer.huawei.com/en/support/downloads/"),
+                          ("убунту", "https://ubuntu.com/download"), ("раст", "https://www.rust-lang.org/tools/install"),
+                          ("ноду", "https://nodejs.org/en/download"), ("котлине", "https://kotlinlang.org/docs/releases.html"),
+                          ("джанго", "https://www.djangoproject.com/download/"),
+                          ("ларавеля", "https://laravel.com/docs/12.x/installation"),
+                          ("телеграма", "https://desktop.telegram.org/changelog"), ("хуавеем", "https://www.huawei.com/en/download"),
+                          ("голанга", "https://go.dev/doc/devel/release"), ("раста", "https://doc.rust-lang.org/stable/releases.html"),
+                          ("нодою", "https://nodejs.org/download/release/"),
+                          ("хуавею", "https://consumer.huawei.com/en/support/downloads/")):
             self.assertTrue(named(term, url), (term, url))
+        # Another page of the thing's site is not enough (python.org, docs.python.org/3/library/).
+        for term, url in (("питона", "https://www.python.org/"), ("питоном", "https://docs.python.org/3/library/"),
+                          ("ноду", "https://nodejs.org/en/about"), ("раст", "https://blog.rust-lang.org/2026/10/30/Rust-1.91.0/")):
+            self.assertFalse(named(term, url), (term, url))
         # Ordinary words, also when a site has that name in some language, are not names (review: "код" took
         # code.org, "правда" pravda.sk, "сигнал" signal.org, "новинки" novinky.cz); nor are words close to a name.
         for term, url in (("код", "https://code.org/"), ("кода", "https://code.org/"), ("опера", "https://www.opera.com/"),
@@ -775,7 +782,7 @@ class TextTests(unittest.TestCase):
                           ("докера", "https://docs.docker.com/")):
             self.assertFalse(named(term, url), (term, url))
         # A platform's own name is not enough on the platform (review: any page of github.com, *.github.io,
-        # wikipedia.org, youtube.com, google.com was on-topic): the question must name something else there.
+        # wikipedia.org, youtube.com, google.com was on-topic): a platform is never a thing's own site.
         for term, url in (("гитхабе", "https://github.com/someone/recipes"), ("гитхаб", "https://someone.github.io/"),
                           ("википедии", "https://en.wikipedia.org/wiki/Monty_Python"),
                           ("ютуба", "https://www.youtube.com/watch?v=abc"), ("гугл", "https://support.google.com/mail/"),
@@ -783,32 +790,11 @@ class TextTests(unittest.TestCase):
                           ("віндовс", "https://support.microsoft.com/windows"), ("айфона", "https://www.apple.com/iphone/"),
                           ("джаву", "https://www.oracle.com/java/"), ("тимсе", "https://support.microsoft.com/teams"),
                           ("гитхаба", "https://docs.github.io/"), ("википедии", "https://en.wikipedia.org/wiki/Python"),
-                          ("ютуба", "https://www.youtube.com/@someone"), ("гугла", "https://support.google.com/accounts/")):
+                          ("ютуба", "https://www.youtube.com/@someone"), ("гугла", "https://support.google.com/accounts/"),
+                          ("вікіпедії", "https://uk.wikipedia.org/wiki/Help:x"), ("стиме", "https://help.steampowered.com/"),
+                          ("гитхаба", "https://github.com/desktop/desktop/releases"), ("стима", "https://store.steampowered.com/download/"),
+                          ("дискорда", "https://discord.com/download")):
             self.assertFalse(named(term, url), (term, url))
-        # A platform's own pages (review #3): YouTube's are a list of paths, any other is a video, a channel, a hashtag,
-        # a feed or a redirect; Wikipedia's help pages (not its project pages, review #5); a platform whose users name
-        # their own subdomains has none that counts as its own (review #5).
-        for url in ("https://www.youtube.com/premium", "https://www.youtube.com/about/policies/",
-                    "https://www.youtube.com/howyoutubeworks/", "https://ru.wikipedia.org/wiki/Справка:Содержание",
-                    "https://en.wikipedia.org/wiki/Help:Contents", "https://uk.wikipedia.org/wiki/Довідка:Зміст",
-                    "https://docs.github.com/en/actions", "https://github.com/pricing", "https://help.steampowered.com/en/"):
-            self.assertTrue(_platform_page(url), url)
-        for url in ("https://www.youtube.com/watch?v=abc", "https://www.youtube.com/hashtag/pancakes",
-                    "https://www.youtube.com/feed/trending", "https://www.youtube.com/post/Ugkx", "https://www.youtube.com/clip/Ugkx",
-                    "https://www.youtube.com/v/abc", "https://www.youtube.com/someusername",
-                    "https://www.youtube.com/attribution_link?u=x", "https://www.youtube.com/redirect?q=x",
-                    "https://music.youtube.com/browse/x", "https://www.youtube.com/",
-                    "https://en.wikipedia.org/wiki/Monty_Python", "https://en.wikipedia.org/wiki/Wikipedia:Reference_desk/Science",
-                    "https://en.wikipedia.org/wiki/Wikipedia:Village_pump_(technical)", "https://en.wikipedia.org/wiki/WP:Teahouse",
-                    "https://en.wikipedia.org/wiki/Wikipedia:Articles_for_deletion/Pancakes",
-                    "https://ru.wikipedia.org/wiki/Википедия:Форум", "https://github.com/someone/recipes",
-                    "https://en.wikipedia.org/wiki/Wikipedia:Notability", "https://ru.wikipedia.org/wiki/Википедия:Значимость",
-                    "https://help.medium.com/hc/en-us", "https://developer.wordpress.com/docs/",
-                    "https://blog.substack.com/", "https://learn.weebly.com/",
-                    "https://docs.github.io/", "https://someone.medium.com/x", "https://docs.someone.hashnode.dev/",
-                    "https://help.fandom.com/x", "https://x.replit.app/", "https://support.google.com/accounts/",
-                    "https://store.steampowered.com/app/1/"):
-            self.assertFalse(_platform_page(url), url)
         # A name takes its singular case endings; the plural and a bare stem are where it meets the everyday word
         # (review #3): "андроиды" are robots, "перлы" pearls, "НОД" the greatest common divisor. "ноды", "ноди" are
         # mostly a cluster's or Blender's nodes (review #13; the genitive singular «версия ноды» is a known miss).
@@ -818,23 +804,19 @@ class TextTests(unittest.TestCase):
         for term in ("нод", "ноды", "ноди", "нодам", "нодами", "нодах", "перлы", "перлов", "андроиды", "андроидов",
                      "руби", "тесла", "теслы", "питонов", "джав"):
             self.assertIsNone(_cyrillic_name(term), term)
-        python_on_github = [["опубликовать"], ["питон"], ["гитхабе"]]
-        self.assertEqual(_named_site(python_on_github, [], _cyrillic_names(python_on_github), "https://github.com/x/y",
-                                     title="python/cpython: The Python programming language"),
-                         ([1], [["опубликовать"], ["python"], ["github"]], []))  # not the platform's name (review #12)
-        # On a platform the other name counts only in the page's title (review #7).
-        self.assertIsNone(_named_site(python_on_github, [], _cyrillic_names(python_on_github), "https://github.com/x/y",
-                                      title="x/y"))
+        python_on_github = [["скачать"], ["питон"], ["гитхабе"]]
+        self.assertIsNone(_named_site(python_on_github, [], _cyrillic_names(python_on_github),
+                                      "https://github.com/python/cpython/releases"))
 
     @staticmethod
     def _coverage(question, url, title, text):
         src = SourcePassages(0, SearchResult(title, url), page(url, text, title=title))
         return topic_coverage(question, [src], {0: split_passages(text)})[0]
 
-    def test_wikipedia_project_pages_need_another_name(self):
+    def test_wikipedia_project_pages_fall_back(self):
         # Review #5: Wikipedia's project namespace is mostly where users ask, discuss and report (help desks,
         # noticeboards, the Signpost, WikiProjects, in every language); a denylist of its discussion boards had holes.
-        # Such a page counts like an article: the question must name something else there.
+        # Such a page counts like an article: judged by the question's words.
         q = "Что пишет википедия о Чернобыльской аварии?"
         desk = "Welcome to the Wikipedia help desk. Ask questions about using Wikipedia. My edit was reverted, why? " * 3
         for url, text in (("https://en.wikipedia.org/wiki/Wikipedia:Help_desk", desk),
@@ -852,14 +834,13 @@ class TextTests(unittest.TestCase):
         self.assertFalse(on_topic(self._coverage("Критерии значимости в википедии",
                                                  "https://en.wikipedia.org/wiki/Wikipedia:Notability",
                                                  "Wikipedia:Notability", notability)))
-        # With another name of the question there, it counts; help pages count as before.
+        # With another name of the question there, and on its help pages, it is judged as on any other site.
         project = "WikiProject Python covers articles about the Python programming language on Wikipedia. " * 2
-        self.assertTrue(on_topic(self._coverage("Как Википедия пишет о Python?",
-                                                "https://en.wikipedia.org/wiki/Wikipedia:WikiProject_Python",
-                                                "Wikipedia:WikiProject Python", project)))
+        self._falls_back("Как Википедия пишет о Python?", "https://en.wikipedia.org/wiki/Wikipedia:WikiProject_Python",
+                         "Wikipedia:WikiProject Python", project)
         help_page = "Help:Editing. To edit a Wikipedia page, click Edit at the top of the page. " * 3
-        self.assertTrue(on_topic(self._coverage("Как редактировать статью в википедии?",
-                                                "https://en.wikipedia.org/wiki/Help:Editing", "Help:Editing", help_page)))
+        self._falls_back("Как редактировать статью в википедии?", "https://en.wikipedia.org/wiki/Help:Editing",
+                         "Help:Editing", help_page)
 
     def test_cross_script_rule_only_for_questions_in_another_script(self):
         # Review #5: one foreign word in an English question started the cross-script rule. The question's script is
@@ -890,15 +871,13 @@ class TextTests(unittest.TestCase):
         for q in ("Как скачать видео с ютуба в HD?", "Как скачать видео с YouTube в HD?",
                   "Как скачать видео с ютуба в PDF?", "Как смотреть ютуб Online?"):
             self.assertFalse(on_topic(self._coverage(q, watch, "Funny cats HD - YouTube", cats + " PDF Online")), q)
-        # A name, also written with an inner capital, still counts and is looked for: in the title (review #7: the
-        # description of every video says "Watch on iPhone").
-        self.assertTrue(on_topic(self._coverage("Как скачать видео с ютуба на iPhone?", watch,
-                                                "Funny cats on iPhone - YouTube", cats + " Watch on iPhone.")))
+        # With a name, it is judged as on any other site.
+        self._falls_back("Как скачать видео с ютуба на iPhone?", watch, "Funny cats on iPhone - YouTube",
+                         cats + " Watch on iPhone.")
         self.assertFalse(on_topic(self._coverage("Как скачать видео с ютуба на iPhone?", watch, "Funny cats - YouTube",
                                                  cats + " Watch on iPhone.")))
         cpython = "The Python programming language. This is Python version 3.15.0 alpha. GitHub is where people build software."
-        self.assertTrue(on_topic(self._coverage("Python на гитхабе где исходники?", "https://github.com/python/cpython",
-                                                "python/cpython", cpython)))
+        self._falls_back("Python на гитхабе где исходники?", "https://github.com/python/cpython", "python/cpython", cpython)
 
     def test_more_platforms_of_other_peoples_content(self):
         # Review #5: Roblox games, shared ChatGPT chats, Figma community files, Discord servers are users' content.
@@ -922,14 +901,13 @@ class TextTests(unittest.TestCase):
         tele = "Telegram is a cloud-based mobile and desktop messaging app with a focus on security and speed. " * 3
         self.assertFalse(on_topic(self._coverage("Как отправить телеграмму за границу?", "https://telegram.org/",
                                                  "Telegram Messenger", tele)))
-        # «тимс», «виндовс»: "team" and "window" as terms, the name of many sites; never anchored to a site, only
-        # another name on a platform.
-        for term, url in (("виндовс", "https://www.windows.com/"), ("тимс", "https://www.teams.org/")):
+        # «тимс», «виндовс»: "team" and "window" as terms, the name of many sites; never anchored to a site.
+        for term, url in (("виндовс", "https://www.windows.com/downloads/"), ("тимс", "https://www.teams.org/download")):
             groups = [[term]]
             self.assertIsNone(_named_site(groups, [], _cyrillic_names(groups), url), term)
         gh = "Download for Windows 64bit. GitHub Desktop. " * 3
-        self.assertTrue(on_topic(self._coverage("Где скачать гитхаб для виндовс?", "https://desktop.github.com/download/",
-                                                "GitHub Desktop | Simple collaboration from your desktop", gh)))
+        self._falls_back("Где скачать гитхаб для виндовс?", "https://desktop.github.com/download/",
+                         "GitHub Desktop | Simple collaboration from your desktop", gh)
         # Review #8: a repository's title carries no "Windows" (only its description does, which is not looked at).
         self.assertFalse(on_topic(self._coverage(
             "Где скачать гитхаб для виндовс?", "https://github.com/desktop/desktop",
@@ -956,10 +934,9 @@ class TextTests(unittest.TestCase):
                 ("Как скачать звук с ютуба в FLAC или WAV?", "Rain - YouTube", "Rain sounds FLAC WAV. Subscribe. "),
                 ("Как скачать видео с ютуба в HD?", "Cats HD - YouTube", "Cats HD PDF. Subscribe. ")):
             self.assertFalse(on_topic(self._coverage(q, watch, title, text * 4)), q)
-        self.assertTrue(on_topic(self._coverage("Как скачать видео с ютуба на Android?", watch,
-                                                "Download YouTube videos on Android",
-                                                "Cats compilation. Watch on Android. Subscribe. " * 4)))
-        # On the named thing's own site, generic words are not looked for either (review #6: "на PC" dropped
+        self._falls_back("Как скачать видео с ютуба на Android?", watch, "Download YouTube videos on Android",
+                         "Cats compilation. Watch on Android. Subscribe. " * 4)
+        # On the thing's own release page, generic words are not looked for (review #6: "на PC" dropped
         # python.org/downloads); its names and numbers still are.
         releases = "Python releases by version number:\n\n1. Python 3.15.2 Oct. 25, 2026 Download Release notes.\n" * 3
         downloads = "https://www.python.org/downloads/"
@@ -969,7 +946,7 @@ class TextTests(unittest.TestCase):
         self.assertFalse(on_topic(self._coverage("Скачать питон 3.99 на PC", downloads, "Download Python", releases)))
         self.assertFalse(on_topic(self._coverage("Скачать питон для Docker на PC", downloads, "Download Python", releases)))
 
-    def test_forums_on_the_named_site_need_another_name(self):
+    def test_forum_pages_fall_back_review6(self):
         # Review #6: forums and mailing lists on the thing's own site are users' posts, like a platform's pages.
         for q, url, title, text in (
                 ("Какая последняя версия питона?", "https://discuss.python.org/t/pip-broke-my-venv/1",
@@ -996,32 +973,39 @@ class TextTests(unittest.TestCase):
                  "My Rust build fails with a linker error. Rust "),
                 ("Какая последняя версия питона?", "https://www.python.org/community/forums/x/", "Forums", "Python forums. ")):
             self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), url)
-        # With another name of the question there, such a page counts; the site's own pages count as before.
-        self.assertTrue(on_topic(self._coverage("Почему питон не видит Ubuntu?", "https://discuss.python.org/t/x/1",
-                                                "pip broke my venv on Ubuntu - Python Help",
-                                                "After upgrading pip my venv is broken. Using Python on Ubuntu. " * 3)))
+        # With another name of the question there, as on any other site; the site's release pages count.
+        self._falls_back("Почему питон не видит Ubuntu?", "https://discuss.python.org/t/x/1",
+                         "pip broke my venv on Ubuntu - Python Help",
+                         "After upgrading pip my venv is broken. Using Python on Ubuntu. " * 3)
         self.assertTrue(on_topic(self._coverage("Какая последняя версия питона?", "https://docs.python.org/3/whatsnew/",
                                                 "What's New in Python", "What's New in Python 3.15. Python " * 3)))
 
     def test_maker_sites_of_single_product_names(self):
-        # Review #6: Firefox's pages are on mozilla.org, ChatGPT's help on openai.com, Fortnite's news on epicgames.com.
+        # Review #6: Firefox's release pages are on mozilla.org, ChatGPT's on openai.com, Fortnite's on epicgames.com.
+        for q, url, title, text in (
+                ("Какая последняя версия фаерфокса?", "https://www.mozilla.org/en-US/firefox/releases/", "Firefox Releases",
+                 "Firefox 146.0 release notes. Firefox "),
+                ("Как скачать чатгпт?", "https://openai.com/chatgpt/download/", "Download ChatGPT | OpenAI",
+                 "Download ChatGPT for Windows and macOS. ChatGPT "),
+                ("Как установить фортнайт?", "https://www.epicgames.com/fortnite/en-US/download", "Download Fortnite",
+                 "Download Fortnite for PC. Fortnite ")):
+            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), url)
+        # Their other pages are judged as on any other site.
         for q, url, title, text in (
                 ("Как очистить кэш в фаерфоксе?", "https://support.mozilla.org/en-US/kb/how-clear-firefox-cache",
                  "How to clear the Firefox cache | Firefox Help", "To clear the cache in Firefox, open Settings. "),
-                ("Какая последняя версия фаерфокса?", "https://www.mozilla.org/en-US/firefox/releases/", "Firefox Releases",
-                 "Firefox 146.0 release notes. Firefox "),
                 ("Какая последняя версия чатгпт?", "https://help.openai.com/en/articles/6825453-chatgpt-release-notes",
                  "ChatGPT — Release Notes", "ChatGPT release notes. Updates to ChatGPT "),
                 ("Что нового в фортнайте?", "https://www.epicgames.com/fortnite/en-US/news", "Fortnite News",
                  "Fortnite Chapter 7 is here. Fortnite ")):
-            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), url)
+            self._falls_back(q, url, title, text * 3)
         # chatgpt.com stays a platform of users' content.
         self.assertFalse(on_topic(self._coverage("Какая последняя версия чатгпт?", "https://chatgpt.com/share/abc",
                                                  "ChatGPT - Pancakes", "ChatGPT shared chat: pancake recipe. ChatGPT " * 3)))
 
-    def test_platform_pages_need_the_other_name_in_the_title(self):
+    def test_platform_pages_fall_back_review7(self):
         # Review #7: on a platform's and a forum's pages the body and description carry the same lines on every page
-        # ("Join my Discord", "Our Telegram channel", a forum signature); the other name counts only in the title.
+        # ("Join my Discord", "Our Telegram channel", a forum signature): such pages stay off-topic.
         watch = "https://www.youtube.com/watch?v=abc"
         for q, url, title, text in (
                 ("Как подключить ютуб к дискорду?", watch, "Minecraft let's play #5 - YouTube",
@@ -1035,7 +1019,7 @@ class TextTests(unittest.TestCase):
                 ("Почему питон не видит Ubuntu?", "https://discuss.python.org/t/x/1", "pip broke my venv - Python Help",
                  "After upgrading pip my venv is broken. Using Python on Ubuntu. ")):
             self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), (q, url))
-        # A title that names the other thing the question asks about still counts.
+        # A title that names the other thing the question asks about: as on any other site.
         for q, url, title, text in (
                 ("Как установить питон на виндовс? Видео на ютубе", watch, "How to install Python on Windows - YouTube",
                  "In this video I show how to install Python on Windows 11. Join my Discord. "),
@@ -1043,9 +1027,9 @@ class TextTests(unittest.TestCase):
                  "Android 16 update on Galaxy S24 - Samsung Community", "The Android 16 update is rolling out. "),
                 ("Как скачать видео с ютуба на гугл диск?", watch, "How to save YouTube videos to Google Drive - YouTube",
                  "Save any YouTube video to Google Drive. ")):
-            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), (q, url))
+            self._falls_back(q, url, title, text * 3)
 
-    def test_platforms_and_their_products_are_not_other_names(self):
+    def test_platform_products_fall_back_review7(self):
         # Review #7: a platform's or messenger's name, and a product of the platform, are in its users' titles for
         # being there ("#shorts", "Nitro giveaway", "copilot-prompts"), not for being about them.
         watch = "https://www.youtube.com/watch?v=abc"
@@ -1065,14 +1049,14 @@ class TextTests(unittest.TestCase):
                 ("Как купить Nitro в дискорде?", "https://discord.com/invite/abc", "Join the Nitro giveaway Discord Server!",
                  "Nitro giveaway server. Discord ")):
             self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), (q, url))
-        # The platform's own pages about them count.
+        # The platform's own pages about them: as on any other site.
         for q, url, title, text in (
                 ("Как отключить Shorts на ютубе?", "https://www.youtube.com/creators/shorts/", "YouTube Shorts - Creators",
                  "Create YouTube Shorts. YouTube "),
                 ("Как купить Nitro в дискорде?", "https://discord.com/nitro", "Discord Nitro", "Get Discord Nitro. "),
                 ("Как оплатить Copilot на гитхабе?", "https://github.com/features/copilot", "GitHub Copilot",
                  "GitHub Copilot plans. ")):
-            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), (q, url))
+            self._falls_back(q, url, title, text * 3)
 
     def test_title_names_of_platform_pages_round_11(self):
         watch = "https://www.youtube.com/watch?v=abc"
@@ -1090,7 +1074,7 @@ class TextTests(unittest.TestCase):
                  "Telegram bot with asyncio - Python Help", "I am writing a Telegram bot in Python with asyncio. "),
                 ("Как сделать бота для дискорда на питоне?", "https://discuss.python.org/t/discord-bot/1",
                  "Discord bot with discord.py - Python Help", "I am writing a Discord bot in Python. ")):
-            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), (q, url))
+            self._falls_back(q, url, title, text * 3)
         # Known limit: two-platform questions on a platform page; HEAD also dropped them.
         watch = "https://www.youtube.com/watch?v=abc"
         for q, url, title, text in (
@@ -1136,45 +1120,28 @@ class TextTests(unittest.TestCase):
                  "Set up Roblox Studio. "),
                 ("Что нового в фигме?", "https://www.figma.com/blog/new-in-figma/", "What's new in Figma | Figma Blog",
                  "What's new in Figma. ")):
-            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), (q, url))
+            self._falls_back(q, url, title, text * 3)
 
-    def test_product_pages_of_platforms(self):
-        # Review #7: official pages of products that are on the platform list, not on a help-type subdomain.
+    def test_product_pages_of_platforms_and_announcement_lists(self):
+        # A platform's release pages (review #7) and a project's announcement list (review #7) are judged as on any
+        # other site: a platform is never a thing's own site, a mailing list never its release page.
         for q, url, title, text in (
                 ("Какая последняя версия дискорда?", "https://discord.com/download", "Download Discord",
                  "Download Discord for Windows, Mac, Linux. Discord "),
                 ("Что нового в последней версии фигмы?", "https://www.figma.com/release-notes/", "Release notes | Figma",
                  "Figma release notes. New in Figma: auto layout. "),
-                ("Сколько стоит спотифай премиум?", "https://www.spotify.com/us/premium/", "Spotify Premium - Spotify (US)",
-                 "Spotify Premium plans. Individual $11.99. Spotify "),
                 ("Как скачать роблокс на ПК?", "https://www.roblox.com/download", "Download Roblox",
-                 "Download Roblox for Windows. Roblox ")):
-            self.assertTrue(_platform_page(url), url)
-            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), url)
-        for url in ("https://www.figma.com/de-de/pricing/", "https://discord.com/changelog", "https://chatgpt.com/download"):
-            self.assertTrue(_platform_page(url), url)
-        # Users' content of those platforms and a streamer called "downloads" stay users' pages.
-        for url in ("https://discord.com/invite/abc", "https://www.figma.com/community/file/123",
-                    "https://www.twitch.tv/downloads", "https://www.roblox.com/games/1/download-simulator",
-                    "https://open.spotify.com/playlist/premium"):
-            self.assertFalse(_platform_page(url), url)
-
-    def test_announcement_lists_are_not_forums(self):
-        # Review #7: a project's announcement list is its release news.
-        for q, url, title, text in (
+                 "Download Roblox for Windows. Roblox "),
                 ("Какая последняя версия дебиана?", "https://lists.debian.org/debian-announce/2026/msg00005.html",
                  "Updated Debian 13: 13.2 released",
                  "The Debian project is pleased to announce the second update of Debian 13. "),
                 ("Какая последняя версия питона?",
                  "https://mail.python.org/archives/list/python-announce-list@python.org/thread/X/",
                  "[RELEASE] Python 3.15.1 is now available", "Python 3.15.1 is now available. Python release team. ")):
-            self.assertFalse(_forum_page(url), url)
-            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), url)
-        for url in ("https://lists.debian.org/debian-user/2026/msg00005.html",
-                    "https://mail.python.org/archives/list/python-list@python.org/thread/X/",
-                    "https://discuss.python.org/t/how-to-announce-a-package/1",
-                    "https://discuss.python.org/t/python-announce/1"):
-            self.assertTrue(_forum_page(url), url)
+            self._falls_back(q, url, title, text * 3)
+        for url in ("https://discord.com/download", "https://www.twitch.tv/downloads",
+                    "https://www.roblox.com/games/1/download-simulator"):
+            self.assertIsNone(_named_site([["скачать"], ["discord"]], [1], {}, url), url)
 
     def test_generic_number_with_cyrillic_letter(self):
         # Review #7: "4К" typed with the Cyrillic К (and "1080р") is generic like "4K".
@@ -1193,18 +1160,18 @@ class TextTests(unittest.TestCase):
             cyrillic = _cyrillic_names(groups)
             return bool(cyrillic) and _named_site(groups, [], cyrillic, url) is not None
 
-        for term, url in (("голанга", "https://go.dev/doc/devel/release"), ("голанга", "https://golang.org/doc/"),
-                          ("сяоми", "https://www.mi.com/global/")):
+        for term, url in (("голанга", "https://go.dev/doc/devel/release"), ("голанга", "https://golang.org/doc/install"),
+                          ("сяоми", "https://www.mi.com/global/support/download/")):
             self.assertTrue(named(term, url), (term, url))
-        for term, url in (("голанга", "https://go.com/"), ("голанга", "https://www.go.com/x"),
-                          ("сяоми", "https://www.comune.mi.it/"), ("сяоми", "https://mi.example/")):
+        for term, url in (("голанга", "https://go.com/downloads/"), ("голанга", "https://www.go.com/x/download"),
+                          ("сяоми", "https://www.comune.mi.it/download/"), ("сяоми", "https://mi.example/download/")):
             self.assertFalse(named(term, url), (term, url))
-        self.assertIsNone(_named_site([["версия"], ["go"]], [1], {}, "https://go.com/"))
-        self.assertIsNotNone(_named_site([["версия"], ["go"]], [1], {}, "https://go.dev/"))
+        self.assertIsNone(_named_site([["версия"], ["go"]], [1], {}, "https://go.com/download/"))
+        self.assertIsNotNone(_named_site([["версия"], ["go"]], [1], {}, "https://go.dev/doc/install"))
 
-    def test_version_on_platform_and_forum_pages_review12(self):
-        # The platform's own name is on every page of it (and the thing's name on its forum): it is no free point, so
-        # the question's version is still checked there.
+    def test_wrong_version_on_platform_and_forum_pages_review12(self):
+        # The platform's own name is on every page of it (and the thing's name on its forum): a page there with the
+        # wrong version stays off-topic, one with the right version is judged as on any other site.
         watch = "https://www.youtube.com/watch?v=abc"
         for q, url, wrong, right in (
                 ("Обзор iPhone 17 на ютубе", watch, "iPhone 16 review - YouTube", "iPhone 17 review - YouTube"),
@@ -1219,29 +1186,31 @@ class TextTests(unittest.TestCase):
                 ("Как сделать бота для телеграма на питоне 3.14?", "https://discuss.python.org/t/telegram-bot/1",
                  "Telegram bot with Python 3.13 - Python Help", "Telegram bot with Python 3.14 - Python Help")):
             self.assertFalse(on_topic(self._coverage(q, url, wrong, (wrong + ". ") * 3)), (q, wrong))
-            self.assertEqual(self._coverage(q, url, right, (right + ". ") * 3), 1.0, (q, right))
+            self._falls_back(q, url, right, (right + ". ") * 3)
 
     def test_latin_names_get_the_site_names_of_cyrillic_ones_review12(self):
         # A Cyrillic name counts like the Latin name, so the Latin name gets the same sites: mozilla.org for Firefox,
-        # openai.com for ChatGPT, steampowered.com for Steam, rust-lang.org for Rust.
+        # openai.com for ChatGPT, rust-lang.org for Rust.
         for q, cyr, url, title, text in (
-                ("Как очистить кэш в Firefox?", "Как очистить кэш в фаерфоксе?",
-                 "https://support.mozilla.org/en-US/kb/how-clear-firefox-cache", "How to clear the Firefox cache | Firefox Help",
-                 "To clear the cache in Firefox, open Settings. "),
-                ("Как удалить историю чатов в ChatGPT?", "Как удалить историю чатов в чатгпт?",
-                 "https://help.openai.com/en/articles/1", "How do I delete my chat history? | OpenAI Help Center",
-                 "To delete your ChatGPT chat history, open Settings. "),
-                ("Как вернуть деньги за игру в Steam?", "Как вернуть деньги за игру в стиме?",
-                 "https://help.steampowered.com/en/faqs/view/5FDE", "Steam Refunds - Steam Support",
-                 "You can request a refund for nearly any purchase on Steam. "),
-                ("Какая последняя версия Rust?", "Какая последняя версия раста?",
-                 "https://blog.rust-lang.org/2026/10/30/Rust-1.91.0/", "Announcing Rust 1.91.0 | Rust Blog",
-                 "The Rust team is happy to announce a new version of Rust, 1.91.0. "),
-                ("Rustの最新バージョンは？", "Какая последняя версия раста?",
-                 "https://blog.rust-lang.org/2026/10/30/Rust-1.91.0/", "Announcing Rust 1.91.0 | Rust Blog",
-                 "The Rust team is happy to announce a new version of Rust, 1.91.0. ")):
+                ("Как обновить Firefox?", "Как обновить фаерфокс?", "https://www.mozilla.org/en-US/firefox/releases/",
+                 "Firefox Releases", "Firefox 146.0 release notes. "),
+                ("Как скачать ChatGPT?", "Как скачать чатгпт?", "https://openai.com/chatgpt/download/",
+                 "Download ChatGPT | OpenAI", "Download ChatGPT for Windows and macOS. "),
+                ("Какая последняя версия Rust?", "Какая последняя версия раста?", "https://www.rust-lang.org/tools/install",
+                 "Install Rust - Rust Programming Language", "Rust 1.91.0. Install Rust with rustup. "),
+                ("Rustの最新バージョンは？", "Какая последняя версия раста?", "https://www.rust-lang.org/tools/install",
+                 "Install Rust - Rust Programming Language", "Rust 1.91.0. Install Rust with rustup. ")):
             self.assertEqual(self._coverage(q, url, title, text * 3), 1.0, q)
             self.assertEqual(self._coverage(cyr, url, title, text * 3), 1.0, cyr)
+        # Their blog, help and support pages are judged as on any other site.
+        for q, url, title, text in (
+                ("Какая последняя версия раста?", "https://blog.rust-lang.org/2026/10/30/Rust-1.91.0/",
+                 "Announcing Rust 1.91.0 | Rust Blog", "The Rust team is happy to announce a new version of Rust, 1.91.0. "),
+                ("Как очистить кэш в Firefox?", "https://support.mozilla.org/en-US/kb/how-clear-firefox-cache",
+                 "How to clear the Firefox cache | Firefox Help", "To clear the cache in Firefox, open Settings. "),
+                ("Как вернуть деньги за игру в Steam?", "https://help.steampowered.com/en/faqs/view/5FDE",
+                 "Steam Refunds - Steam Support", "You can request a refund for nearly any purchase on Steam. ")):
+            self._falls_back(q, url, title, text * 3)
         # Not on another site, nor for a name whose sites are its maker's only.
         self.assertIsNone(_named_site([["кэш"], ["firefox"]], [1], {}, "https://www.example.org/firefox"))
         self.assertIsNone(_named_site([["версия"], ["windows"]], [1], {}, "https://www.microsoft.com/windows"))
@@ -1281,9 +1250,9 @@ class TextTests(unittest.TestCase):
                                                  "Python for Windows", "Python for Windows. " * 3)))
 
     def test_every_version_number_on_the_named_site_review13(self):
-        # The rule: the named site or platform makes a page more relevant only when the page has every version-like
+        # The rule: the thing's release page makes a page more relevant only when the page has every version-like
         # number of the question; the site's own name never stands in for one. The wrong version is off-topic (as
-        # before the named-site rule), the right one on-topic.
+        # before the named-site rule), the right one on-topic on a release page, as on any other site elsewhere.
         watch = "https://www.youtube.com/watch?v=abc"
         reddit = "https://www.reddit.com/r/unrealengine/comments/1/x/"
         for q, url, wrong, right in (
@@ -1318,29 +1287,30 @@ class TextTests(unittest.TestCase):
                 ("Характеристики Toyota Camry 2024 года", "https://www.toyota.com/camry/features",
                  "2025 Toyota Camry Features", "2024 Toyota Camry Features")):
             self.assertFalse(on_topic(self._coverage(q, url, wrong, (wrong + ". ") * 3)), (q, wrong))
-            self.assertTrue(on_topic(self._coverage(q, url, right, (right + ". ") * 3)), (q, right))
+            if url in ("https://kotlinlang.org/docs/whatsnew.html", "https://unity.com/releases/editor/whats-new",
+                       "https://unity.com/releases/urp"):  # the thing's release pages
+                self.assertTrue(on_topic(self._coverage(q, url, right, (right + ". ") * 3)), (q, right))
+            else:
+                self._falls_back(q, url, right, (right + ". ") * 3)
         # The page is then judged as on any other site: _named_site gives nothing.
-        groups = [["обзор"], ["galaxy"], ["s25"], ["ютубе"]]
-        cyrillic = _cyrillic_names(groups)
-        galaxy = {"galaxy": frozenset(["galaxy"])}
-        self.assertIsNone(_named_site(groups, [1, 2], cyrillic, watch, galaxy, "Galaxy S24 review - YouTube", set(),
-                                      {"galaxy", "s24", "review", "youtube"}))
-        self.assertIsNotNone(_named_site(groups, [1, 2], cyrillic, watch, galaxy, "Galaxy S25 review - YouTube", set(),
-                                         {"galaxy", "s25", "review", "youtube"}))
+        groups = [["нового"], ["ubuntu"], ["24.04"]]
+        download = "https://ubuntu.com/download/desktop"
+        self.assertIsNone(_named_site(groups, [1, 2], {}, download, set(), {"24.04"}, {"ubuntu", "22.04", "lts"},
+                                      {"ubuntu", "22.04", "lts"}))
+        self.assertIsNotNone(_named_site(groups, [1, 2], {}, download, set(), {"24.04"}, {"ubuntu", "24.04.1", "lts"},
+                                         {"ubuntu", "24.04.1", "lts"}))
         # A date year, a generic number ("4К") and the site's name are not required.
         releases = "Python releases by version number:\n\n1. Python 3.15.2 Oct. 25, 2026 Download Release notes.\n" * 3
         for q in ("Скачать питон в 4К", "Какая последняя версия питона в 2024 году?",
                   "Какая версия питона вышла в 2024-м году?", "Какие версии питона вышли с 2024-го года?"):
             self.assertEqual(self._coverage(q, "https://www.python.org/downloads/", "Download Python", releases), 1.0, q)
-        # On the thing's own site its name is still looked for on the page; on its forum it is not (it is in every
-        # title there, "Python Help"), the other name is.
+        # On the thing's release page its name is still looked for on the page; its forum is judged as any other site.
         self.assertFalse(on_topic(self._coverage("Что нового в питоне 3.15?", "https://docs.python.org/3/changelog.html",
                                                  "3.15 changelog", "Changelog for 3.15. New features. " * 3)))
         self.assertEqual(self._coverage("Что нового в питоне 3.15?", "https://docs.python.org/3/changelog.html",
                                         "Python 3.15 changelog", "Changelog for Python 3.15. New features. " * 3), 1.0)
-        self.assertEqual(self._coverage("Как сделать бота для телеграма на питоне?", "https://discuss.python.org/t/bot/1",
-                                        "Telegram bot with asyncio", "How do I write a Telegram bot with asyncio? " * 3),
-                         1.0)
+        self._falls_back("Как сделать бота для телеграма на питоне?", "https://discuss.python.org/t/bot/1",
+                         "Telegram bot with asyncio", "How do I write a Telegram bot with asyncio? " * 3)
 
     def test_date_years_review13(self):
         for q, years in (("Какая версия питона вышла в 2024-м году?", {"2024", "2024-м"}),
@@ -1385,17 +1355,25 @@ class TextTests(unittest.TestCase):
                  "Node.js is an asynchronous event-driven JavaScript runtime. ")):
             self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), q)
 
-    def _wrong_and_right(self, cases):
+    def _falls_back(self, question, url, title, text):
+        """The page is scored as on any other site, by the question's own words: its site adds nothing."""
+        self.assertEqual(self._coverage(question, url, title, text),
+                         self._coverage(question, "https://example.test/x", title, text), (question, url))
+
+    def _wrong_and_right(self, cases, right_on_topic=True):
         """Each case: question, url, the wrong page's title, the right one's (None: none in the case); the title is the
-        page's text too."""
+        page's text too. The right page is on-topic, or (*right_on_topic* False) judged as on any other site."""
         for q, url, wrong, right in cases:
             self.assertFalse(on_topic(self._coverage(q, url, wrong, (wrong + ". ") * 3)), (q, wrong))
-            if right:
+            if right and right_on_topic:
                 self.assertTrue(on_topic(self._coverage(q, url, right, (right + ". ") * 3)), (q, right))
+            elif right:
+                self._falls_back(q, url, right, (right + ". ") * 3)
 
     def test_model_year_after_a_cyrillic_name_review14(self):
         # A year right after a name in Cyrillic, in any case form, is a model year like one after a Latin name: looked
-        # for on the named site, not taken for a date.
+        # for, not taken for a date. Such questions are not about a release: the maker's pages are judged as on any
+        # other site.
         tvs = "https://www.samsung.com/us/televisions-home-theater/tvs/qled-4k-tvs/"
         self._wrong_and_right((
             ("Какой телевизор самсунг 2024 года выбрать", tvs, "2022 QLED 4K TVs | Samsung US",
@@ -1409,10 +1387,10 @@ class TextTests(unittest.TestCase):
             ("Огляд хуавей 2025 року", "https://consumer.huawei.com/en/phones/", "HUAWEI P40 - HUAWEI Global",
              "HUAWEI Mate 2025 - HUAWEI Global"),
             ("Обзор иксбокс 2020 года", "https://www.xbox.com/en-US/consoles/", "Xbox One S | Xbox",
-             "Xbox Series X (2020) | Xbox"),
-            # A year written both as a version and as a date is looked for (it is one question term).
-            ("Unity 2023 LTS вышла в 2023 году?", "https://unity.com/releases/lts", "Unity 2022 LTS",
-             "Unity 2023 LTS")))
+             "Xbox Series X (2020) | Xbox")), right_on_topic=False)
+        # A year written both as a version and as a date is looked for (it is one question term).
+        self._wrong_and_right((("Unity 2023 LTS вышла в 2023 году?", "https://unity.com/releases/lts", "Unity 2022 LTS",
+                                "Unity 2023 LTS"),))
         for q, years in (("Какой телевизор самсунг 2024 года выбрать", set()), ("Телевизоры самсунга 2024 года", set()),
                          ("Пайтон 2026 року", set()), ("Огляд Хуавей 2025 року", set()),
                          ("Unity 2023 LTS вышла в 2023 году?", set()), ("Что нового в 2026 году? Итоги 2026 года", {"2026"}),
@@ -1422,8 +1400,9 @@ class TextTests(unittest.TestCase):
             self.assertEqual(_date_years(q), years, q)
 
     def test_maker_site_wider_than_the_product_review14(self):
-        # mozilla.org is Firefox's site only on Firefox's part of it: support.mozilla.org, www.mozilla.org/…/firefox/…;
-        # not MDN, the Foundation or the blog. The same for openai.com (ChatGPT) and epicgames.com (Fortnite).
+        # mozilla.org is Firefox's site only on Firefox's part of it, the pages whose path names it
+        # (www.mozilla.org/…/firefox/releases/); not MDN, the Foundation or the blog. The same for openai.com (ChatGPT)
+        # and epicgames.com (Fortnite).
         mdn = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching"
         self._wrong_and_right((
             ("Как очистить кэш в фаерфоксе", mdn, "HTTP caching - HTTP | MDN", None),
@@ -1437,26 +1416,35 @@ class TextTests(unittest.TestCase):
             ("Как удалить историю в чатгпт", "https://platform.openai.com/docs/api-reference",
              "API Reference - OpenAI API", None),
             ("Что нового в фаерфоксе", "https://www.mozilla.org/en-US/about/", "About Mozilla and Firefox", None)))
+        self.assertEqual(self._coverage("Что нового в фаерфоксе", "https://www.mozilla.org/en-US/firefox/releases/",
+                                        "Firefox Release Notes", "Firefox Release Notes. " * 3), 1.0)
         for q, url, title in (
                 ("Почему фаерфокс тормозит", "https://support.mozilla.org/en-US/kb/firefox-slow",
                  "Firefox is slow - How to make it faster | Firefox Help"),
-                ("Что нового в фаерфоксе", "https://www.mozilla.org/en-US/firefox/releases/", "Firefox Release Notes"),
                 ("Что нового в чатгпт", "https://openai.com/chatgpt/overview/", "ChatGPT overview | OpenAI"),
                 ("Как играть в фортнайт", "https://www.epicgames.com/fortnite/en-US/play", "Play Fortnite")):
-            self.assertEqual(self._coverage(q, url, title, (title + ". ") * 3), 1.0, q)
-        self.assertTrue(_maker_part("https://support.mozilla.org/kb/x", "firefox"))
+            self._falls_back(q, url, title, (title + ". ") * 3)
+        self.assertTrue(_maker_part("https://support.mozilla.org/en-US/kb/install-firefox", "firefox"))
         self.assertTrue(_maker_part("https://www.mozilla.org/en-US/firefox/new/", "firefox"))
         self.assertTrue(_maker_part("https://www.rust-lang.org/learn", "rust"))  # its own site: every page
-        for url in ("https://developer.mozilla.org/en-US/docs/Mozilla/Firefox", "https://foundation.mozilla.org/firefox/",
-                    "https://www.mozilla.org/en-US/about/", "https://store.epicgames.com/en-US/p/fortnite"):
+        for url in ("https://support.mozilla.org/kb/x", "https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching",
+                    "https://foundation.mozilla.org/en/blog/", "https://www.mozilla.org/en-US/thunderbird/releases/",
+                    "https://store.epicgames.com/en-US/p/rocket-league"):
             self.assertFalse(_maker_part(url, "fortnite" if "epic" in url else "firefox"), url)
+        # The store and the Foundation are no release pages, whatever their path names.
+        for url in ("https://store.epicgames.com/en-US/download", "https://foundation.mozilla.org/en/blog/firefox-releases/"):
+            self.assertIsNone(_named_site([["скачать"], ["фортнайт"]], [], _cyrillic_names([["скачать"], ["фортнайт"]]),
+                                          url), url)
 
     def test_discourse_and_other_forums_review14(self):
-        for url in ("https://discourse.ubuntu.com/t/x/1", "https://discourse.haskell.org/t/x/1",
-                    "https://ask.fedoraproject.org/t/x/1", "https://bbs.archlinux.org/viewtopic.php?id=1",
-                    "https://talk.jekyllrb.com/t/x/1"):
-            self.assertTrue(_forum_page(url), url)
-        self.assertFalse(_forum_page("https://docs.ubuntu.com/x"))
+        # Forums, mailing lists and bug trackers are no release pages, whatever their path says.
+        for url in ("https://discourse.ubuntu.com/t/download-fails/1", "https://discourse.haskell.org/t/install/1",
+                    "https://ask.fedoraproject.org/t/x/1/releases", "https://bbs.archlinux.org/download/1",
+                    "https://talk.jekyllrb.com/t/install/1", "https://bugzilla.kernel.org/download/1",
+                    "https://bugs.python.org/issue1/download", "https://community.intel.com/t5/Download-Center/x/td-p/1",
+                    "https://mail.python.org/archives/list/python-announce-list@python.org/thread/download/"):
+            self.assertFalse(_release_page(url), url)
+        self.assertTrue(_release_page("https://docs.ubuntu.com/install"))
         hub = "https://discourse.ubuntu.com/t/x/12345"
         self._wrong_and_right((
             ("Как поменять обои в убунту", hub, "Ubuntu Pro renewal fails - Support and Help - Ubuntu Community Hub",
@@ -1468,11 +1456,11 @@ class TextTests(unittest.TestCase):
             ("Как установить Docker в убунту", hub, "Ubuntu Pro renewal fails - Support and Help - Ubuntu Community Hub",
              "Installing Docker on Ubuntu 24.04 - Support and Help - Ubuntu Community Hub"),
             ("Как настроить сеть Docker в убунту", hub, "Ubuntu Pro renewal fails - Support and Help",
-             "Docker's bridge network on Ubuntu - Support and Help")))
+             "Docker's bridge network on Ubuntu - Support and Help")), right_on_topic=False)
 
-    def test_other_name_written_as_a_name_in_the_title_review14(self):
-        # On a platform or a forum the other name must be in the title as a name is written: not the everyday word
-        # ("windows", "teams", "friends"), nor another form of it ("window").
+    def test_everyday_words_on_platforms_and_forums_review14(self):
+        # On a platform or a forum the everyday word ("windows", "teams", "friends") is no name: the pages are judged as
+        # on any other site.
         watch = "https://www.youtube.com/watch?v=abc"
         forum = "https://discuss.python.org/t/x/1"
         self._wrong_and_right((
@@ -1488,27 +1476,124 @@ class TextTests(unittest.TestCase):
             ("Як встановити пайтон на віндовс", forum,
              "Tkinter window not opening - Python Help - Discussions on Python.org",
              "Python not found on Windows after install - Python Help - Discussions on Python.org"),
-            ("Как установить питон на виндовс", forum, "Installing python on windows - Python Help", None)))
-        # A name in lowercase counts in an identifier: a repository, a package, a domain.
-        self.assertTrue(on_topic(self._coverage("Где исходники питона на гитхабе?", "https://github.com/python/cpython",
-                                                "python/cpython", "python/cpython source code. " * 3)))
+            ("Как установить питон на виндовс", forum, "Installing python on windows - Python Help", None)),
+            right_on_topic=False)
+        self._falls_back("Где исходники питона на гитхабе?", "https://github.com/python/cpython", "python/cpython",
+                         "python/cpython source code. " * 3)
 
     def test_named_site_name_is_required_not_counted_review14(self):
         # On the thing's own site its name is required, not a point: the question's other names and numbers decide.
         windows = "https://www.python.org/downloads/windows/"
         releases = "Python releases for Windows. Download Windows installer. " * 3
-        self.assertFalse(on_topic(self._coverage("Как запустить Python скрипт в Docker на Windows", windows,
+        self.assertFalse(on_topic(self._coverage("Как установить Python в Docker на Windows", windows,
                                                  "Python Releases for Windows", releases)))
-        self.assertEqual(self._coverage("Как запустить Python скрипт на Windows", windows, "Python Releases for Windows",
+        self.assertEqual(self._coverage("Как установить Python на Windows", windows, "Python Releases for Windows",
                                         releases), 1.0)
-        self.assertEqual(self._coverage("Как запустить питон скрипт на Windows", windows, "Python Releases for Windows",
+        self.assertEqual(self._coverage("Как установить питон на Windows", windows, "Python Releases for Windows",
                                         releases), 1.0)
         # Without the name the page is not about the thing, whatever else it has.
-        self.assertFalse(on_topic(self._coverage("Как запустить Python скрипт на Windows", windows, "Releases for Windows",
+        self.assertFalse(on_topic(self._coverage("Как установить Python на Windows", windows, "Releases for Windows",
                                                  "Releases for Windows. Download Windows installer. " * 3)))
         groups = [["запустить"], ["python"], ["docker"]]
         self.assertEqual(_named_site(groups, [1, 2], {}, windows), ([2], groups, [1]))
         self.assertEqual(_named_site(groups[:2], [1], {}, windows), ([1], groups[:2], []))
+
+    def test_release_page_rule_each_condition_alone_review15(self):
+        # The rule counts a page in another script through the thing's name only when (a) the question is about a
+        # version, a release, a download, an install or an update, (b) the page is on the thing's own site, (c) it is a
+        # release page there and (d) it has every version-like number of the question. Each failing alone: the page is
+        # judged as on any other site (review #15: patching classes of wrong pages did not converge).
+        q = "Какая последняя версия питона?"
+        downloads = "https://www.python.org/downloads/"
+        releases = "Python releases by version number:\n\n1. Python 3.15.2 Oct. 25, 2026 Download Release notes.\n" * 3
+        self.assertEqual(self._coverage(q, downloads, "Download Python", releases), 1.0)
+        for question in ("Какой питон лучше учить?", "Почему питон тормозит?", "Курсы питона в Москве"):  # (a)
+            self.assertFalse(_release_question(question), question)
+            self._falls_back(question, downloads, "Download Python", releases)
+            self.assertFalse(on_topic(self._coverage(question, downloads, "Download Python", releases)), question)
+        for url in ("https://realpython.com/downloads/", "https://www.youtube.com/downloads/",  # (b)
+                    "https://github.com/python/cpython/releases", "https://discuss.python.org/t/downloads/1",
+                    "https://bugs.python.org/downloads/", "https://mail.python.org/archives/list/x/thread/download/"):
+            self._falls_back(q, url, "Download Python", releases)
+            self.assertFalse(on_topic(self._coverage(q, url, "Download Python", releases)), url)
+        for url in ("https://www.python.org/", "https://www.python.org/about/", "https://docs.python.org/3/library/",  # (c)
+                    "https://www.python.org/blog/downloads/", "https://www.python.org/shop/downloads/",
+                    "https://www.python.org/news/releases/", "https://store.python.org/download/"):
+            self.assertFalse(_release_page(url), url)
+            self._falls_back(q, url, "Download Python", releases)
+            self.assertFalse(on_topic(self._coverage(q, url, "Download Python", releases)), url)
+        for question, url, title, text in (  # (d)
+                ("Какая последняя версия питона 3.99?", downloads, "Download Python", releases),
+                ("Что нового в PHP 8", "https://www.php.net/releases/7_4_0.php", "PHP: PHP 7.4.0 Release Announcement",
+                 "PHP 7.4.0 released. Upgrade to PHP 8.3 soon. " * 3),
+                # A page about one version (its title has a number) answers about that version only.
+                ("Что нового в питон 3.14", "https://www.python.org/downloads/release/python-3120/",
+                 "Python Release Python 3.12.0", "Python 3.12.0 is the newest major release. Python 3.14 is in development. " * 3)):
+            self._falls_back(question, url, title, text)
+            self.assertFalse(on_topic(self._coverage(question, url, title, text)), question)
+        self.assertEqual(self._coverage("Что нового в питон 3.14", "https://www.python.org/downloads/release/python-3140/",
+                                        "Python Release Python 3.14.0", "Python 3.14.0 is the newest major release. " * 3), 1.0)
+        # The motivating questions, and the same in Japanese, Chinese, Korean and Greek.
+        for question, url, title in (
+                ("Какая последняя версия питона?", downloads, "Download Python"),
+                ("Как установить питон на виндовс", "https://www.python.org/downloads/windows/", "Python Releases for Windows"),
+                ("Як встановити пайтон на віндовс?", "https://www.python.org/downloads/windows/", "Python Releases for Windows"),
+                ("Pythonの最新バージョン", downloads, "Download Python"), ("Python 最新版本", downloads, "Download Python"),
+                ("파이썬 최신 버전 Python", downloads, "Download Python"),
+                ("Ποια είναι η τελευταία έκδοση της Python;", downloads, "Download Python")):
+            self.assertEqual(self._coverage(question, url, title, releases + " Python for Windows. " * 3), 1.0, question)
+
+    def test_round15_wrong_pages_fall_back(self):
+        # Review #15's classes of wrong pages: none is a release page of the thing's own site for a release question,
+        # so each is judged by the question's words and stays off-topic.
+        for q, url, title, text in (
+                ("Обзор самсунг а54", "https://www.samsung.com/us/smartphones/galaxy-a34/", "Galaxy A34 5G | Samsung US",
+                 "Galaxy A34 5G. Awesome screen. Samsung "),
+                ("Как переустановить виндовс видео на ютубе", "https://www.youtube.com/watch?v=abc",
+                 "How To Clean Windows Without Streaks - YouTube", "Window cleaning hacks. "),
+                ("Как подключить геймпад к плейстейшн", "https://www.playstation.com/en-us/games/god-of-war-ragnarok/",
+                 "God of War Ragnarök | PS5 and PS4 Games | PlayStation", "God of War Ragnarök. PlayStation "),
+                ("Почему мозилла тормозит",
+                 "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map",
+                 "Array.prototype.map() - JavaScript | MDN", "The map method creates a new array. Mozilla contributors. "),
+                ("Как обновить линукс", "https://bugzilla.kernel.org/show_bug.cgi?id=200001",
+                 "Bug 200001 – iwlwifi firmware crash on resume", "iwlwifi firmware crash on resume. Linux kernel. "),
+                ("Какой телевизор самсунг модели 2024 года выбрать",
+                 "https://www.samsung.com/us/televisions-home-theater/tvs/qled-4k-tvs/", "2022 QLED 4K TVs | Samsung US",
+                 "2022 QLED 4K TVs. Samsung "),
+                ("Как обновить иксбокс", "https://www.xbox.com/en-US/games/store/forza-horizon-5/9nkx70bbcdrn",
+                 "Buy Forza Horizon 5 | Xbox", "Forza Horizon 5. Xbox "),
+                ("Как установить юнити", "https://assetstore.unity.com/packages/3d/characters/robot-hero-12345",
+                 "Robot Hero | 3D Characters | Unity Asset Store", "Robot Hero. Unity "),
+                ("Как установить слак на компьютер", "https://slack.com/apps/A0F7XDUAZ-giphy", "Giphy | Slack App Directory",
+                 "Giphy for Slack. Slack "),
+                ("Как установить питон на виндовс", "https://bugs.python.org/issue12345",
+                 "Issue 12345: Installer fails on Windows - Python tracker", "Installer fails on Windows. Python ")):
+            self._falls_back(q, url, title, text * 3)
+            self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), q)
+
+    def test_release_question_and_numbers(self):
+        for q in ("Какая последняя версия питона?", "Как установить питон на виндовс", "Как переустановить виндовс",
+                  "Когда вышел питон 3.14?", "Как обновить ноду?", "Как скачать джаву", "Что нового в питоне?",
+                  "Як оновити ноду?", "Як встановити пайтон?", "Що нового в пайтоні?", "Яка остання версія джави?",
+                  "Pythonの最新バージョン", "Pythonをインストールする方法", "Python 最新版本", "如何安装 Python",
+                  "Python 3.14 有什么新功能", "파이썬 최신 버전", "파이썬 설치 방법", "Ποια είναι η τελευταία έκδοση της Python;",
+                  "Πώς να εγκαταστήσω την Python;", "Python 3.14 changelog на русском"):
+            self.assertTrue(_release_question(q), q)
+        for q in ("Обзор самсунг а54", "Почему мозилла тормозит", "Как подключить геймпад к плейстейшн",
+                  "Какой телевизор самсунг модели 2024 года выбрать", "Что такое диверсия?", "Конверсия сайта",
+                  "Почему загрузка процессора интел 100%", "Курсы питона в Москве"):
+            self.assertFalse(_release_question(q), q)
+        self.assertEqual(_version_numbers("Что нового в PHP 8", set()), {"8"})
+        self.assertEqual(_version_numbers("Скачать питон 3.15 на PC в MP3 4K 1080p", set()), {"3.15"})
+        self.assertEqual(_version_numbers("Какая версия питона вышла в 2024 году?", {"2024"}), set())
+        self.assertEqual(_version_numbers("Как установить Unity 2022 на Windows 11", set()), {"2022", "11"})
+        for url in ("https://www.python.org/downloads/", "https://www.python.org/downloads/release/python-3140/",
+                    "https://docs.python.org/3/whatsnew/3.14.html", "https://go.dev/doc/install", "https://kubernetes.io/releases/",
+                    "https://releases.ubuntu.com/24.04/", "https://downloads.raspberrypi.com/raspios_lite_armhf/",
+                    "https://www.mozilla.org/en-US/firefox/releases/", "https://docs.docker.com/get-started/",
+                    "https://unity.com/releases/editor/whats-new", "https://kotlinlang.org/docs/whatsnew.html"):
+            self.assertTrue(_release_page(url), url)
 
     def test_drop_boilerplate(self):
         article = "Talks collapsed on Sunday after the EU objected to the final text of the deal."
@@ -1833,8 +1918,9 @@ class ResearchTests(unittest.TestCase):
         results = [SearchResult(p.title, url) for url, p in pages.items()]
         q = "какая сейчас последняя стабильная версия питона и когда её выпустили"
         res = run_research(FakeRuntime(results, pages), q, max_sources=4, max_chars=1600, kind="web")
-        self.assertEqual([s.result.url for s in res.sources], list(pages)[:3])
-        self.assertEqual([r.url for r in res.off_topic], ["https://sleep.test/hours"])
+        # Its release page; the devguide and the blog are judged by the question's words, as on any other site.
+        self.assertEqual([s.result.url for s in res.sources], ["https://www.python.org/downloads/"])
+        self.assertIn("https://sleep.test/hours", [r.url for r in res.off_topic])
         # The passages that name Python are quoted, not the page's opening paragraphs.
         downloads = " ".join(p for _, _, p in res.sources[0].passages)
         self.assertIn("Python 3.14.1 is the latest stable release", downloads)
