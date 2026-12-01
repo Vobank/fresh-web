@@ -4,21 +4,33 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web is a Claude Code plugin that adds four tools: `web_search`, `web_read`, `web_research` and `package_intel`. It is written in pure Python standard library (3.9+) and runs as a stdio [MCP](https://modelcontextprotocol.io) server, so it also works in other MCP clients.
+fresh-web is a Claude Code plugin that adds five tools: `web_search`, `web_read`, `web_research`, `web_verify` and `package_intel`. It is written in pure Python standard library (3.9+) and runs as a stdio [MCP](https://modelcontextprotocol.io) server, so it also works in other MCP clients.
 
 | Tool | What it does |
 |---|---|
 | `web_search` | Search the live web (`kind`: `web`, `news`, `tech`; `freshness`: `day`, `week`, `month`, `year`). Results carry ISO dates when known. |
 | `web_read` | Fetch a URL and return clean Markdown of HTML, RSS/Atom, JSON, plain text or simple PDFs, with published/modified dates. Long pages are paginated with `start`. |
 | `web_research` | One call: search, read the top sources in parallel, return the most relevant **verbatim** passages with `[n]` citations and dates. Off-topic sources are skipped and replaced by the next result. No AI summarisation: Claude writes the answer. |
+| `web_verify` | Check one factual claim: searches for and against it, reads the sources, labels passages `supports` / `contradicts` / `unclear` with URL and date. See [Checking a claim](#checking-a-claim). |
 | `package_intel` | Check a project's dependencies (Python, npm, Rust, Go lockfiles): known vulnerabilities from OSV.dev with dated advisory links, latest version, deprecated / yanked flags. Sends only package names and versions. See [Dependency check](#dependency-check). |
 
-A fourth tool, `web_verify`, checks a single claim (see [Checking a claim](#checking-a-claim)).
 
 Everything a web page or search engine controls (text, title, author, site name, redirect target, result titles and
 snippets, server error messages) is untrusted: it is wrapped in `<untrusted-web-content>` envelopes, invisible
 characters are stripped, URLs are printed percent-encoded, and lines that look like prompt injection are flagged. Private network addresses are blocked,
 `robots.txt` is respected (RFC 9309), and every fetch has a hard deadline.
+
+## Why not just the built-in WebSearch/WebFetch?
+
+Claude Code already has `WebSearch` and `WebFetch`, and for a quick lookup they are often enough. fresh-web adds what the code below does; it is not a faster or smarter search engine, and it scrapes public pages that can change (see [Limitations](#limitations)).
+
+- **Keyless and engine-independent.** Several engines (DuckDuckGo, Bing, Bing/Google News, Hacker News, Wikipedia), a fallback when one fails, and a per-backend cool-down after a bot challenge or 429. It does not depend on the built-in search being offered for your plan, provider or region.
+- **Dates and freshness.** `freshness` filters, results and pages carry ISO published/modified dates when known.
+- **Cited research in one call.** `web_research` reads several sources in parallel and returns verbatim passages with `[n]` citations, trying to skip off-topic pages (imperfect, see [Research quality](#research-quality)); no second model summarises them.
+- **Claim checking and dependency checks.** `web_verify` labels evidence for or against a claim; `package_intel` queries OSV.dev for vulnerabilities, deprecations and latest versions of your lockfiles.
+- **Control.** `include_domains` / `exclude_domains`, a local cache, an SSRF guard (private addresses blocked, every redirect checked), `robots.txt`, untrusted-content envelopes, optional rendering of empty JavaScript shells, and no telemetry.
+
+The built-in tools are enough when you need one quick answer or one known page, want zero setup, or when their summaries suffice. fresh-web costs a Python 3.9+ install and, for search, is only as reliable as the scraped engines.
 
 ## Install
 
@@ -85,7 +97,7 @@ Any client that can launch a stdio server works. Generic configuration:
   "mcpServers": {
     "fresh-web": {
       "command": "/path/to/fresh-web/bin/fresh-web",
-      "env": { "FRESH_WEB_REGION": "en-US" }
+      "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
 }
@@ -98,14 +110,13 @@ first. The launchers do this for you.
 
 Check that everything works (search backends are scraped and can break, see [Limitations](#limitations)):
 
-```bash
-cd /path/to/fresh-web
-PYTHONPATH=. python -m fresh_web doctor
-```
+In Claude Code, run `/fresh-web:doctor`: it runs the check through the plugin's own launcher. From a clone you can run
+`bin/fresh-web doctor` (`bin\fresh-web.cmd doctor` on Windows); the launcher sets the paths itself.
 
 It exits with code 1 and lists the problems when a search kind has no working primary backend, including when only
-a fallback answered (with DuckDuckGo blocked, `web` searches would return Wikipedia articles alone).
-Its searches bypass the cache, so it shows the backends' current state.
+a fallback answered (with DuckDuckGo blocked, `web` searches would be answered by the fallback engine alone).
+Its searches bypass the cache, so it shows the backends' current state, and it prints one line per backend:
+`ok`, `cooling until HH:MM (after bot challenge)` or `failing: <reason>`.
 
 ## Tool parameters
 
@@ -159,9 +170,43 @@ reading them; every redirect hop is checked before it is contacted, and a page t
 listed as unread, not cited. When some of DuckDuckGo's per-site queries fail or time out, the output says so and the
 incomplete result is not cached. If the scope leaves nothing, the output says so and how many results were filtered out.
 
-Search backends: DuckDuckGo (web, tech), Bing News RSS and Google News RSS (news; `web` with `day`/`week` freshness
-also mixes in Bing News), Hacker News via Algolia (tech), Wikipedia (encyclopedic queries and as a fallback).
-Optional, only if you configure them: Brave Search API, Tavily API, or your own SearXNG instance.
+Search backends: DuckDuckGo (web, tech) with Bing web results (HTML) as the second general engine, Bing News
+RSS and Google News RSS (news; `web` with `day`/`week` freshness also mixes in Bing News), Hacker News via
+Algolia (tech), Wikipedia (encyclopedic queries and as a fallback). Optional, only if you configure them:
+Brave Search API, Tavily API, or your own SearXNG instance.
+
+Each answer names the backends that produced it. A backend that serves a bot challenge or HTTP 403/429 rests for 10
+minutes (twice as long after each further block, up to an hour; a success clears it) and is not asked meanwhile, so a
+block is not prolonged by retries; the state is kept in the cache directory and shared by server processes. When a
+primary backend failed, the result says `Degraded:`, is cached for at most 60 seconds, and Bing web results (then
+Wikipedia, if still thin) fill in. `web_research` with `kind=auto` also searches news for questions about this week,
+today or the latest news, and as a fallback when web search found nothing.
+
+Search region: when `FRESH_WEB_REGION` is not set (or is `auto`), each query is searched in the region of the language
+it is written in, so that local official pages (government, local projects, local encyclopedias) can rank. A
+non-Latin script decides when it makes up the clear majority of the letters, or when it has words only its speakers
+write next to Latin names (Japanese or Korean particles and endings, Chinese function characters,
+Cyrillic function words, unless the Latin part reads as English: "Как настроить nginx
+reverse proxy", "React useEffect 使い方"): Cyrillic goes to `ru-RU` (`uk-UA` with ї є ґ or Ukrainian words such as
+"що", "з"; `bg-BG` for Bulgarian), kana and Japanese-only kanji to `ja-JP`, hangul to `ko-KR`, Han with Chinese-only
+forms or function characters to `zh-CN` / `zh-TW`, Arabic, Hebrew, Greek and Thai to their regions. A Latin-script
+question switches only with an own function word of the language and a clear lead over every other language; words
+several languages share ("que", "la", "por") are never one language's own evidence: German `de-DE`, French `fr-FR`,
+Spanish `es-ES`, Portuguese `pt-BR`, Italian `it-IT`, Polish `pl-PL`, Turkish `tr-TR`. Anything less certain keeps
+`en-US`: an English frame ("Who is Зеленский", "Je ne sais quoi meaning", "Ich bin ein Berliner speech"), Han text
+that Chinese and Japanese write alike ("宮崎駿"), Spanish-or-French and Spanish-or-Portuguese ties ("que hora es en
+madrid", "Por que a Terra gira"), short keyword queries ("Rezept für Kartoffelsalat"), Belarusian, Persian, Hindi,
+and Serbian or Kazakh text with letters Russian lacks (ђ ј љ њ ћ џ, ә ғ қ ң ө ұ ү һ); Cyrillic without such letters
+("Београд вести", "Алматы ауа райы") is read as Russian. A query in another script that also names something in
+Latin letters (a word of three letters or more outside `site:` and URLs, as in «Какая последняя версия Python») is
+sent to DuckDuckGo twice: its own region first (html, then lite), then `en-US` (one request, to the endpoint that
+answered, and only while enough of the time budget is left), merged rank by rank, so the English official
+documentation is not lost. This one extra request is made for such queries only, and not while DuckDuckGo has been
+blocked recently; a block met by the second request rests DuckDuckGo like any other, and an answer whose second
+request failed is cached for 60 seconds. Latin-script languages get one request: their false positives are vetoed
+instead, and the shared DuckDuckGo rate limit is the scarcer resource. Bing, the news backends and SearXNG use the
+query's region; domain-scoped searches ask one region. The cache key includes the region(s). A configured
+`FRESH_WEB_REGION` is used as it is, for every query.
 
 ## Configuration
 
@@ -214,13 +259,17 @@ fixed version and the `osv.dev` URL to cite). Pass `path` (absolute: a project d
 | crates.io | `Cargo.lock` | OSV.dev | `index.crates.io` sparse index (latest, yanked), the CDN files cargo reads, not the rate-limited web API |
 | Go | `go.sum` (and `go.mod` beside it) | OSV.dev | `proxy.golang.org` (latest, `// Deprecated:` and `retract` of the latest `go.mod`) |
 
-Only package names and exact versions are sent; ranges from a manifest (`flask>=2`) get a registry lookup but no
-advisory check (pass the lockfile). Packages from another registry or index (a private npm registry, a Poetry/uv/Pipenv
-source other than PyPI, a non-crates.io source) and Go modules matching `GOPRIVATE` / `GONOPROXY` / `GONOSUMDB` are
-never sent. Requests are paced (at most 10 per second per API host), cached (registry data 6 h, OSV answers 1 h,
-advisory documents by id and modification date for a week) and bounded (one 60-second budget per call, at most 80
-advisory documents, `max_lookups` registry lookups with direct dependencies first, files up to 10 MB). Repository
-archive status is not checked: GitHub's keyless API allows 60 requests an hour. From a terminal:
+Only package names and exact versions are sent; ranges from a manifest (`flask>=2`) get a registry lookup but
+no advisory check (pass the lockfile). Packages from another registry or index (a private npm registry, a
+Poetry/uv/Pipenv source other than PyPI, a non-crates.io source; `--index-url`, `-i` or `--extra-index-url` in
+a requirements file, an `index-url` in `pip.conf`, a `[[tool.uv.index]]` / `[[tool.poetry.source]]` table, a
+`registry=` line in `.npmrc`; with such a declaration the packages of that ecosystem, or of that npm scope,
+are all treated as private; settings that live only in your shell, such as `PIP_INDEX_URL` or npm environment
+variables, are not visible to the server) and Go modules matching `GOPRIVATE` / `GONOPROXY` / `GONOSUMDB` are
+never sent. Requests are paced (at most 10 per second per API host), cached (registry data 6 h, OSV answers 1
+h, advisory documents by id and modification date for a week) and bounded (one 60-second budget per call, at
+most 80 advisory documents, `max_lookups` registry lookups with direct dependencies first, files up to 10 MB).
+Repository archive status is not checked: GitHub's keyless API allows 60 requests an hour. From a terminal:
 `python -m fresh_web packages path/to/project`.
 
 ## How it compares
@@ -230,83 +279,45 @@ you already have (see [JavaScript pages](#javascript-pages)). A table against th
 
 ## Research quality
 
-`web_research` picks passages without an LLM, so its relevance is measured offline: 44 questions in 14 languages
-(en, ru, de, es, fr, pt, it, ja, zh, ko, ar, uk, tr, pl), each with 3–5 recorded pages labelled on- or off-topic and,
-for on-topic pages, the passage that answers the question. Many are known hard cases: questions typed without
-accents, "how does X work", Chinese and Japanese without spaces, Arabic articles, Turkish suffixes, acronyms (TEM, CES)
-and names made of common words (La Liga, Die Hard). The real pipeline runs on them with a fake search engine and reader.
+`web_research` picks passages without an LLM: it skips pages that look off-topic for the question (names that must
+match, numbers, accents, CJK without spaces, word forms such as Germany / German) and fills the slot with the next
+result. Relevance is measured offline on 215 recorded questions in 14 languages (a benchmark, a held-out set and a set
+of probes; `python -m fresh_web.bench`, no network, under a second):
 
-The relevance rules were developed on that benchmark, so it alone would flatter them. Two more sets check it:
+| Set | Filter precision | Filter recall | On-topic kept | Recall@3 | Hit@1 |
+|---|---|---|---|---|---|
+| Benchmark (44 q) | 88.7 % | 85.5 % | 93.2 % | 92.0 % | 97.7 % |
+| Held-out (87 q) | 94.6 % | 80.5 % | 95.5 % | 96.0 % | 96.6 % |
+| Probes (84 q) | 77.8 % | 96.6 % | 85.5 % | 85.5 % | 85.5 % |
 
-- a **held-out set** (87 questions in the same 14 languages, 176 pages, each with an off-topic page) written by reviewers
-  to catch rules that only fit the benchmark: names that look like other names or words (Indiana / India, Colombia /
-  Colombo), titles made of common words, Japanese katakana names and Polish names in other cases;
-- the **probes** (`bench/probes`, 74 questions, one page each, on- or off-topic) of three later reviews: 39 Japanese
-  katakana words against their other spellings (ウイルス / コロナウィルス, キレイ / きれい) and near-misses (スペイン / スペース,
-  インド / オンライン), 10 Polish case forms (w Niemczech / Niemcy, Gdańska / Gdańsk), 11 country names against their
-  adjectives (Germany / German, España / españoles, Brasil / brasileiro; Indiana / Indian, Colombia / Colombo), and
-  German, Russian, English, Spanish and French controls.
+All three sets were used during development, so they flatter the rules. A further 80 questions written blind by
+someone who never saw the code (a set kept outside the repository, measured once after the ablation described in the
+history; the date was not recorded) gave filter recall 58.8 % and precision 67.7 %: a lexical filter still lets roughly
+two in five off-topic pages through, so the blind figures cannot be reproduced from this repo. Treat `web_research`
+passages as candidates to check, not verified answers. A question in a non-Latin script is matched against an English
+page only on the site of a thing it names, in Latin letters or, for Russian and Ukrainian, through a short list of names
+written in Cyrillic («питона» for python.org), by those names and its numbers; the thing's own name is then required
+but not counted, so «Python в Docker на Windows» needs Docker on python.org's Windows page. A maker's site wider than the
+product counts only on the product's part of it (support.mozilla.org and mozilla.org/…/firefox/ for Firefox, not
+MDN or the Mozilla blog). A year given as a date («в 2026 году», "2026年") is not required; one that names an edition,
+a model year or a version ("CES 2026 года", «самсунг 2024 года», «в 2021 версии», "Unity 2022") is,
+like every other number: a page without one of the question's version numbers ("Galaxy S24" for «Galaxy S25»,
+"Ubuntu 22.04" for «Ubuntu 24.04») gets nothing from the site and is judged as anywhere else; on a platform of other people's pages
+(GitHub, Wikipedia, YouTube) and on a forum of the thing's site (discuss.*, discourse.*, ask.*) the question must also
+name something else there, only in the page's title (the description and caption are the same on every page) and
+written as a name ("Windows", not "clean windows"; a title starting with the everyday word, "Unity in diversity", is a
+known miss); the name of a platform or messenger (Discord, Telegram) does not count there; questions about two
+platforms at once are dropped on a platform's page (a known limit). Some names are everyday words or other things on
+the thing's own site (питон the snake, раст/Rust the game: «Как играть в раст» takes rust-lang.org): known misses.
 
-**None of the three is an untouched test set: all of them were used during development.** Reviews #24–#27 added rules
-for the held-out set's misses; they reached 95.8 % precision there but made the probes worse than the rules of 86b0a3a
-(38 of 60 right against 42). An ablation then switched every rule added since 86b0a3a on and off over all three sets,
-also with the hard name gates replaced by soft penalties (no better: ×0.6 changes nothing, ×0.7 and up lets more
-off-topic pages through than it saves). Rules that did not save at least two questions of the 191 were removed (the
-short-passage penalty, hyphen-less names, the how-word of "how does X work", the English "used / matter / mean" frame
-verbs, the bare-stem and k/c locative exceptions for Polish names, the middle-dot part check for katakana), and the
-defects the probes found were fixed (katakana compounds, abbreviations that keep the rest of the word in order, emphasis
-katakana such as キレイ, Polish -czech/-szech/-rzech locatives). The benchmark and held-out numbers went down a little
-with the removed rules, and their test floors were lowered to match. The next review (#29) replaced the katakana
-abbreviation rule with a short list (the generic one took スマイルホーム for スマホ), counted a katakana word only inside
-one katakana word of the page (インデックスファンド is not インド), and restored three Polish forms (Gdańska / Gdańsk, w
-Pradze / Praga, w Polsce / Polska but not "Polski Fiat"), adding its three Polish questions to the probes. Review #30 found that names, which had lost the stem rule, no longer
-matched their adjectives ("German minimum wage" was dropped for "minimum wage in Germany", a regression against
-86b0a3a); a name now matches its demonym (Mexico / Mexican, España / española, России / российский), and its eleven
-questions joined the probes. The probes were used for these fixes too, so they are not less tuned than the other two
-sets.
-
-| Measure | Benchmark (44 q, 143 pages) | Held-out (87 q, 176 pages) | Probes (74 q, 74 pages) | All three (205 q) |
-|---|---|---|---|---|
-| Off-topic filter precision (dropped pages that were off-topic) | 88.7 % | 94.6 % | 72.4 % | 88.5 % |
-| Off-topic filter recall (off-topic pages dropped) | 85.5 % | 80.5 % | 95.5 % | 84.1 % |
-| On-topic pages kept | 93.2 % | 95.5 % | 84.6 % | 92.1 % |
-| Golden recall@3 (answer passages among the 3 best passages) | 92.0 % | 96.0 % | 84.6 % | 91.8 % |
-| Hit@1 (best passage contains an answer) | 97.7 % | 96.6 % | 84.6 % | 93.4 % |
-
-Precision / recall / on-topic kept / recall@3 of the rules of 86b0a3a (before the benchmark existed), of 9af51f7
-(before the ablation) and now, on the same sets:
-
-| Set | 86b0a3a | 9af51f7 | Now |
-|---|---|---|---|
-| Benchmark | 78.4 / 72.7 / 87.5 / 87.5 % | 92.3 / 87.3 / 95.5 / 94.3 % | 88.7 / 85.5 / 93.2 / 92.0 % |
-| Held-out | 84.8 / 64.4 / 88.8 / 88.5 % | 95.8 / 79.3 / 96.6 / 96.6 % | 94.6 / 80.5 / 95.5 / 96.0 % |
-| Probes | 52.8 / 86.4 / 67.3 / 67.3 % | 41.0 / 72.7 / 55.8 / 55.8 % | 72.4 / 95.5 / 84.6 / 84.6 % |
-| All three | 75.2 / 70.1 / 83.4 / 82.2 % | 81.6 / 81.1 / 86.9 / 84.4 % | 88.5 / 84.1 / 92.1 / 91.8 % |
-
-**A blind check.** After the ablation, 80 more questions in 12 languages (282 pages, 60 % on-topic, realistic
-confusers) were written by someone who never saw the code, and the result was measured once. That set is kept out of
-the repository so it cannot be tuned on. Precision / recall / on-topic kept / recall@3 there: 86b0a3a 64.6 / 56.1 /
-79.2 / 79.0 %, after the ablation 67.7 / 58.8 / 81.0 / 79.0 % (the same after reviews #29
-and #30). So the
-rules help a little on unseen questions, much less than the tables above suggest, and a lexical filter still lets
-roughly two in five off-topic pages through: treat `web_research` passages as candidates to check, not as verified
-answers.
-
-The held-out recall is the realistic weak spot: the filter still lets through off-topic pages that share most of the
-question's words (a dark-energy page for "Who discovered dark matter?"). Five of the probes' eight on-topic misses are
-katakana words a page writes in Latin letters, hiragana or kanji (グーグル / Google, カツオ / かつお, ホタル / 蛍), which only a
-dictionary would fix.
-
-Run it with `python -m fresh_web.bench` (all three sets, per-language and per-hard-case tables; `--set held-out` or
-`--set probes` for one set, `-v` lists every miss, `--json` for scripts). It takes well under a second and needs no
-network; a unit test fails if any number of any set drops below its floor (exactly one more miss than now).
+Per-language tables, the ablation and the review history: [docs/research-quality.md](docs/research-quality.md).
 
 ## Limitations
 
 - **JavaScript is a fallback, not a browser session.** Only pages that look like empty app shells are rendered, and only
   when Chrome, Edge or Chromium is installed; content behind clicks, scrolling or a login stays out of reach, and other
   script-heavy pages are read as served. Nothing is rendered under `include_domains` / `exclude_domains`. If a page comes back nearly empty, try the site's RSS feed, docs or an article page.
-- **Search backends are scraped.** DuckDuckGo HTML and Bing/Google News pages are not stable APIs and can change or start
+- **Search backends are scraped.** DuckDuckGo HTML and Bing web/news and Google News pages are not stable APIs and can change or start
   blocking. Run `python -m fresh_web doctor` to see which backends answer; use `FRESH_WEB_BACKENDS` /
   `FRESH_WEB_DISABLE_BACKENDS`, or add a Brave/Tavily key or a SearXNG instance for resilience.
 - **Google News links are JavaScript redirects** and cannot be read. The result is marked and shows the publisher; search that site instead.
@@ -357,8 +368,18 @@ A local cache (search results, pages, robots.txt) is kept in the cache directory
 python -m unittest discover -s tests -t .
 ```
 
-533 tests; they use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
+The tests use local servers on `127.0.0.1` and fakes (a fake browser script for rendering), no internet. CI runs them on Linux, macOS and Windows with
 Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. See [SECURITY.md](SECURITY.md) for the threat model and [CHANGELOG.md](CHANGELOG.md).
+
+## Releasing
+
+1. Bump `version` in `.claude-plugin/plugin.json`.
+2. In `CHANGELOG.md` rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (and add a fresh empty `[Unreleased]`).
+3. Commit, then create a signed tag: `git tag -s vX.Y.Z -m "vX.Y.Z"`.
+4. Push the tag: `git push origin vX.Y.Z`.
+
+The `release` workflow then runs the tests, checks that the tag equals the plugin version and that the changelog has
+the section, builds the plugin zip with `SHA256SUMS`, and publishes a GitHub Release with that section as notes.
 
 ## Also by Vobank
 

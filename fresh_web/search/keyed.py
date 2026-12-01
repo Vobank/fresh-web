@@ -117,7 +117,7 @@ class SearXNG(Backend):
         self.news = news
 
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:
-        params = {"q": query, "format": "json", "language": self.region}
+        params = {"q": query, "format": "json", "language": "all" if self.region.lower() == "wt-wt" else self.region}
         if self.news:
             params["categories"] = "news"
         if freshness in _SEARX_RANGE:

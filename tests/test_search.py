@@ -1,10 +1,14 @@
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from fresh_web.cache import DiskCache
 from fresh_web.fetcher import FetchError
-from fresh_web.search.base import Backend, BackendError, SearchResult
+from fresh_web.search.base import Backend, BackendError, BlockedError, SearchResult
+from fresh_web.search.bing import BingWeb, bing_web_target, parse_bing_results
+from fresh_web.search.health import BackendHealth, cooldown_for
 from fresh_web.search.ddg import DuckDuckGo, ddg_region, parse_html_results, parse_lite_results, unwrap
 from fresh_web.search.engine import SearchEngine, rank
 from fresh_web.search.hn import HackerNews
@@ -339,6 +343,207 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(names, ["duckduckgo", "brave", "tavily", "searxng"])
         names = [b.name for b in e.backends_for("news", "any", "q")[0]]
         self.assertIn("brave-news", names)
+
+
+BLOCKED = (200, HTML, fixture_bytes("ddg_blocked.html"))
+
+
+class BingWebTests(unittest.TestCase):
+    def test_parse_decodes_click_links_and_dates(self):
+        results = parse_bing_results(fixture_text("bing_web.html"), now=NOW)
+        self.assertEqual([r.url for r in results], [
+            "https://www.mozilla.org/en-US/firefox/releases/",
+            "https://en.wikipedia.org/wiki/Firefox_version_history",
+            "https://example.org/plain?x=1&y=2",
+        ])  # ad skipped, javascript: dropped, bing.com/ck/a unwrapped
+        self.assertEqual(results[0].date, NOW - timedelta(days=2))
+        self.assertTrue(results[0].snippet.startswith("Firefox 142 was released"))
+        self.assertEqual(results[1].date.date().isoformat(), "2026-07-10")
+        self.assertIsNone(results[2].date)
+        self.assertEqual([r.rank for r in results], [1, 2, 3])
+        self.assertEqual({r.backend for r in results}, {"bing-web"})
+
+    def test_target_decoding(self):
+        self.assertIsNone(bing_web_target("https://www.bing.com/ck/a?u=a1bm90LWEtdXJs"))  # decodes to "not-a-url"
+        self.assertIsNone(bing_web_target("https://www.bing.com/ck/a?u=zzz"))
+        self.assertIsNone(bing_web_target("javascript:alert(1)"))
+
+    def test_search_sends_market(self):
+        fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, fixture_bytes("bing_web.html"))})
+        results = BingWeb(fetcher, "en-US").search("firefox release", "week", 2)
+        self.assertEqual(len(results), 2)
+        query = parse_qs(urlsplit(fetcher.calls[0][0]).query)
+        self.assertEqual(query["mkt"], ["en-US"])
+        self.assertNotIn("filters", query)  # the date filter did nothing; it is not pretended
+
+    def test_off_topic_decoys_are_dropped(self):
+        fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, fixture_bytes("bing_decoys.html"))})
+        results = BingWeb(fetcher).search("fastapi dependency injection", "any", 10)
+        self.assertEqual([r.url for r in results], ["https://fastapi.tiangolo.com/tutorial/dependencies/"])
+        self.assertEqual(results[0].rank, 1)
+        # site: operators are not content terms
+        self.assertEqual(len(BingWeb(fetcher).search("fastapi dependency injection site:fastapi.tiangolo.com", "any", 10)), 1)
+
+    def test_all_decoys_means_answered_nothing_not_a_block(self):
+        fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, fixture_bytes("bing_all_decoys.html"))})
+        self.assertEqual(BingWeb(fetcher).search("fastapi dependency injection", "any", 10), [])
+        routes = {"https://html.duckduckgo.com/html/": BLOCKED, "https://lite.duckduckgo.com/lite/": BLOCKED,
+                  "https://www.bing.com/search": (200, HTML, fixture_bytes("bing_all_decoys.html")),
+                  "https://en.wikipedia.org/w/api.php": (200, JSON, fixture_bytes("wikipedia_search.json"))}
+        e = SearchEngine(test_config(), FakeFetcher(routes), DiskCache(None, enabled=False))
+        out = e.search("fastapi dependency injection", "web")
+        self.assertEqual(out.succeeded.get("bing-web"), 0)
+        self.assertIsNone(e.health.state("bing-web"))  # no cooldown for an empty answer
+        self.assertNotIn("bing-web", {r.backend for r in out.results})
+
+    def test_bing_is_not_a_native_freshness_source(self):
+        self.assertFalse(BingWeb(FakeFetcher()).native_freshness)
+        raw = [SearchResult("Old undated page", "https://a.test/x", backend="bing-web", rank=1)]
+        out, _ = rank(raw, "week", "web", {"bing-web": BingWeb(FakeFetcher())}, NOW)
+        plain = rank(raw, "any", "web", {"bing-web": BingWeb(FakeFetcher())}, NOW)[0]
+        self.assertEqual(len(out), 1)  # kept, but undated results are discounted under a freshness window
+        self.assertIsNone(out[0].date)
+        self.assertTrue(plain)
+
+    def test_captcha_and_denial_are_errors_and_denial_is_a_block(self):
+        fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, fixture_bytes("bing_captcha.html"))})
+        with self.assertRaises(BlockedError):  # a captcha served with HTTP 200 is a block too
+            BingWeb(fetcher).search("x", "any", 5)
+        fetcher = FakeFetcher({"https://www.bing.com/search": (429, HTML, b"")})
+        with self.assertRaises(BlockedError):
+            BingWeb(fetcher).search("x", "any", 5)
+
+
+class CircuitBreakerTests(unittest.TestCase):
+    def routes(self, ddg=BLOCKED):
+        return {
+            "https://html.duckduckgo.com/html/": ddg,
+            "https://lite.duckduckgo.com/lite/": ddg,
+            "https://www.bing.com/search": (200, HTML, fixture_bytes("bing_web.html")),
+            "https://en.wikipedia.org/w/api.php": (200, JSON, fixture_bytes("wikipedia_search.json")),
+        }
+
+    def engine(self, routes, cache=None, **cfg):
+        fetcher = FakeFetcher(routes)
+        return SearchEngine(test_config(**cfg), fetcher, cache or DiskCache(None, enabled=False)), fetcher
+
+    @staticmethod
+    def count(fetcher, host):
+        return sum(1 for url, _ in fetcher.calls if host in url)
+
+    def test_challenge_cools_ddg_down_and_bing_answers(self):
+        e, fetcher = self.engine(self.routes())
+        first = e.search("firefox release this week", "web")
+        self.assertIn("duckduckgo", first.failed)
+        self.assertIn("bing-web", first.succeeded)
+        self.assertEqual(first.results[0].backend, "bing-web")  # the second engine leads, not Wikipedia
+        self.assertEqual(self.count(fetcher, "duckduckgo.com"), 2)  # html and lite, once
+        second = e.search("firefox release notes", "web")
+        self.assertEqual(self.count(fetcher, "duckduckgo.com"), 2)  # cooling: no request at all
+        self.assertIn("cooling down until", second.failed["duckduckgo"])
+        self.assertIn("bing-web", second.succeeded)
+        self.assertEqual(e.health.state("duckduckgo")["fails"], 1)
+
+    def test_cooldown_expires_doubles_and_success_clears(self):
+        now = [1000.0]
+        e, fetcher = self.engine(self.routes())
+        e.health = BackendHealth(None, clock=lambda: now[0])
+        e.search("q one", "web")
+        self.assertEqual(e.health.state("duckduckgo")["until"], 1000.0 + cooldown_for(1))
+        now[0] += 601  # rested: asked again, blocked again, twice as long
+        e.search("q two", "web")
+        self.assertEqual(self.count(fetcher, "duckduckgo.com"), 4)
+        self.assertEqual(e.health.state("duckduckgo")["until"], now[0] + cooldown_for(2))
+        self.assertEqual(cooldown_for(2), 1200)
+        self.assertEqual(cooldown_for(10), 3600)  # capped at an hour
+        fetcher.routes["https://html.duckduckgo.com/html/"] = (200, HTML, fixture_bytes("ddg_results.html"))
+        now[0] += 1201
+        out = e.search("q three", "web")
+        self.assertIn("duckduckgo", out.succeeded)
+        self.assertIsNone(e.health.state("duckduckgo"))  # cleared by the success
+
+    def test_state_is_shared_through_the_cache_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, _ = self.engine(self.routes(), DiskCache(Path(tmp), True))
+            a.search("q one", "web")
+            b, fetcher = self.engine(self.routes(), DiskCache(Path(tmp), True))  # another server process
+            out = b.search("q two", "web")
+            self.assertEqual(self.count(fetcher, "duckduckgo.com"), 0)
+            self.assertIn("cooling down", out.failed["duckduckgo"])
+
+    def test_plain_failures_do_not_trigger_the_breaker(self):
+        e, fetcher = self.engine(self.routes((503, HTML, b"")))
+        e.search("q one", "web")
+        e.search("q two", "web")
+        self.assertIsNone(e.health.state("duckduckgo"))
+        self.assertEqual(self.count(fetcher, "duckduckgo.com"), 4)
+
+    def test_degraded_answer_is_marked_and_cached_only_briefly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            e, fetcher = self.engine(self.routes(), DiskCache(Path(tmp), True), cache_enabled=True)
+            out = e.search("firefox release this week", "web")
+            self.assertIn("duckduckgo", out.degraded)
+            self.assertIn("bing-web", out.degraded)
+            from fresh_web.tools import format_search
+            self.assertIn("Degraded:", format_search(out, now=NOW))
+            again = e.search("firefox release this week", "web")
+            self.assertTrue(again.cached)  # within the short degraded lifetime
+            self.assertTrue(again.degraded)
+            bing_calls = self.count(fetcher, "bing.com")
+            import fresh_web.search.engine as engine_mod
+            real = engine_mod.time.time
+            try:
+                engine_mod.time.time = lambda: real() + engine_mod.DEGRADED_TTL + 5
+                late = e.search("firefox release this week", "web")
+            finally:
+                engine_mod.time.time = real
+            self.assertFalse(late.cached)  # a degraded answer is not served for the normal TTL
+            self.assertGreater(self.count(fetcher, "bing.com"), bing_calls)
+
+    def test_healthy_answer_is_not_degraded_and_is_cached(self):
+        routes = self.routes((200, HTML, fixture_bytes("ddg_results.html")))
+        with tempfile.TemporaryDirectory() as tmp:
+            e, _ = self.engine(routes, DiskCache(Path(tmp), True), cache_enabled=True)
+            out = e.search("asyncio taskgroup", "web")
+            self.assertEqual(out.degraded, "")
+            self.assertNotIn("bing-web", out.succeeded)  # the fallback engine is not asked when DDG answers
+            self.assertTrue(e.search("asyncio taskgroup", "web").cached)
+
+    def test_cooldown_is_overflow_safe_and_clamped(self):
+        self.assertEqual(cooldown_for(1030), 3600)
+        self.assertEqual(cooldown_for(10 ** 9), 3600)
+        now = [10_000_000.0]
+        h = BackendHealth(None, clock=lambda: now[0])
+        for _ in range(1100):
+            h.record_block("x", "bot challenge")  # never raises
+        self.assertLessEqual(h.state("x")["fails"], 11)
+        self.assertLessEqual(h.state("x")["until"], now[0] + 3600)
+        for bad in (float("inf"), 1e18, float("nan"), now[0] + 10 ** 7):
+            h._mem["y"] = {"fails": 3, "until": bad, "reason": "r"}
+            cooling = h.cooling("y")
+            self.assertTrue(cooling is None or cooling["until"] <= now[0] + 3600, bad)
+        h._mem["z"] = {"fails": 10 ** 400 if False else 5, "until": now[0] + 99999, "reason": "clock was set back"}
+        self.assertLessEqual(h.cooling("z")["until"], now[0] + 3600)
+
+    def test_old_block_does_not_double_a_new_cooldown(self):
+        now = [10_000_000.0]
+        h = BackendHealth(None, clock=lambda: now[0])
+        h.record_block("x", "bot challenge")
+        h.record_block("x", "bot challenge")
+        self.assertEqual(h.state("x")["fails"], 2)
+        now[0] += 3 * 86400
+        h.record_block("x", "bot challenge")
+        self.assertEqual(h.state("x")["fails"], 1)
+        self.assertEqual(h.state("x")["until"], now[0] + cooldown_for(1))
+
+    def test_doctor_style_state_description(self):
+        from fresh_web.search.health import describe
+        h = BackendHealth(None, clock=lambda: 5000.0)
+        self.assertEqual(describe(h.state("x")), "ok")
+        h.record_block("x", "bot challenge")
+        text = describe(h.state("x"), now=5001.0)
+        self.assertTrue(text.startswith("cooling until ") and " local time (after " in text and "bot challenge" in text)
+        self.assertTrue(describe(h.state("x"), now=99999.0).startswith("ok"))
 
 
 if __name__ == "__main__":

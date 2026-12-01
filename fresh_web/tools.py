@@ -48,8 +48,9 @@ TOOLS: List[Dict[str, Any]] = [
             "Search the live web without API keys. Returns ranked results with title, URL, ISO date (when known), "
             "source and a short snippet. kind='news' gives dated news articles, kind='tech' adds Hacker News, "
             "kind='web' is general search. Set freshness for anything time-sensitive; include_domains / "
-            "exclude_domains scope it to or away from sites. Follow up with web_read on the best URLs; cite URLs "
-            "you rely on."
+            "exclude_domains scope it to or away from sites. Unless FRESH_WEB_REGION fixes it, the query's language "
+            "picks the search region: write the query in the user's language to get local sources. Follow up with "
+            "web_read on the best URLs; cite URLs you rely on."
         ),
         "inputSchema": {
             "type": "object",
@@ -100,7 +101,9 @@ TOOLS: List[Dict[str, Any]] = [
             "Answer-oriented research in one call: searches, reads the top sources in parallel and returns the most "
             "relevant verbatim passages per source with numbered citations [n], URLs and publish dates, within a "
             "character budget. No AI summarisation: you synthesise the answer and cite [n]. Use freshness for "
-            "recent events, include_domains for official sources. Slower than web_search (typically 5-25 s)."
+            "recent events, include_domains for official sources. Unless FRESH_WEB_REGION fixes it, the question's "
+            "language picks the search region: ask in the user's language to get local sources. Slower than "
+            "web_search (typically 5-25 s)."
         ),
         "inputSchema": {
             "type": "object",
@@ -109,7 +112,9 @@ TOOLS: List[Dict[str, Any]] = [
                 "freshness": _FRESHNESS_SCHEMA,
                 "max_sources": {"type": "integer", "minimum": 1, "maximum": 8, "default": 5},
                 "kind": {"type": "string", "enum": ["auto", "web", "news", "tech"], "default": "auto",
-                         "description": "auto = web, plus news when freshness is day/week/month."},
+                         "description": "auto = web, plus news when freshness is day/week/month or the question "
+                                        "asks for the latest / today's / this week's news, and news as a fallback "
+                                        "when web search finds nothing."},
                 "max_chars": {"type": "integer", "minimum": 2000, "maximum": 30000, "default": 9000,
                               "description": "Total budget for quoted passages."},
                 "include_domains": _INCLUDE_SCHEMA,
@@ -288,6 +293,8 @@ def format_search(outcome: SearchOutcome, flag: bool = True, now: Optional[datet
     ]
     if outcome.failed:
         head.append("Failed: " + "; ".join(f"{k} ({v})" for k, v in sorted(outcome.failed.items())))
+    if outcome.degraded:
+        head.append("Degraded: " + outcome.degraded + ".")
     if outcome.dropped_stale:
         head.append(f"Dropped {outcome.dropped_stale} result(s) older than the freshness window.")
     include, exclude = tuple(outcome.include_domains), tuple(outcome.exclude_domains)
@@ -468,6 +475,9 @@ def format_research(res: ResearchResult, flag: bool = True, now: Optional[dateti
     failed_backends = {k: v for o in res.outcomes for k, v in o.failed.items()}
     if failed_backends:
         head.append("Search backends failed: " + "; ".join(f"{k} ({v})" for k, v in sorted(failed_backends.items())))
+    degraded = sorted({o.degraded for o in res.outcomes if getattr(o, "degraded", "")})
+    if degraded:
+        head.append("Degraded search: " + "; ".join(degraded) + ".")
 
     others: List[str] = []
     if res.off_topic:

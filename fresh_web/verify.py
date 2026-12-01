@@ -40,6 +40,11 @@ _HEDGES = re.compile(
     r"(?<!\w)(?:may|might|could|allegedly|reportedly|rumou?r(?:s|ed)?|claims|claimed|supposedly|unconfirmed|"
     r"if|whether|should|expected|planned|possibly|perhaps|"
     r"возможно|якобы|слухи|слухам|может)(?!\w)", re.I)
+_PRERELEASE = re.compile(
+    r"(?<![\w-])(?:alpha|beta|release[- ]candidate|pre-?release|preview|nightly|snapshot|rc\s?\d+|dev\d*)(?![\w])"
+    r"|\d(?:a|b|rc)\d+\b|\ba\d\b|\bb\d\b", re.I)
+_RELEASE_CLAIM = re.compile(r"\b(?:releas\w*|launch\w*|ship(?:s|ped|ping)?|came\s+out|comes\s+out|(?:made\s+)?available|"
+                            r"went\s+(?:live|stable)|generally\s+available)\b", re.I)
 _CITATION = re.compile(r"Retrieved|Archived from|ISBN|doi:|et al\.|Accessed", re.I)
 _SENTENCES = re.compile(r"(?<=[.!?])\s+(?=[A-ZА-ЯЁ0-9\"“(\[])")
 
@@ -174,6 +179,10 @@ def classify(claim: str, passage: str) -> Optional[Verdict]:
         return Verdict(UNCLEAR, "negation differs, weak overlap", sentence, coverage)
     if p.hedged:
         return Verdict(UNCLEAR, "hedged wording (may, reportedly, claims, ...)", sentence, coverage)
+    if coverage >= 0.7 and _RELEASE_CLAIM.search(claim) and not _PRERELEASE.search(claim) and _PRERELEASE.search(sentence):
+        # "3.15.0 alpha 1 is out" does not show that 3.15 (the final release) came out.
+        return Verdict(UNCLEAR, "the passage is about a pre-release (alpha/beta/rc/preview), not the final release",
+                       sentence, coverage)
     if coverage >= 0.7:
         agree = []
         if c.years or c.months or c.numbers:

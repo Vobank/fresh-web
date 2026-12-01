@@ -1,0 +1,232 @@
+<!doctype html>
+<!-- Trimmed from https://docs.python.org/3/library/index.html, Python documentation, PSF License. -->
+<html><head><title>The Python standard library &#8212; Python 3.15.2 documentation</title></head><body><main><!DOCTYPE html>
+<html>
+  <head><title>The Python standard library &#8212; Python 3.15.2 documentation</title></head>
+<body>
+<div class="mobile-nav">
+    <input id="menuToggler" class="toggler__input" role="button" aria-label="Menu">
+    <nav class="nav-content" role="navigation">
+        <label class="toggler__label">
+            
+        </label>
+        <span class="nav-items-wrapper">
+            <a href="https://www.python.org/" class="nav-logo">
+            </a>
+            <span class="version_switcher_placeholder"></span>
+            <form role="search" class="search">
+                <input aria-label="Quick search">
+                <input>
+            </form>
+        </span>
+    </nav>
+    <div class="menu-wrapper">
+        <nav class="menu" role="navigation" aria-label="main navigation">
+            <div class="language_switcher_placeholder"></div>
+<label class="theme-selector-label">
+    Theme
+    <select class="theme-selector">
+        <option>Auto</option>
+        <option>Light</option>
+        <option>Dark</option>
+    </select>
+</label>
+  <div>
+    <h4>Previous topic</h4>
+    <p class="topless"><a href="../builtins/time-complexity.html">Time complexity of operations on built-in types</a></p>
+  </div>
+  <div>
+    <h4>Next topic</h4>
+    <p class="topless"><a href="intro.html">Introduction</a></p>
+  </div>
+  <div role="note" aria-label="source link">
+    <h3>This page</h3>
+    <ul class="this-page-menu">
+      <li><a href="../bugs.html">Report a bug</a></li>
+      <li><a class="improvepage" href="../improve-page-nojs.html">Improve this page</a></li>
+      <li>
+        <a href="https://github.com/python/cpython/blob/3.15/Doc/library/index.rst">Show source
+        </a>
+      </li>
+    </ul>
+  </div>
+        </nav>
+    </div>
+</div>
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right">
+          <a href="../genindex.html">index</a></li>
+        <li class="right">
+          <a href="../py-modindex.html">modules</a> |</li>
+        <li class="right">
+          <a href="intro.html">next</a> |</li>
+        <li class="right">
+          <a href="../builtins/time-complexity.html">previous</a> |</li>
+          <li class="root-icon"></li>
+          <li><a href="https://www.python.org/">Python</a> &#187;</li>
+          <li class="switchers">
+            <div class="language_switcher_placeholder"></div>
+            <div class="version_switcher_placeholder"></div>
+          </li>
+          <li>
+          </li>
+    <li id="cpython-language-and-version">
+      <a href="../index.html">3.15.2 documentation</a> &#187;
+    </li>
+        <li class="nav-item nav-item-this"><a href="">The Python standard library</a></li>
+                <li class="right">
+    <div class="inline-search" role="search">
+        <form class="inline-search">
+          <input aria-label="Quick search" id="search-box">
+          <input>
+        </form>
+    </div>
+                     |
+                </li>
+            <li class="right">
+<label class="theme-selector-label">
+    Theme
+    <select class="theme-selector">
+        <option>Auto</option>
+        <option>Light</option>
+        <option>Dark</option>
+    </select>
+</label> |</li>
+      </ul>
+    </div>    
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+  <section id="the-python-standard-library">
+<span id="library-index"></span><h1>The Python standard library<a class="headerlink" href="">¶</a></h1>
+<p>This library reference manual describes the standard library
+distributed with Python. It also describes some of the optional
+components that are commonly included in Python distributions.</p>
+<p>Elsewhere, <a class="reference internal" href="../reference/index.html"><span class="std std-ref">The Python Language Reference</span></a> describes the exact syntax and
+semantics of the Python language, and <a class="reference internal" href="../builtins/index.html"><span class="std std-ref">Python built-ins reference</span></a> describes
+the built-in functions.</p>
+<p>Python’s standard library is extensive, offering a wide range of
+facilities as indicated by the long table of contents listed below. The
+library contains built-in modules (written in C) that provide access to
+system functionality such as file I/O that would otherwise be
+inaccessible to Python programmers, as well as modules written in Python
+that provide standardized solutions for many problems that occur in
+everyday programming. Some of these modules are explicitly designed to
+encourage and enhance the portability of Python programs by abstracting
+away platform-specifics into platform-neutral APIs.</p>
+<p>The Python installers for the Windows platform usually include
+the entire standard library and often also include many additional
+components. For Unix-like operating systems Python is normally provided
+as a collection of packages, so it may be necessary to use the packaging
+tools provided with the operating system to obtain some or all of the
+optional components.</p>
+<p>In addition to the standard library, there is an active collection of
+hundreds of thousands of components (from individual programs and modules to
+packages and entire application development frameworks), available from
+the <a class="reference external" href="https://pypi.org">Python Package Index</a>.</p>
+<div class="toctree-wrapper compound">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="intro.html">Introduction</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="intro.html">Notes on availability</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="text.html">Text Processing Services</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="string.html"><code class="xref py py-mod"><span class="pre">string</span></code> — Common string operations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="string.templatelib.html"><code class="xref py py-mod"><span class="pre">string.templatelib</span></code> — Support for template string literals</a></li>
+<li class="toctree-l2"><a class="reference internal" href="re.html"><code class="xref py py-mod"><span class="pre">re</span></code> — Regular expression operations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="difflib.html"><code class="xref py py-mod"><span class="pre">difflib</span></code> — Helpers for computing deltas</a></li>
+<li class="toctree-l2"><a class="reference internal" href="textwrap.html"><code class="xref py py-mod"><span class="pre">textwrap</span></code> — Text wrapping and filling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="unicodedata.html"><code class="xref py py-mod"><span class="pre">unicodedata</span></code> — Unicode Database</a></li>
+<li class="toctree-l2"><a class="reference internal" href="stringprep.html"><code class="xref py py-mod"><span class="pre">stringprep</span></code> — Internet String Preparation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="readline.html"><code class="xref py py-mod"><span class="pre">readline</span></code> — GNU readline interface</a></li>
+<li class="toctree-l2"><a class="reference internal" href="rlcompleter.html"><code class="xref py py-mod"><span class="pre">rlcompleter</span></code> — Completion function for GNU readline</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="binary.html">Binary Data Services</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="struct.html"><code class="xref py py-mod"><span class="pre">struct</span></code> — Interpret bytes as packed binary data</a></li>
+<li class="toctree-l2"><a class="reference internal" href="codecs.html"><code class="xref py py-mod"><span class="pre">codecs</span></code> — Codec registry and base classes</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="datatypes.html">Data Types</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="datetime.html"><code class="xref py py-mod"><span class="pre">datetime</span></code> — Basic date and time types</a></li>
+<li class="toctree-l2"><a class="reference internal" href="zoneinfo.html"><code class="xref py py-mod"><span class="pre">zoneinfo</span></code> — IANA time zone support</a></li>
+<li class="toctree-l2"><a class="reference internal" href="calendar.html"><code class="xref py py-mod"><span class="pre">calendar</span></code> — General calendar-related functions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="collections.html"><code class="xref py py-mod"><span class="pre">collections</span></code> — Container datatypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="collections.abc.html"><code class="xref py py-mod"><span class="pre">collections.abc</span></code> — Abstract Base Classes for Containers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="heapq.html"><code class="xref py py-mod"><span class="pre">heapq</span></code> — Heap queue algorithm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="bisect.html"><code class="xref py py-mod"><span class="pre">bisect</span></code> — Array bisection algorithm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="array.html"><code class="xref py py-mod"><span class="pre">array</span></code> — Efficient arrays of numeric values</a></li>
+<li class="toctree-l2"><a class="reference internal" href="weakref.html"><code class="xref py py-mod"><span class="pre">weakref</span></code> — Weak references</a></li>
+<li class="toctree-l2"><a class="reference internal" href="types.html"><code class="xref py py-mod"><span class="pre">types</span></code> — Dynamic type creation and names for built-in types</a></li>
+<li class="toctree-l2"><a class="reference internal" href="copy.html"><code class="xref py py-mod"><span class="pre">copy</span></code> — Shallow and deep copy operations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="pprint.html"><code class="xref py py-mod"><span class="pre">pprint</span></code> — Data pretty printer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="reprlib.html"><code class="xref py py-mod"><span class="pre">reprlib</span></code> — Alternate <code class="xref py py-func"><span class="pre">repr()</span></code> implementation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="enum.html"><code class="xref py py-mod"><span class="pre">enum</span></code> — Support for enumerations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="graphlib.html"><code class="xref py py-mod"><span class="pre">graphlib</span></code> — Functionality to operate with graph-like structures</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="numeric.html">Numeric and Mathematical Modules</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="numbers.html"><code class="xref py py-mod"><span class="pre">numbers</span></code> — Numeric abstract base classes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="math.html"><code class="xref py py-mod"><span class="pre">math</span></code> — Mathematical functions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="math.integer.html"><code class="xref py py-mod"><span class="pre">math.integer</span></code> — integer-specific mathematics functions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cmath.html"><code class="xref py py-mod"><span class="pre">cmath</span></code> — Mathematical functions for complex numbers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="decimal.html"><code class="xref py py-mod"><span class="pre">decimal</span></code> — Decimal fixed-point and floating-point arithmetic</a></li>
+<li class="toctree-l2"><a class="reference internal" href="fractions.html"><code class="xref py py-mod"><span class="pre">fractions</span></code> — Rational numbers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="random.html"><code class="xref py py-mod"><span class="pre">random</span></code> — Generate pseudo-random numbers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="statistics.html"><code class="xref py py-mod"><span class="pre">statistics</span></code> — Mathematical statistics functions</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="functional.html">Functional Programming Modules</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="itertools.html"><code class="xref py py-mod"><span class="pre">itertools</span></code> — Functions creating iterators for efficient looping</a></li>
+<li class="toctree-l2"><a class="reference internal" href="functools.html"><code class="xref py py-mod"><span class="pre">functools</span></code> — Higher-order functions and operations on callable objects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operator.html"><code class="xref py py-mod"><span class="pre">operator</span></code> — Standard operators as functions</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="filesys.html">File and Directory Access</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="pathlib.html"><code class="xref py py-mod"><span class="pre">pathlib</span></code> — Object-oriented filesystem paths</a></li>
+<li class="toctree-l2"><a class="reference internal" href="os.path.html"><code class="xref py py-mod"><span class="pre">os.path</span></code> — Common pathname manipulations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="stat.html"><code class="xref py py-mod"><span class="pre">stat</span></code> — Interpreting <code class="xref py py-func"><span class="pre">stat()</span></code> results</a></li>
+<li class="toctree-l2"><a class="reference internal" href="filecmp.html"><code class="xref py py-mod"><span class="pre">filecmp</span></code> — File and Directory Comparisons</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tempfile.html"><code class="xref py py-mod"><span class="pre">tempfile</span></code> — Generate temporary files and directories</a></li>
+<li class="toctree-l2"><a class="reference internal" href="glob.html"><code class="xref py py-mod"><span class="pre">glob</span></code> — Unix style pathname pattern expansion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="fnmatch.html"><code class="xref py py-mod"><span class="pre">fnmatch</span></code> — Unix filename pattern matching</a></li>
+<li class="toctree-l2"><a class="reference internal" href="linecache.html"><code class="xref py py-mod"><span class="pre">linecache</span></code> — Random access to text lines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="shutil.html"><code class="xref py py-mod"><span class="pre">shutil</span></code> — High-level file operations</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="persistence.html">Data Persistence</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="pickle.html"><code class="xref py py-mod"><span class="pre">pickle</span></code> — Python object serialization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="copyreg.html"><code class="xref py py-mod"><span class="pre">copyreg</span></code> — Register <code class="xref py py-mod"><span class="pre">pickle</span></code> support functions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="shelve.html"><code class="xref py py-mod"><span class="pre">shelve</span></code> — Python object persistence</a></li>
+<li class="toctree-l2"><a class="reference internal" href="marshal.html"><code class="xref py py-mod"><span class="pre">marshal</span></code> — Internal Python object serialization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="dbm.html"><code class="xref py py-mod"><span class="pre">dbm</span></code> — Interfaces to Unix “databases”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sqlite3.html"><code class="xref py py-mod"><span class="pre">sqlite3</span></code> — DB-API 2.0 interface for SQLite databases</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="archiving.html">Data Compression and Archiving</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="compression.html">The <code class="xref py py-mod"><span class="pre">compression</span></code> package</a></li>
+<li class="toctree-l2"><a class="reference internal" href="compression.zstd.html"><code class="xref py py-mod"><span class="pre">compression.zstd</span></code> — Compression compatible with the Zstandard format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="zlib.html"><code class="xref py py-mod"><span class="pre">zlib</span></code> — Compression compatible with <strong class="program">gzip</strong></a></li>
+<li class="toctree-l2"><a class="reference internal" href="gzip.html"><code class="xref py py-mod"><span class="pre">gzip</span></code> — Support for <strong class="program">gzip</strong> files</a></li>
+<li class="toctree-l2"><a class="reference internal" href="bz2.html"><code class="xref py py-mod"><span class="pre">bz2</span></code> — Support for <strong class="program">bzip2</strong> compression</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lzma.html"><code class="xref py py-mod"><span class="pre">lzma</span></code> — Compression using the LZMA algorithm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="zipfile.html"><code class="xref py py-mod"><span class="pre">zipfile</span></code> — Work with ZIP archives</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tarfile.html"><code class="xref py py-mod"><span class="pre">tarfile</span></code> — Read and write tar archive files</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="fileformats.html">File Formats</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="csv.html"><code class="xref py py-mod"><span class="pre">csv</span></code> — CSV file reading and writing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="configparser.html"><code class="xref py py-mod"><span class="pre">configparser</span></code> — Configuration file parser</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tomllib.html"><code class="xref py py-mod"><span class="pre">tomllib</span></code> — Parse TOML files</a></li>
+<li class="toctree-l2"><a class="reference internal" href="netrc.html"><code class="xref py py-mod"><span class="pre">netrc</span></code> — netrc file processing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="plistlib.html"><code class="xref py py-mod"><span class="pre">plistlib</span></code> — Generate and parse Apple <code class="docutils literal notranslate"><span class="pre">.plist</span></code> files</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="crypto.html">Cryptographic Services</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="hashlib.html"><code class="xref py py-mod"><span class="pre">hashlib</span></code> — Secure hashes and message digests</a></li>
+<li class="toctree-l2"><a class="reference internal" href="hmac.html"><code class="xref py py-mod"><span class="pre">hmac</span></code> — Keyed-Hashing for Message Authentication</a></li>
+<li class="toctree-l2"><a class="reference internal" href="secrets.html"><code class="xref py py-mod"><span class="pre">secrets</span></code> — Generate secure random numbers for managing secrets</a></li>
+</ul></main></body></html>

@@ -48,6 +48,18 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(self.label("The claim that Python 3.15 was released in October 2026 is a myth."), CONTRADICTS)
         self.assertEqual(self.label("Python 3.15 was released in October 2026.", "Python 3.15 was not released in October 2026"), CONTRADICTS)
 
+    def test_prerelease_post_does_not_support_a_release_claim(self):
+        claim = "Python 3.15 was released in October 2026"
+        for text in ("Python 3.15.0 alpha 1 was released on October 14, 2026.",
+                     "Python 3.15.0a1 was released in October 2026.",
+                     "Python 3.15.0 release candidate 1 was released in October 2026.",
+                     "The Python 3.15 beta was released in October 2026."):
+            self.assertEqual(self.label(text, claim), UNCLEAR, text)
+        # The final release still supports it, and a claim about the pre-release itself is left alone.
+        self.assertEqual(self.label("Python 3.15.0 was released in October 2026.", claim), SUPPORTS)
+        self.assertEqual(self.label("Python 3.15.0 alpha 1 was released in October 2026.",
+                                    "Python 3.15 alpha 1 was released in October 2026"), SUPPORTS)
+
     def test_conservative(self):
         self.assertEqual(self.label("Python 3.15 may be released in October 2026, reportedly."), UNCLEAR)
         self.assertEqual(self.label("Python 3.15 was released."), UNCLEAR)  # no date to compare

@@ -1,0 +1,329 @@
+<!doctype html>
+<!-- Trimmed from https://docs.python.org/3/library/asyncio.html, Python documentation, PSF License. -->
+<html><head><title>asyncio — Asynchronous I/O &#8212; Python 3.15.2 documentation</title></head><body><main><!DOCTYPE html>
+<html>
+  <head><title>asyncio — Asynchronous I/O &#8212; Python 3.15.2 documentation</title></head>
+<body>
+<div class="mobile-nav">
+    <input id="menuToggler" class="toggler__input" role="button" aria-label="Menu">
+    <nav class="nav-content" role="navigation">
+        <label class="toggler__label">
+            
+        </label>
+        <span class="nav-items-wrapper">
+            <a href="https://www.python.org/" class="nav-logo">
+            </a>
+            <span class="version_switcher_placeholder"></span>
+            <form role="search" class="search">
+                <input aria-label="Quick search">
+                <input>
+            </form>
+        </span>
+    </nav>
+    <div class="menu-wrapper">
+        <nav class="menu" role="navigation" aria-label="main navigation">
+            <div class="language_switcher_placeholder"></div>
+<label class="theme-selector-label">
+    Theme
+    <select class="theme-selector">
+        <option>Auto</option>
+        <option>Light</option>
+        <option>Dark</option>
+    </select>
+</label>
+  <div>
+    <h4>Previous topic</h4>
+    <p class="topless"><a href="ipc.html">Networking and Interprocess Communication</a></p>
+  </div>
+  <div>
+    <h4>Next topic</h4>
+    <p class="topless"><a href="asyncio-runner.html">Runners</a></p>
+  </div>
+  <div role="note" aria-label="source link">
+    <h3>This page</h3>
+    <ul class="this-page-menu">
+      <li><a href="../bugs.html">Report a bug</a></li>
+      <li><a class="improvepage" href="../improve-page-nojs.html">Improve this page</a></li>
+      <li>
+        <a href="https://github.com/python/cpython/blob/3.15/Doc/library/asyncio.rst">Show source
+        </a>
+      </li>
+    </ul>
+  </div>
+        </nav>
+    </div>
+</div>
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right">
+          <a href="../genindex.html">index</a></li>
+        <li class="right">
+          <a href="../py-modindex.html">modules</a> |</li>
+        <li class="right">
+          <a href="asyncio-runner.html">next</a> |</li>
+        <li class="right">
+          <a href="ipc.html">previous</a> |</li>
+          <li class="root-icon"></li>
+          <li><a href="https://www.python.org/">Python</a> &#187;</li>
+          <li class="switchers">
+            <div class="language_switcher_placeholder"></div>
+            <div class="version_switcher_placeholder"></div>
+          </li>
+          <li>
+          </li>
+    <li id="cpython-language-and-version">
+      <a href="../index.html">3.15.2 documentation</a> &#187;
+    </li>
+          <li class="nav-item nav-item-1"><a href="index.html">The Python standard library</a> &#187;</li>
+          <li class="nav-item nav-item-2"><a href="ipc.html">Networking and Interprocess Communication</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><code class="xref py py-mod"><span class="pre">asyncio</span></code> — Asynchronous I/O</a></li>
+                <li class="right">
+    <div class="inline-search" role="search">
+        <form class="inline-search">
+          <input aria-label="Quick search" id="search-box">
+          <input>
+        </form>
+    </div>
+                     |
+                </li>
+            <li class="right">
+<label class="theme-selector-label">
+    Theme
+    <select class="theme-selector">
+        <option>Auto</option>
+        <option>Light</option>
+        <option>Dark</option>
+    </select>
+</label> |</li>
+      </ul>
+    </div>    
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+  <section id="module-asyncio">
+<span id="asyncio-asynchronous-i-o"></span><h1><code class="xref py py-mod"><span class="pre">asyncio</span></code> — Asynchronous I/O<a class="headerlink" href="">¶</a></h1>
+<hr class="docutils">
+<aside class="sidebar">
+<p class="sidebar-title">Hello World!</p>
+<div class="highlight-python3 notranslate"><div class="highlight"><pre><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s1">'Hello ...'</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s1">'... World!'</span><span class="p">)</span>
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</pre></div>
+</div>
+</aside>
+<p>asyncio is a library to write <strong>concurrent</strong> code using
+the <strong>async/await</strong> syntax.</p>
+<p>asyncio is used as a foundation for multiple Python asynchronous
+frameworks that provide high-performance network and web-servers,
+database connection libraries, distributed task queues, etc.</p>
+<p>asyncio is often a perfect fit for IO-bound and high-level
+<strong>structured</strong> network code.</p>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<dl class="simple">
+<dt><a class="reference internal" href="../howto/a-conceptual-overview-of-asyncio.html"><span class="std std-ref">A conceptual overview of asyncio</span></a></dt><dd><p>Explanation of the fundamentals of asyncio.</p>
+</dd>
+</dl>
+</div>
+<p>asyncio provides a set of <strong>high-level</strong> APIs to:</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="asyncio-task.html"><span class="std std-ref">run Python coroutines</span></a> concurrently and
+have full control over their execution;</p></li>
+<li><p>perform <a class="reference internal" href="asyncio-stream.html"><span class="std std-ref">network IO and IPC</span></a>;</p></li>
+<li><p>control <a class="reference internal" href="asyncio-subprocess.html"><span class="std std-ref">subprocesses</span></a>;</p></li>
+<li><p>distribute tasks via <a class="reference internal" href="asyncio-queue.html"><span class="std std-ref">queues</span></a>;</p></li>
+<li><p><a class="reference internal" href="asyncio-sync.html"><span class="std std-ref">synchronize</span></a> concurrent code;</p></li>
+</ul>
+<p>For <strong>introspection</strong>, asyncio provides APIs and tools for:</p>
+<ul class="simple">
+<li><p>inspecting the <a class="reference internal" href="asyncio-graph.html"><span class="std std-ref">async call graph</span></a> of tasks and futures;</p></li>
+<li><p>inspecting tasks in another running Python process with
+<a class="reference internal" href="asyncio-tools.html"><span class="std std-ref">command-line tools</span></a>;</p></li>
+</ul>
+<p>Additionally, there are <strong>low-level</strong> APIs for
+<em>library and framework developers</em> to:</p>
+<ul class="simple">
+<li><p>create and manage <a class="reference internal" href="asyncio-eventloop.html"><span class="std std-ref">event loops</span></a>, which
+provide asynchronous APIs for <a class="reference internal" href="asyncio-eventloop.html"><span class="std std-ref">networking</span></a>,
+running <a class="reference internal" href="asyncio-eventloop.html"><span class="std std-ref">subprocesses</span></a>,
+handling <a class="reference internal" href="asyncio-eventloop.html"><span class="std std-ref">OS signals</span></a>, etc;</p></li>
+<li><p>implement efficient protocols using
+<a class="reference internal" href="asyncio-protocol.html"><span class="std std-ref">transports</span></a>;</p></li>
+<li><p><a class="reference internal" href="asyncio-future.html"><span class="std std-ref">bridge</span></a> callback-based libraries and code
+with async/await syntax.</p></li>
+</ul>
+<div class="availability docutils container">
+<p><a class="reference internal" href="intro.html"><span class="std std-ref">Availability</span></a>: not WASI.</p>
+<p>This module does not work or is not available on WebAssembly. See
+<a class="reference internal" href="intro.html"><span class="std std-ref">WebAssembly platforms</span></a> for more information.</p>
+</div>
+<p class="rubric" id="asyncio-cli">asyncio REPL</p>
+<p>You can experiment with an <code class="docutils literal notranslate"><span class="pre">asyncio</span></code> concurrent context in the <a class="reference internal" href="../glossary.html"><span class="xref std std-term">REPL</span></a>:</p>
+<div class="highlight-pycon notranslate"><div class="highlight"><pre><span class="go">$ python -m asyncio</span>
+<span class="go">asyncio REPL ...</span>
+<span class="go">Use "await" directly instead of "asyncio.run()".</span>
+<span class="go">Type "help", "copyright", "credits" or "license" for more information.</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="n">result</span><span class="o">=</span><span class="s1">'hello'</span><span class="p">)</span>
+<span class="go">'hello'</span>
+</pre></div>
+</div>
+<p>This REPL provides limited compatibility with <span class="target" id="index-0"></span><a class="reference internal" href="../using/cmdline.html"><code class="xref std std-envvar"><span class="pre">PYTHON_BASIC_REPL</span></code></a>.
+It is recommended that the default REPL is used
+for full functionality and the latest features.</p>
+<p class="audit-hook" id="audit_event_cpython_run_stdin_0">Raises an <a class="reference internal" href="sys.html"><span class="std std-ref">auditing event</span></a> <code class="docutils literal notranslate"><span class="pre">cpython.run_stdin</span></code> with no arguments.</p>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 3.12.5: </span>(also 3.11.10, 3.10.15, 3.9.20, and 3.8.20)
+Emits audit events.</p>
+</div>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 3.13: </span>Uses PyREPL if possible, in which case <span class="target" id="index-1"></span><a class="reference internal" href="../using/cmdline.html"><code class="xref std std-envvar"><span class="pre">PYTHONSTARTUP</span></code></a> is
+also executed. Emits audit events.</p>
+</div>
+<p class="rubric">Reference</p>
+<div class="toctree-wrapper compound">
+<p class="caption" role="heading"><span class="caption-text">High-level APIs</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-runner.html">Runners</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-task.html">Coroutines and tasks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-stream.html">Streams</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-sync.html">Synchronization Primitives</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-subprocess.html">Subprocesses</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-queue.html">Queues</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-exceptions.html">Exceptions</a></li>
+</ul>
+</div>
+<div class="toctree-wrapper compound">
+<p class="caption" role="heading"><span class="caption-text">Introspection APIs</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-graph.html">Call graph introspection</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-tools.html">Command-line introspection tools</a></li>
+</ul>
+</div>
+<div class="toctree-wrapper compound">
+<p class="caption" role="heading"><span class="caption-text">Low-level APIs</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-eventloop.html">Event loop</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-future.html">Futures</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-protocol.html">Transports and Protocols</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-policy.html">Policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-platforms.html">Platform Support</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-extending.html">Extending</a></li>
+</ul>
+</div>
+<div class="toctree-wrapper compound">
+<p class="caption" role="heading"><span class="caption-text">Guides and Tutorials</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-api-index.html">High-level API Index</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-llapi-index.html">Low-level API Index</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-dev.html">Developing with asyncio</a></li>
+<li class="toctree-l1"><a class="reference internal" href="asyncio-threading.html">asyncio and free-threaded Python</a></li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The source code for asyncio can be found in <a class="extlink-source reference external" href="https://github.com/python/cpython/tree/3.15/Lib/asyncio/">Lib/asyncio/</a>.</p>
+</div>
+</section>
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h4>Previous topic</h4>
+    <p class="topless"><a href="ipc.html">Networking and Interprocess Communication</a></p>
+  </div>
+  <div>
+    <h4>Next topic</h4>
+    <p class="topless"><a href="asyncio-runner.html">Runners</a></p>
+  </div>
+  <div role="note" aria-label="source link">
+    <h3>This page</h3>
+    <ul class="this-page-menu">
+      <li><a href="../bugs.html">Report a bug</a></li>
+      <li><a class="improvepage" href="../improve-page-nojs.html">Improve this page</a></li>
+      <li>
+        <a href="https://github.com/python/cpython/blob/3.15/Doc/library/asyncio.rst">Show source
+        </a>
+      </li>
+    </ul>
+  </div>
+        </div>
+<div id="sidebarbutton">
+<span>«</span>
+</div>
+      </div>
+      <div class="clearer"></div>
+    </div>  
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right">
+          <a href="../genindex.html">index</a></li>
+        <li class="right">
+          <a href="../py-modindex.html">modules</a> |</li>
+        <li class="right">
+          <a href="asyncio-runner.html">next</a> |</li>
+        <li class="right">
+          <a href="ipc.html">previous</a> |</li>
+          <li class="root-icon"></li>
+          <li><a href="https://www.python.org/">Python</a> &#187;</li>
+          <li class="switchers">
+            <div class="language_switcher_placeholder"></div>
+            <div class="version_switcher_placeholder"></div>
+          </li>
+          <li>
+          </li>
+    <li id="cpython-language-and-version">
+      <a href="../index.html">3.15.2 documentation</a> &#187;
+    </li>
+          <li class="nav-item nav-item-1"><a href="index.html">The Python standard library</a> &#187;</li>
+          <li class="nav-item nav-item-2"><a href="ipc.html">Networking and Interprocess Communication</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><code class="xref py py-mod"><span class="pre">asyncio</span></code> — Asynchronous I/O</a></li>
+                <li class="right">
+    <div class="inline-search" role="search">
+        <form class="inline-search">
+          <input aria-label="Quick search" id="search-box">
+          <input>
+        </form>
+    </div>
+                     |
+                </li>
+            <li class="right">
+<label class="theme-selector-label">
+    Theme
+    <select class="theme-selector">
+        <option>Auto</option>
+        <option>Light</option>
+        <option>Dark</option>
+    </select>
+</label> |</li>
+      </ul>
+    </div>  
+    <div class="footer">
+    &copy; <a href="../copyright.html">Copyright</a> 2001 Python Software Foundation.
+    <br>
+    This page is licensed under the Python Software Foundation License Version 2.
+    <br>
+    Examples, recipes, and other code in the documentation are additionally licensed under the Zero Clause BSD License.
+    <br>
+      See <a href="/license.html">History and License</a> for more information.<br>
+    <br>
+    The Python Software Foundation is a non-profit corporation.
+<a href="https://www.python.org/psf/donations/">Please donate.</a>
+<br>
+    <br>
+      Last updated on Nov 25, 2026 (19:37 UTC).
+      <a href="/bugs.html">Found a bug</a>?
+    <br>
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.1.
+    </div>
+  </body>
+</html></main></body></html>

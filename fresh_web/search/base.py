@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 from urllib.parse import quote
 
 from ..domains import DomainScope
 from ..fetcher import FetchError, Fetcher, Response
 from ..sanitize import clean, collapse_ws
+from ..urls import canonical
 
 _SPACE = re.compile(r"\s")
 
@@ -55,13 +57,37 @@ class BackendError(Exception):
     """A backend failed in a way worth reporting (blocked, bad response, ...)."""
 
 
+class BlockedError(BackendError):
+    """The engine refused us (bot challenge, HTTP 403/429): asking again soon only prolongs the block, so
+    the engine's circuit breaker cools the backend down instead of calling it on every search."""
+
+
 class PartialResults(list):
     """Results of a backend that answered only part of what it was asked (some of several site-scoped
-    queries failed or ran out of time). ``note`` says which; the engine reports it and does not cache."""
+    queries failed or ran out of time). ``note`` says which; the engine reports it and does not cache it, or
+    caches it briefly when ``cache_short`` (the main query answered, only an extra one is missing). ``blocked``
+    is the reason when one of the requests met a block: the engine's circuit breaker rests the backend."""
 
-    def __init__(self, items=(), note: str = "") -> None:
+    def __init__(self, items=(), note: str = "", blocked: str = "", cache_short: bool = False) -> None:
         super().__init__(items)
         self.note = note
+        self.blocked = blocked
+        self.cache_short = cache_short
+
+
+def merge_by_rank(lists: Sequence[List[SearchResult]], limit: int) -> List[SearchResult]:
+    """Several result lists of one backend merged rank by rank (the first list first at each rank), a URL that
+    is already listed skipped, ranks renumbered."""
+    merged: List[SearchResult] = []
+    seen: set = set()
+    for i in range(max((len(x) for x in lists), default=0)):
+        for x in lists:
+            if i < len(x) and canonical(x[i].url) not in seen:
+                seen.add(canonical(x[i].url))
+                merged.append(x[i])
+    for i, r in enumerate(merged, 1):
+        r.rank = i
+    return merged[:limit]
 
 
 class Backend:
@@ -77,6 +103,10 @@ class Backend:
     # How the engine understands site: operators (see DomainScope.queries): "" not at all (results are
     # only post-filtered), "single" site:/-site: with one site per query, "or" also (site:a OR site:b).
     site_operators = ""
+    # Fallback backends run in tiers (lowest first), a later tier only while the answer is still thin.
+    fallback_tier = 0
+    # A general web engine: when one fails, the fallback tier runs even if other backends returned enough.
+    general = False
     # Several site-scoped queries (see search_scoped) return what they have after this many seconds, inside
     # the engine's 15-second deadline per backend, which would otherwise drop them all as "timed out".
     scoped_deadline = 12.5
@@ -97,53 +127,62 @@ class Backend:
         queries = scope.queries(query, self.site_operators)
         if len(queries) == 1:
             return self.search(queries[0], freshness, limit)
+        return self._run_in_turn([functools.partial(self.search, q, freshness, limit) for q in queries], limit,
+                                 "site queries")
+
+    def _run_in_turn(self, calls: Sequence[Callable[[], List[SearchResult]]], limit: int,
+                     what: str) -> List[SearchResult]:
+        """Run several searches of this backend one after another and merge their results by rank (the first
+        call's result first at each rank, a URL already listed is skipped). What finished within
+        ``scoped_deadline`` is returned; when some calls failed or ran out of time, as PartialResults whose note
+        names *what* ("site queries")."""
         per_query: List[List[SearchResult]] = []
         errors: List[str] = []
+        blocks: List[str] = []
         stop = self.cancel
 
         def run() -> None:
             # One after another, as a person would type them (an engine without an API may take parallel
             # queries for a bot); a worker thread so that the results so far can be returned in time.
-            for q in queries:
+            for call in calls:
                 if stop.is_set():
                     return
                 try:
-                    per_query.append(self.search(q, freshness, limit))
+                    per_query.append(call())
                 except (BackendError, FetchError) as exc:
                     errors.append(str(exc))
+                    if isinstance(exc, BlockedError):
+                        blocks.append(str(exc))
                 except Exception as exc:  # a parsing bug must not hide the other queries' results
                     errors.append(f"internal error: {type(exc).__name__}")
 
-        worker = threading.Thread(target=run, name=f"fw-{self.name}-sites", daemon=True)
+        worker = threading.Thread(target=run, name=f"fw-{self.name}-turns", daemon=True)
         worker.start()
         worker.join(self.scoped_deadline)
         finished, failures = list(per_query), list(errors)  # a late query must not change them any more
-        unanswered = len(queries) - len(finished) - len(failures)
+        unanswered = len(calls) - len(finished) - len(failures)
         if unanswered:  # out of time: keep what the finished queries returned
             stop.set()
             failures.append("timed out")
         if not finished:
-            raise BackendError("; ".join(dict.fromkeys(failures)))
-        merged: List[SearchResult] = []
-        for i in range(max(len(x) for x in finished)):
-            merged.extend(x[i] for x in finished if i < len(x))
-        for i, r in enumerate(merged, 1):
-            r.rank = i
-        if len(finished) == len(queries):
-            return merged[:limit]
+            raise (BlockedError if blocks and len(blocks) == len(failures) else BackendError)(
+                "; ".join(dict.fromkeys(failures)))
+        merged = merge_by_rank(finished, limit)
+        if len(finished) == len(calls):
+            return merged
         reasons = list(dict.fromkeys(failures[:len(failures) - 1] if unanswered else failures))  # what failed said
-        what = "failed or timed out" if reasons and unanswered else ("failed" if reasons else "timed out")
+        how = "failed or timed out" if reasons and unanswered else ("failed" if reasons else "timed out")
         why = f": {'; '.join(reasons)}" if reasons else ""  # not "timed out: timed out"
-        return PartialResults(merged[:limit], f"{len(queries) - len(finished)} of {len(queries)} site queries "
-                                              f"{what}{why}; results are incomplete")
+        return PartialResults(merged, f"{len(calls) - len(finished)} of {len(calls)} {what} "
+                                              f"{how}{why}; results are incomplete")
 
     # helpers -----------------------------------------------------------------
     def _get(self, url: str, **kwargs: Any) -> Response:
         resp = self.fetcher.request(url, timeout=kwargs.pop("timeout", 12.0), **kwargs)
         if resp.status == 429:
-            raise BackendError("rate limited (HTTP 429)")
+            raise BlockedError("rate limited (HTTP 429)")
         if resp.status in (401, 403):
-            raise BackendError(f"access denied (HTTP {resp.status})")
+            raise BlockedError(f"access denied (HTTP {resp.status})")
         if not resp.ok():
             raise BackendError(f"HTTP {resp.status}")
         return resp
@@ -156,4 +195,4 @@ class Backend:
             raise BackendError("response is not JSON (the API may have changed)") from None
 
 
-__all__ = ["Backend", "BackendError", "FetchError", "PartialResults", "SearchResult"]
+__all__ = ["Backend", "BackendError", "BlockedError", "FetchError", "PartialResults", "SearchResult", "merge_by_rank"]

@@ -4,7 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web 是一个 Claude Code 插件，同时也是一个基于 stdio 的 [MCP](https://modelcontextprotocol.io) 服务器，完全使用 Python 标准库（3.9+）编写。它为模型提供三个工具，用于搜索实时网络、读取网页，并返回带编号引用和日期的原文片段。
+fresh-web 是一个 Claude Code 插件，同时也是一个基于 stdio 的 [MCP](https://modelcontextprotocol.io) 服务器，完全使用 Python 标准库（3.9+）编写。它为模型提供五个工具，用于搜索实时网络、读取网页，并返回带编号引用和日期的原文片段。
 
 ## 安装
 
@@ -35,7 +35,7 @@ claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
   "mcpServers": {
     "fresh-web": {
       "command": "/path/to/fresh-web/bin/fresh-web",
-      "env": { "FRESH_WEB_REGION": "en-US" }
+      "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
 }
@@ -55,6 +55,8 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_search` | 搜索实时网络（`kind`：`web`、`news`、`tech`；`freshness`：`day`、`week`、`month`、`year`）。已知时结果带有 ISO 日期。 |
 | `web_read` | 获取 URL，并返回 HTML、RSS/Atom、JSON、纯文本或简单 PDF 的干净 Markdown，附发布/修改日期。长页面通过 `start` 分页。 |
 | `web_research` | 一次调用：搜索、并行读取排名靠前的来源，返回最相关的**原文**片段，附 `[n]` 引用和日期。偏离主题的来源会被跳过，由下一条结果替补。不做 AI 摘要：由 Claude 撰写答案。 |
+| `web_verify` | 核查单个事实性论断：搜索支持与反驳的来源，阅读后返回带日期的片段。 |
+| `package_intel` | 检查项目的依赖（Python、npm、Rust、Go 的锁文件）：来自 OSV.dev 的已知漏洞及带日期的安全公告链接、最新版本、deprecated / yanked 标记。只发送包名和版本号。参见 [README.md](README.md#dependency-check)（英文）。 |
 
 命令行中同样提供 `search`、`read`、`research`，另有 `doctor`、`clear-cache` 和 `--version`。
 
@@ -86,7 +88,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `FRESH_WEB_SEARCH_TTL` | `900` | 搜索结果的缓存时长（秒，0-604800；`freshness=day` 上限为 300）。 |
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | 对同一主机发起请求的最小间隔（0-30 秒）。 |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | 请求所发送的 User-Agent。 |
-| `FRESH_WEB_REGION` | `en-US` | 搜索区域和 `Accept-Language`（如 `de-DE`）。 |
+| `FRESH_WEB_REGION` | `auto`（未设置） | 搜索区域和 `Accept-Language`（如 `de-DE`）。未设置或为 `auto` 时，查询语言明确则使用该语言的区域，否则使用 `en-US`；设置的值用于所有查询。 |
 | `FRESH_WEB_WIKI_LANG` | 区域中的语言部分 | Wikipedia 语言版本（如 `de`）。 |
 | `FRESH_WEB_BACKENDS` | 空（全部） | 后端名称白名单（逗号分隔）。 |
 | `FRESH_WEB_DISABLE_BACKENDS` | 空 | 后端名称黑名单（如 `google-news`）。 |

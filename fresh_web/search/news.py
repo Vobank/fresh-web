@@ -29,8 +29,32 @@ def bing_target(link: str) -> str:
 
 
 def _region_parts(region: str):
+    if region.lower() == "wt-wt":  # DuckDuckGo's no-region: the news engines have no such edition
+        return "en", "US"
     lang, _, country = region.partition("-")
     return (lang or "en").lower(), (country or "US").upper()
+
+
+# Spanish-speaking countries Google News serves with its Latin American edition (es-419); Spain is "ES:es".
+_ES_419 = frozenset("AR BO CL CO CR CU DO EC GT HN MX NI PA PE PR PY SV US UY VE 419".split())
+
+
+def google_edition(lang: str, country: str):
+    """(hl, gl, ceid) of the Google News edition for a locale, as Google names them: Chinese by script
+    (CN:zh-Hans, TW:zh-Hant), Brazil as pt-419, Portugal as pt-150, Latin America as es-419. A plain
+    "BR:pt" or "CN:zh" answers with a redirect."""
+    if lang == "zh":
+        edition = {"TW": "zh-Hant", "HK": "zh-Hant"}.get(country, "zh-Hans")
+        return f"zh-{country}", country, f"{country}:{edition}"
+    if lang == "pt":
+        if country == "PT":
+            return "pt-PT", "PT", "PT:pt-150"
+        country = "BR" if country in ("BR", "419") else country
+        return "pt-BR", country, f"{country}:pt-419"
+    if lang == "es" and country in _ES_419:
+        country = "MX" if country == "419" else country
+        return "es-419", country, f"{country}:es-419"
+    return f"{lang}-{country}", country, f"{country}:{lang}"
 
 
 class BingNews(Backend):
@@ -72,10 +96,8 @@ class GoogleNews(Backend):
     def search(self, query: str, freshness: str, limit: int) -> List[SearchResult]:
         lang, country = _region_parts(self.region)
         q = query + (f" when:{_GOOGLE_WHEN[freshness]}" if freshness in _GOOGLE_WHEN else "")
-        url = (
-            "https://news.google.com/rss/search?q=" + quote_plus(q)
-            + f"&hl={lang}-{country}&gl={country}&ceid={country}:{lang}"
-        )
+        hl, gl, ceid = google_edition(lang, country)
+        url = "https://news.google.com/rss/search?q=" + quote_plus(q) + f"&hl={hl}&gl={gl}&ceid={ceid}"
         resp = self._get(url)
         text = resp.body.decode("utf-8", errors="replace")
         if "<rss" not in text[:500].lower():

@@ -9,6 +9,14 @@ from fresh_web.ratelimit import HostRateLimiter
 from .helpers import LocalServer, test_config
 
 
+class AcceptLanguageTests(unittest.TestCase):
+    def test_no_duplicate_english(self):
+        from fresh_web.fetcher import _accept_language
+        self.assertEqual(_accept_language("en-US"), "en-US,en;q=0.9")
+        self.assertEqual(_accept_language("de-DE"), "de-DE,de;q=0.9,en;q=0.5")
+        self.assertEqual(_accept_language("fr"), "fr,en;q=0.5")
+
+
 class PretendPublicGuard(NetGuard):
     """Treats the literal 127.0.0.1 test server as public so redirect hops can be tested offline."""
 

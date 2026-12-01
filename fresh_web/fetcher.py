@@ -261,6 +261,16 @@ def _network_error(host: str, exc: Exception) -> FetchError:
     return FetchError("network", f"{host}: {exc}")
 
 
+
+def _accept_language(region: str) -> str:
+    """"de-DE" -> "de-DE,de;q=0.9,en;q=0.5"; an English region has no second "en"."""
+    lang = region.split("-")[0]
+    parts = [region] if lang == region else [region, f"{lang};q=0.9"]
+    if lang.lower() != "en":
+        parts.append("en;q=0.5")
+    return ",".join(parts)
+
+
 class Fetcher:
     def __init__(
         self,
@@ -380,7 +390,7 @@ class Fetcher:
             "User-Agent": self.config.user_agent,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
             "Accept-Encoding": "gzip, deflate",
-            "Accept-Language": f"{self.config.region},{self.config.region.split('-')[0]};q=0.9,en;q=0.5",
+            "Accept-Language": _accept_language(self.config.language_region),
             "Connection": "close",
         }
         req_headers.update(headers)

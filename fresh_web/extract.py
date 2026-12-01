@@ -214,6 +214,7 @@ class Extraction:
     meta: PageMeta
     hidden_removed: int = 0
     notes: List[str] = field(default_factory=list)
+    nav_blocks: List[str] = field(default_factory=list)  # parts of markdown that are blocks of links
 
 
 def is_hidden(node: Node, rules: Optional[HideRules] = None) -> bool:
@@ -277,6 +278,22 @@ class _Seg:
         return self.chars + self.words - 1 if self.words else 0
 
 
+_HAS_HEADING, _HAS_PARAGRAPH, _HAS_LIST = 1, 2, 4
+_OWN_KIND = {**{f"h{n}": _HAS_HEADING for n in range(1, 7)}, "p": _HAS_PARAGRAPH,
+             **{t: _HAS_LIST for t in ("ul", "ol", "menu", "dir", "dl", "table")}}
+
+
+def _nav_link_chars(a: Node, length: int) -> int:
+    """How much text a link stands for as navigation: its text; for a link over a card with no text of its own
+    (`<a aria-label="Headline"></a>` laid over the headline), its label. A link whose text is only code (an API name
+    in a list of changes: `heapify_max()`) is a reference, not navigation: 0."""
+    if not length:
+        return len(" ".join((a.get("aria-label") or a.get("title") or "").split()))
+    if all(isinstance(c, Node) and c.tag in INLINE_CODE_TAGS or isinstance(c, str) and not c.strip() for c in a.children):
+        return 0
+    return length
+
+
 class _TextLen:
     """Normalised text length, comma count and link text per node, computed in one linear pass.
 
@@ -287,6 +304,8 @@ class _TextLen:
     def __init__(self, root: Node) -> None:
         self._seg: Dict[int, _Seg] = {}
         self._links: Dict[int, int] = {}
+        self._nav: Dict[int, Tuple[int, int]] = {}  # (characters, count) of navigation links, see _nav_link_chars
+        self._inside: Dict[int, int] = {}  # _HAS_HEADING | _HAS_PARAGRAPH | _HAS_LIST of the descendants
         order: List[Node] = []
         stack: List[Node] = [root]
         while stack:
@@ -295,15 +314,24 @@ class _TextLen:
             stack.extend(c for c in node.children if isinstance(c, Node))
         for node in reversed(order):  # children before parents
             seg = _Seg()
-            links = 0
+            links = nav_chars = anchors = inside = 0
             for child in node.children:
                 if isinstance(child, str):
                     seg.add(_Seg.of(child))
                 else:
                     seg.add(self._seg.get(id(child)) or _Seg.of(child.text()))
                     links += self._links.get(id(child), 0)
+                    nav_chars += self._nav.get(id(child), (0, 0))[0]
+                    anchors += self._nav.get(id(child), (0, 0))[1]
+                    inside |= self._inside.get(id(child), 0) | _OWN_KIND.get(child.tag, 0)
             self._seg[id(node)] = seg
             self._links[id(node)] = links + (seg.length if node.tag == "a" else 0)
+            self._inside[id(node)] = inside
+            if node.tag == "a":
+                # A link over a headline and its summary (a card with a paragraph) is the article list's content.
+                own = 0 if inside & _HAS_PARAGRAPH else _nav_link_chars(node, seg.length)
+                nav_chars, anchors = nav_chars + own, anchors + (1 if own else 0)
+            self._nav[id(node)] = (nav_chars, anchors)
 
     def _get(self, node: Node) -> _Seg:
         seg = self._seg.get(id(node))
@@ -322,6 +350,15 @@ class _TextLen:
         if links is None:
             links = sum(len(" ".join(a.text().split())) for a in node.iter("a"))
         return links
+
+    def inside(self, node: Node) -> int:
+        """_HAS_HEADING, _HAS_PARAGRAPH and _HAS_LIST of *node*'s descendants."""
+        return self._inside.get(id(node), _HAS_HEADING | _HAS_PARAGRAPH | _HAS_LIST)
+
+    def nav_links(self, node: Node) -> Tuple[int, int]:
+        """(characters, count) of the navigation links in *node* (see _nav_link_chars; nothing for a node created
+        after the pass)."""
+        return self._nav.get(id(node), (0, 0))
 
     def link_density(self, node: Node) -> float:
         total = self(node)
@@ -563,10 +600,18 @@ def _compact_lines(content: str) -> List[str]:
     return out or [""]
 
 
+_NAV_CANDIDATES = frozenset({"ul", "ol", "menu", "dir", "div", "section", "p", "nav", "aside", "footer", "header"})
+_NAV_LINK_DENSITY = 0.8
+
+
 class _Renderer:
-    def __init__(self, base_url: str, links: str) -> None:
+    def __init__(self, base_url: str, links: str, tlen: Optional[_TextLen] = None, root: Optional[Node] = None) -> None:
         self.base_url = base_url
         self.links = links  # "dedupe" | "inline" | "none"
+        self.tlen = tlen  # figures of the rendered tree, to find blocks of links
+        self.root = root
+        self.nav_blocks: List[str] = []  # rendered blocks that are mostly links (see _link_block)
+        self._in_nav = 0
         self.seen: Set[str] = set()
         self._flags: Dict[int, int] = {}
         self._list_depth = 0
@@ -736,7 +781,33 @@ class _Renderer:
     def block(self, node: Node) -> str:
         if self.exhausted:
             return ""
-        return self._spend(self._block(node))
+        nav = self._link_block(node)
+        self._in_nav += nav
+        try:
+            text = self._spend(self._block(node))
+        finally:
+            self._in_nav -= nav
+        if nav and text.strip():
+            self.nav_blocks.append(text)
+        return text
+
+    def _link_block(self, node: Node) -> bool:
+        """Whether *node* is a block of links inside the main content: a list, a paragraph or a container without
+        headings, paragraphs or lists inside (a row of tags), with three or more links that make up at least
+        _NAV_LINK_DENSITY of its text (tag lists, "More on this story" teasers, "See also" link lists), and not the
+        bulk of the main content (a page that is a list of links: an index, a list of lists). A list whose items are
+        text with a link in it ("Python 3.15.2 · Oct. 25, 2026 · Download") or a headline with its summary stays below
+        that; so does a section with its heading or intro."""
+        tlen = self.tlen
+        if tlen is None or self._in_nav or node is self.root or node.tag not in _NAV_CANDIDATES:
+            return False
+        if node.tag not in ("ul", "ol", "menu", "dir", "p") and tlen.inside(node):
+            return False
+        total = tlen(node)
+        if not total or (self.root is not None and total > 0.5 * tlen(self.root)):
+            return False
+        chars, count = tlen.nav_links(node)
+        return count >= 3 and chars >= _NAV_LINK_DENSITY * total
 
     def _block(self, node: Node) -> str:
         tag = node.tag
@@ -1058,8 +1129,9 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
     if doc.base_href:
         base = absolutize(base_url, doc.base_href) or base_url
     hidden, hidden_chars = _prune(doc)
-    main = _pick_main(doc, _TextLen(doc.root))
-    renderer = _Renderer(base, links)
+    tlen = _TextLen(doc.root)
+    main = _pick_main(doc, tlen)
+    renderer = _Renderer(base, links, tlen, main)
     markdown = _tidy(clean(renderer.block(main)))
     exhausted = renderer.exhausted
     if hidden:
@@ -1069,11 +1141,12 @@ def extract_html(html: str, base_url: str, links: str = "dedupe", headers: Optio
         # Some pages put everything in odd containers: retry with the whole body.
         body = doc.find("body") or doc.root
         if body is not main:
-            second = _Renderer(base, links)
+            second = _Renderer(base, links, tlen, body)
             fallback = _tidy(clean(second.block(body)))
             if len(fallback) > len(markdown):
-                markdown, exhausted = fallback, second.exhausted
+                markdown, exhausted, renderer = fallback, second.exhausted, second
     if exhausted:
         notes.append("the page's markup is too complex to render completely (render budget reached); "
                      "the text is cut short")
-    return Extraction(markdown=markdown, meta=meta, hidden_removed=hidden, notes=notes)
+    nav_blocks = [b for b in (_tidy(clean(text)) for text in renderer.nav_blocks) if b]
+    return Extraction(markdown=markdown, meta=meta, hidden_removed=hidden, notes=notes, nav_blocks=nav_blocks)
