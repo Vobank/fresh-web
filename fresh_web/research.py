@@ -1598,9 +1598,12 @@ def _release_question(question: str) -> bool:
     """Whether *question* asks about a version, a release, what is new, a download, an install or an update of
     something (_LATEST_VERSION, _RELEASE_QUESTION), not about removing it (_UNINSTALL): the only questions that a
     thing's release page in another script answers through the thing's name (_named_site)."""
-    if _UNINSTALL.search(question):
+    # Greek and other accents folded, as tokenize folds them: «Πού να κατεβάσω» matches κατεβασ (review #17).
+    folded = "".join(c for c in unicodedata.normalize("NFD", question) if not unicodedata.combining(c))
+    if _UNINSTALL.search(question) or _UNINSTALL.search(folded):
         return False
-    return bool(_LATEST_VERSION.search(question) or _RELEASE_QUESTION.search(question))
+    return bool(_LATEST_VERSION.search(question) or _RELEASE_QUESTION.search(question)
+                or _RELEASE_QUESTION.search(folded))
 
 
 # The words a question about a release asks with, besides the thing's name, its numbers and stopwords (_release_terms):
@@ -1613,8 +1616,8 @@ _RELEASE_STEMS = re.compile(
     r"|(?:пере)?встанов|инстал|інстал|скача|скачив|завантаж|нововведен|последн|останн|новейш|найнов|актуальн|свеж"
     r"|текущ|поточн|стабильн|стабільн|функци|функці|компьютер|комп'ютер|бесплатн|безкоштовн"
     r"|εκδοσ|κυκλοφορ|ληψ|κατεβασ|εγκατ|ενημερ|αναβαθμ|τελευται|νεοτερ|τρεχουσ)")
-_RELEASE_WORDS = frozenset("""нового новую новой новом новых нову новий нової нового год году года рік року році пк
-    ποια ποιο ποιος ποιες ειναι της του των την τον το τα τι πως να για σε στο στη στην στα ποτε νεα νεο νεες""".split())
+_RELEASE_WORDS = frozenset("""нового новую новой новом новых нову новий нової нова нові нове нового год году года рік року році пк
+    ποια ποιο ποιος ποιες ειναι της του των την τον το τα τι πως να για σε στο στη στην στα ποτε νεα νεο νεες που""".split())
 _RELEASE_CJK_TERMS = frozenset(t for p in """最新 最新版 最新版本 バージョン リリース ダウンロード インストール アップデート 更新
     新機能 変更点 方法 やり方 いつ 版本 下载 下載 安装 安裝 升级 升級 新功能 新特性 时候 時候 버전 최신 릴리스 릴리즈 다운로드
     설치 설치하는 설치하기 설치법 업데이트 업그레이드 새로운 기능 방법 언제""".split() for t in tokenize(p))

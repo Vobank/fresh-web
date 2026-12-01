@@ -1596,6 +1596,16 @@ class TextTests(unittest.TestCase):
         self.assertTrue(_release_page("https://go.dev/doc/install"))
         self.assertTrue(_release_page("https://www.rust-lang.org/tools/install"))
 
+    def test_round17_ukrainian_and_greek_release_words(self):
+        downloads = ("https://www.python.org/downloads/", "Download Python | Python.org",
+                     "Download the latest version of Python. Python 3.14.0. Looking for a specific release? " * 3)
+        for q in ("Нова версія Python", "Πού να κατεβάσω την Python"):
+            self.assertTrue(on_topic(self._coverage(q, *downloads)), q)
+        self.assertTrue(on_topic(self._coverage(
+            "Нові функції Python 3.14", "https://docs.python.org/3/whatsnew/3.14.html",
+            "What's New In Python 3.14 — Python 3.14.0 documentation",
+            "This article explains the new features in Python 3.14, compared to 3.13. " * 3)))
+
     def test_round17_other_projects_on_subdomains(self):
         for url in ("https://kafka.apache.org/downloads", "https://tomcat.apache.org/download-11.cgi",
                     "https://jdbc.postgresql.org/download/", "https://unit.nginx.org/installation/",
