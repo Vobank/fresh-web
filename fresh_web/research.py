@@ -601,17 +601,17 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
     # the question's own words cannot be there.
     key_terms = _key_terms(q_terms, question)
     groups = _term_groups(question, key_terms)
-    anchors, scripts = _anchor_groups(question, groups)
-    cyrillic = _cyrillic_names(groups) if "cyrillic" in scripts and _release_question(question) else {}
+    anchors, scripts, cyrillic = _release_terms(question, groups)
     dates = _date_years(question) if cyrillic else set()
     numbers = _version_numbers(question, dates) if cyrillic else set()
     for src in sources:
         query = q_terms
-        parts = [set(tokenize(src.page.title or src.result.title or ""))]
+        title_text = src.page.title or src.result.title or ""
+        parts = [set(tokenize(title_text))]
         parts += [set(tokens[(src.index, pos)]) for pos in range(len(raw[src.index]))]
         if cyrillic and _other_script(scripts, parts):
             named = _named_site(groups, anchors, cyrillic, src.page.final_url or src.result.url, dates, numbers,
-                                parts[0], set().union(*parts))
+                                _version_numbers(title_text, set()), set().union(*parts))
             if named:
                 query = q_terms + [cyrillic[i][0] for i in named[0] + named[2] if i in cyrillic]
         for pos, passage in enumerate(raw[src.index]):
@@ -812,10 +812,9 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     names |= {t for t, word in _ANY_CASE_NAMES.items() if t in terms and word.search(question)}
     name_stem = bool(names) and bool(_question_languages(question) & _NAME_INFLECTING)
     kana_names = _katakana_names(question, groups)
-    # Only a question about a version, a release, a download, an install or an update of a thing (_release_question)
-    # can be answered by the thing's own release page in another script (_named_site).
-    anchors, scripts = _anchor_groups(question, groups) if _release_question(question) else ([], set())
-    cyrillic = _cyrillic_names(groups) if "cyrillic" in scripts else {}
+    # Only a question about nothing but a version, a release, a download, an install or an update of a thing
+    # (_release_terms) can be answered by the thing's own release page in another script (_named_site).
+    anchors, scripts, cyrillic = _release_terms(question, groups)
     dates = _date_years(question) if scripts else set()
     numbers = _version_numbers(question, dates) if scripts else set()
     out: Dict[int, float] = {}
@@ -835,8 +834,8 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
             # (python.org/downloads/ for "Какая последняя версия Python", "последняя версия питона",
             # "Pythonの最新バージョン"), only the question's names, as the page writes them ("python"), and its numbers
             # are looked for.
-            named = _named_site(groups, anchors, cyrillic, s.page.final_url or s.result.url, dates, numbers, title,
-                                set().union(title, *passages))
+            named = _named_site(groups, anchors, cyrillic, s.page.final_url or s.result.url, dates, numbers,
+                                _version_numbers(title_text, set()), set().union(title, *passages))
             if named:
                 tested, page_groups, required = named
                 site_only = True
@@ -1228,9 +1227,12 @@ def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int,
     whose path names it, _maker_part); never a platform (_PLATFORM_SITES). Every version-like number of the question
     (*numbers*, _version_numbers) must be on the page, in its *words* (title and text): "S25", "5.5", "24.04", "Unity
     2022", "PHP 8" (review #13: «Что нового в Ubuntu 24.04 LTS?» is not answered by "Ubuntu 22.04 LTS released").
-    When the page's *title* has numbers, the page is about that version, so the question's numbers must be in the
-    title (review #15: «Что нового в питон 3.14» is not answered by "Python Release Python 3.12.0" that says "3.14 is
-    in development").
+    When the page's *title* has numbers (*title*: the title's version numbers, as _version_numbers takes them from a
+    question, one-digit ones too: "Unity 6", "PHP 8"), the page is about that version, so the question's numbers must
+    be in the title (review #15: «Что нового в питон 3.14» is not answered by "Python Release Python 3.12.0" that says
+    "3.14 is in development"; review #16: «Что нового в юнити 2022» not by "Unity 6 | Unity"). On a maker's site
+    wider than the thing, the page's path must name the thing even when the question names the maker itself (review
+    #16: «Как скачать мозиллу» is not answered by "Download Mozilla VPN").
 
     Tested are the question's names and numbers (anchors) and its Cyrillic names. The thing's own name, on nearly
     every page of its site, is only required when there is another name or a number to test (review #14: «Как
@@ -1238,9 +1240,9 @@ def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int,
     site = _site_words(url)
     if not site or _site_label(url) in _PLATFORM_SITES or not _release_page(url):
         return None
-    named = {i for i in anchors if any(t in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site and _maker_part(url, t)
+    named = {i for i in anchors if any((t in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site) and _maker_part(url, t)
                                        for t in groups[i])}
-    named |= {i for i, (term, names) in cyrillic.items() if names & site and (term in site or _maker_part(url, term))}
+    named |= {i for i, (term, names) in cyrillic.items() if names & site and _maker_part(url, term)}
     if not named:
         return None
     title_numbers = {t for t in title if any(c.isdigit() for c in t)}
@@ -1275,7 +1277,8 @@ def _version_numbers(question: str, dates: Set[str]) -> Set[str]:
 def _maker_part(url: str, term: str) -> bool:
     """Whether *url* is on the part of its site that is the thing *term*'s (a question term, "firefox"): any page of a
     site that is not a maker's wider than the thing (_WIDE_MAKERS); on one, a page whose path names the thing
-    (www.mozilla.org/en-US/firefox/releases/, not www.mozilla.org/en-US/thunderbird/releases/)."""
+    (www.mozilla.org/en-US/firefox/releases/, not www.mozilla.org/en-US/thunderbird/releases/), also when the thing
+    is the maker itself ("mozilla": not www.mozilla.org/en-US/products/vpn/download/)."""
     return _site_label(url) not in _WIDE_MAKERS or term in tokenize(_URL_PATH_SPLIT.sub(" ", _url_path(url)))
 
 
@@ -1556,23 +1559,84 @@ _PRESS_PATH = re.compile(r"/(?:press|news|newsroom|media|pressroom)(?=[/._-]|$)"
 # «переустановить»), Japanese, Chinese, Korean and Greek,
 # the languages whose questions a page in another script answers through the thing's name (_named_site), and English
 # words in them ("Python 3.14 changelog"). A word for a version starts a word: not «диверсия», «конверсия». Not
-# «загрузка», «завантаження»: also a processor's load.
+# «загрузка», «завантаження»: also a processor's load. Not 发布 (also to publish or deploy: «如何把Python包发布到PyPI»,
+# review #16); not アンインストール nor 설치 제거 / 설치 삭제 (an uninstall, _UNINSTALL).
 _RELEASE_QUESTION = re.compile(
     r"(?<!\w)(?:верси|версі|релиз|реліз|выпуск|випуск|вышел|вышл|вийшов|вийшл|обнов|онов|(?:пере)?установ"
     r"|(?:пере)?встанов|инстал|інстал|скача|завантажит|что\s+нового|що\s+нового|нововведен|новые\s+функци|нові\s+функці"
     r"|version|release|changelog|download|install|update|upgrade|what'?s\s+new"
     r"|[εέ]κδ[οό]σ|κυκλοφορ|λ[ηή]ψη|κατ[εέ]βασ|εγκατ[αά]στ|ενημ[εέ]ρωσ|αναβ[αά]θμισ)"
-    r"|バージョン|リリース|最新版|ダウンロード|インストール|アップデート|更新|新機能|変更点"
-    r"|版本|发布|發布|下载|下載|安装|安裝|升级|升級|新功能|新特性"
-    r"|버전|릴리스|릴리즈|다운로드|설치|업데이트|업그레이드|새로운\s*기능",
+    r"|バージョン|リリース|最新版|ダウンロード|(?<!アン)インストール|アップデート|更新|新機能|変更点"
+    r"|版本|下载|下載|安装|安裝|升级|升級|新功能|新特性"
+    r"|버전|릴리스|릴리즈|다운로드|설치(?!\s*(?:제거|삭제))|업데이트|업그레이드|새로운\s*기능",
     re.IGNORECASE)
+# A question about removing something (review #16): «Как удалить питон», «деинсталлировать», Ukrainian «видалити»,
+# "uninstall", アンインストール, 설치 제거, 삭제, 卸载, 删除. Never answered by the thing's release page.
+_UNINSTALL = re.compile(r"(?<!\w)(?:удал|деинстал|деінстал|видали|видален|uninstall|απεγκατ)"
+                        r"|アンインストール|제거|삭제|卸载|卸載|删除|刪除", re.IGNORECASE)
 
 
 def _release_question(question: str) -> bool:
     """Whether *question* asks about a version, a release, what is new, a download, an install or an update of
-    something (_LATEST_VERSION, _RELEASE_QUESTION): the only questions that a thing's release page in another script
-    answers through the thing's name (_named_site)."""
+    something (_LATEST_VERSION, _RELEASE_QUESTION), not about removing it (_UNINSTALL): the only questions that a
+    thing's release page in another script answers through the thing's name (_named_site)."""
+    if _UNINSTALL.search(question):
+        return False
     return bool(_LATEST_VERSION.search(question) or _RELEASE_QUESTION.search(question))
+
+
+# The words a question about a release asks with, besides the thing's name, its numbers and stopwords (_release_terms):
+# words for a version, a release, what is new, a download, an install or an update, "last", "stable", "when did it
+# come out", and a year as a date, in Russian and Ukrainian (stems, as tokenize gives the words) and Greek (folded),
+# and the same as Japanese, Chinese and Korean terms (_RELEASE_CJK_TERMS). "Computer" («для компьютера», «ПК») and
+# "free" («бесплатно») are generic like "PC" and "free" in Latin letters (_GENERIC_LATIN).
+_RELEASE_STEMS = re.compile(
+    r"(?:верси|версі|релиз|реліз|выпуск|выпуст|випуск|випуст|вышел|вышл|выйд|вийш|вийд|обнов|онов|(?:пере)?установ"
+    r"|(?:пере)?встанов|инстал|інстал|скача|скачив|завантаж|нововведен|последн|останн|новейш|найнов|актуальн|свеж"
+    r"|текущ|поточн|стабильн|стабільн|функци|функці|компьютер|комп'ютер|бесплатн|безкоштовн"
+    r"|εκδοσ|κυκλοφορ|ληψ|κατεβασ|εγκατ|ενημερ|αναβαθμ|τελευται|νεοτερ|τρεχουσ)")
+_RELEASE_WORDS = frozenset("""нового новую новой новом новых нову новий нової нового год году года рік року році пк
+    ποια ποιο ποιος ποιες ειναι της του των την τον το τα τι πως να για σε στο στη στην στα ποτε νεα νεο νεες""".split())
+_RELEASE_CJK_TERMS = frozenset(t for p in """最新 最新版 最新版本 バージョン リリース ダウンロード インストール アップデート 更新
+    新機能 変更点 方法 やり方 いつ 版本 下载 下載 安装 安裝 升级 升級 新功能 新特性 时候 時候 버전 최신 릴리스 릴리즈 다운로드
+    설치 설치하는 설치하기 설치법 업데이트 업그레이드 새로운 기능 방법 언제""".split() for t in tokenize(p))
+# A name the question writes again in its own script next to the Latin one ("파이썬 최신 버전 Python"): by the Latin
+# name's term. Only as that second spelling: 安卓 in «Unity如何发布到安卓» is another thing than Unity.
+_CJK_NAMES = {"python": "파이썬 パイソン", "java": "자바", "linux": "리눅스 リナックス", "ubuntu": "우분투",
+              "android": "안드로이드 アンドロイド 安卓", "window": "윈도우 윈도우즈 ウィンドウズ", "unity": "유니티 ユニティ",
+              "kotlin": "코틀린 コトリン", "rust": "러스트"}
+_CJK_NAME_TERMS = {name: [set(tokenize(s)) for s in spellings.split()] for name, spellings in _CJK_NAMES.items()}
+
+
+def _release_word(term: str) -> bool:
+    return term in _RELEASE_WORDS or term in _RELEASE_CJK_TERMS or bool(_RELEASE_STEMS.match(term))
+
+
+def _release_terms(question: str, groups: List[List[str]]) -> Tuple[List[int], Set[str], Dict[int, _CyrillicName]]:
+    """For a question in a non-Latin script that asks about nothing but a version, a release, what is new, a download,
+    an install or an update of a thing (_release_question): its names and numbers in Latin letters (_anchor_groups),
+    its other scripts and its names in Cyrillic (_cyrillic_names), what _named_site looks for. Nothing for another
+    question: the pages are judged by its words, as on any other site.
+
+    The question has no other content word (review #16): each of its term groups is a name in Latin letters or
+    Cyrillic, a number (also a year), a word it asks with (_release_word: «как», «последняя», «версия», «скачать»,
+    «что нового», 最新, 버전) or the Latin name written again in its own script (_CJK_NAMES). Another word
+    («сервер», «драйвер», «моды», «пароль», «пакет», «телефоне», 安卓) is what the question is about, which the
+    thing's release page does not answer: «Как установить моды на майнкрафт», «Как скачать убунту сервер»."""
+    if not _release_question(question):
+        return [], set(), {}
+    anchors, scripts = _anchor_groups(question, groups)
+    if not scripts:
+        return [], set(), {}
+    cyrillic = _cyrillic_names(groups) if "cyrillic" in scripts else {}
+    latin = {t for i in anchors for t in groups[i]}
+    for i, g in enumerate(groups):
+        if i in cyrillic or i in anchors or all(map(_release_word, g)):
+            continue
+        if any(set(g) <= spelled for name in latin for spelled in _CJK_NAME_TERMS.get(name, ())):
+            continue
+        return [], set(), {}
+    return anchors, scripts, cyrillic
 
 
 def _specificity(r: SearchResult, terms: Set[str], latest_version: bool = False) -> float:

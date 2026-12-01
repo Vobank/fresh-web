@@ -294,14 +294,16 @@ All three sets were used during development, so they flatter the rules. A furthe
 someone who never saw the code (a set kept outside the repository, measured once after the ablation described in the
 history; the date was not recorded) gave filter recall 58.8 % and precision 67.7 %: a lexical filter still lets roughly
 two in five off-topic pages through, so the blind figures cannot be reproduced from this repo. Treat `web_research`
-passages as candidates to check, not verified answers. A question in a non-Latin script about a version, a release,
-a download, an install or an update of a program is matched against that program's own English release page
+passages as candidates to check, not verified answers. A question in a non-Latin script that asks about nothing but a
+version, a release, a download, an install or an update of a program (besides the program's name, version numbers,
+years and the words it asks with, such as «как», «последняя», «версия», «скачать», it has no other word: «Как
+установить моды на майнкрафт» or «Как скачать убунту сервер» is judged as before) is matched against that program's own English release page
 (python.org/downloads/ for «Какая последняя версия питона?») by the names it writes in Latin letters or, for Russian
 and Ukrainian, through a short list of names written in Cyrillic, and by its numbers; any other page (another page of
 the site, a platform such as GitHub or YouTube, a forum, a bug tracker, a store) is judged by the question's own words,
 as before. A page needs every version-like number of the question, in its title when the title has numbers; a year
-given as a date («в 2026 году») is not required. Known misses: «мак» is no name, and a few names are everyday words
-too (питон, раст).
+given as a date («в 2026 году») is not required. Known misses: «мак» is no name, so «на мак» is judged as before, and
+a few names are everyday words too (питон, раст).
 
 Per-language tables, the ablation and the review history: [docs/research-quality.md](docs/research-quality.md).
 

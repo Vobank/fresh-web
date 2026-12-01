@@ -43,22 +43,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   python.org/downloads/, «Как установить питон на виндовс» keeps python.org/downloads/windows/. Such a page cannot
   contain the question's own words, so it is checked for the question's names and numbers only: names in Latin
   letters, and for Russian and Ukrainian a short list of about 80 names written in Cyrillic with their case forms
-  (питон, пайтон, джава, линукс, нода, раст, джанго...). All four must hold, otherwise the page is judged exactly as
-  before: (a) the question asks about a version, a release, what is new, a download, an install or an update; (b) the
-  page is on the thing's own site (python.org, rust-lang.org, nodejs.org, kernel.org; on mozilla.org, openai.com and
-  epicgames.com only a page whose path names the product), never a platform of other people's pages (GitHub, YouTube,
-  Wikipedia, Reddit, Steam, Discord...), a forum, a mailing list or a bug tracker; (c) it is a releases, downloads,
+  (питон, пайтон, джава, линукс, нода, раст, джанго...). All five must hold, otherwise the page is judged exactly as
+  before: (a) the question asks about a version, a release, what is new, a download, an install or an update (not an
+  uninstall: «Как удалить питон», アンインストール, 설치 제거, 卸载); (b) it asks about nothing else: apart from the
+  thing's name(s), the words it asks with (как, где, какая, последняя, версия, скачать, установить, что нового, когда
+  вышел, для, на; 最新, バージョン, 版本, 安装, 버전, 설치, 방법...), version numbers, years and stopwords, it has no other
+  word, so «Как установить моды на майнкрафт», «Как скачать убунту сервер», «Как установить пароль в телеграм»,
+  «Как установить пакет в питоне?» and "Unity如何发布到安卓" are judged as before; (c) the page is on the thing's own
+  site (python.org, rust-lang.org, nodejs.org, kernel.org; on mozilla.org, openai.com and epicgames.com only a page
+  whose path names the product, also when the question names the maker itself, «Как скачать мозиллу»), never a platform of other people's pages (GitHub, YouTube,
+  Wikipedia, Reddit, Steam, Discord...), a forum, a mailing list or a bug tracker; (d) it is a releases, downloads,
   changelog, release notes, what's new, install or getting-started page (by its path, or a downloads./releases.
   subdomain), not a blog post, a store, a marketplace, an app directory, a press release or any other page of the
-  site; (d) it has every version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K",
-  nor a year given as a date, «в 2026 году»), in its title when the title has numbers (python.org's 3.12.0 release
-  page does not answer «Что нового в питон 3.14»). The thing's own name is then required, not counted, when the
+  site; (e) it has every version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K",
+  nor a year given as a date, «в 2026 году»), in its title when the title has numbers, one-digit ones too (python.org's
+  3.12.0 release page does not answer «Что нового в питон 3.14», "Unity 6" not «Что нового в юнити 2022»). The thing's own name is then required, not counted, when the
   question has another name or number («Как установить Python в Docker на Windows» needs Docker there). Ordinary words
   are not names, even where a site has that name («код» and code.org, «правда» and pravda.sk). An English question
   with one foreign word ("Python Москва meetup 2026") keeps the usual check. A wider first version of this rule (any
   page of the named site, platforms' and forums' pages with another name in the title, product and store pages) was
   narrowed to this after fifteen review rounds each found a new kind of wrong page it made on-topic. Known misses:
-  «мак» (also a poppy) is not a name, so python.org's Windows page also takes «Как скачать питон на мак?»; a few names
+  «мак» (also a poppy) is not a name, so «Как скачать питон на мак?» is judged as before; a question that names no
+  platform takes the thing's release notes for another platform («Что нового в фаерфокс 132» and Firefox for Android
+  132's), as the same question with the name in Latin letters always did; a few names
   are everyday words too (питон, раст, котлин, нода; «ноды» is left out as mostly the plural, nodes); katakana names
   (パイソン) are not covered. A page that writes "macOS" or "Mac OS X" matches the name Mac.
 - A name glued to a dotted version ("python3.14", "gpt-4.5", "v2.1") is matched as the name and the version

@@ -607,10 +607,13 @@ class TextTests(unittest.TestCase):
                                  ("https://blog.python.org/2025/12/python-3141.html", "Python Insider", blog)):
             self._falls_back(q, url, title, text)
         # Other case forms and spellings, and Ukrainian.
-        for question in ("Что нового в последней версии питона?", "Как установить пакет в питоне?",
-                         "Какая последняя версия пайтона?", "Яка остання стабільна версія пайтона?", "Що нового в пайтоні?"):
+        for question in ("Что нового в последней версии питона?", "Какая последняя версия пайтона?",
+                         "Яка остання стабільна версія пайтона?", "Що нового в пайтоні?"):
             self.assertTrue(on_topic(coverage(question, "https://www.python.org/downloads/", "Download Python", releases)),
                             question)
+        # Another content word ("пакет": a package, not Python) is what the question is about (review #16).
+        self._falls_back("Как установить пакет в питоне?", "https://www.python.org/downloads/", "Download Python",
+                         releases)
         java = "Java SE 25 is the latest Long-Term Support release of the Java platform. Download Java for your desktop."
         self.assertTrue(on_topic(coverage("Как скачать джаву для компьютера?", "https://www.java.com/en/download/", "Java",
                                           java)))
@@ -1238,12 +1241,12 @@ class TextTests(unittest.TestCase):
         self.assertFalse(on_topic(self._coverage("Что нового в питоне 3.14 в 2026 году?", whatsnew,
                                                  "What's New In Python 3.15", text)))
         self.assertFalse(on_topic(self._coverage("Что нового в Python 2025?", whatsnew, "What's New In Python 3.15", text)))
-        # "Mac" is "macOS" as a page writes it. («мак» is not a name, so it is not looked for on python.org at all: the
-        # Windows page takes «на мак» too, a known miss; see test_mac_and_node_review13.)
+        # "Mac" is "macOS" as a page writes it. («мак» is not a name, so the question has another content word and its
+        # pages are judged as on any other site, review #16: a known miss; see test_mac_and_node_review13.)
         mac = "https://www.python.org/downloads/macos/"
         releases = "Python 3.15.2 for macOS. Download macOS 64-bit universal2 installer. " * 3
-        for q in ("Как скачать питон на Mac?", "Как скачать питон на мак?"):
-            self.assertEqual(self._coverage(q, mac, "Python Releases for macOS", releases), 1.0, q)
+        self.assertEqual(self._coverage("Как скачать питон на Mac?", mac, "Python Releases for macOS", releases), 1.0)
+        self._falls_back("Как скачать питон на мак?", mac, "Python Releases for macOS", releases)
         self.assertFalse(on_topic(self._coverage("Как скачать питон на Mac?", "https://www.python.org/downloads/windows/",
                                                  "Python Releases for Windows", "Python 3.15.2 for Windows. " * 3)))
         self.assertFalse(on_topic(self._coverage("Is Python available for Mac?", "https://www.python.org/x",
@@ -1287,8 +1290,8 @@ class TextTests(unittest.TestCase):
                 ("Характеристики Toyota Camry 2024 года", "https://www.toyota.com/camry/features",
                  "2025 Toyota Camry Features", "2024 Toyota Camry Features")):
             self.assertFalse(on_topic(self._coverage(q, url, wrong, (wrong + ". ") * 3)), (q, wrong))
-            if url in ("https://kotlinlang.org/docs/whatsnew.html", "https://unity.com/releases/editor/whats-new",
-                       "https://unity.com/releases/urp"):  # the thing's release pages
+            # the thing's release pages («включить URP», to turn URP on, is about more than the release: review #16)
+            if url in ("https://kotlinlang.org/docs/whatsnew.html", "https://unity.com/releases/editor/whats-new"):
                 self.assertTrue(on_topic(self._coverage(q, url, right, (right + ". ") * 3)), (q, right))
             else:
                 self._falls_back(q, url, right, (right + ". ") * 3)
@@ -1342,7 +1345,8 @@ class TextTests(unittest.TestCase):
                                                  "Install Python on Windows", "Install Python on a Windows machine. " * 3)))
         self.assertFalse(on_topic(self._coverage("Is Python available for Mac?", "https://example.com/python",
                                                  "Python on a Big Machine", "Python on a big machine. Macro tips. " * 3)))
-        # «мак» is a poppy: not on the list of names, so not looked for (a known miss on python.org's Windows page).
+        # «мак» is a poppy: not on the list of names, so «на мак» is another content word (a known miss: python.org's
+        # release pages are judged by the question's words, review #16).
         self.assertIsNone(_cyrillic_name("мак"))
         self.assertIsNone(_cyrillic_name("маке"))
         # «ноды» are nodes (review #13): Node.js's own pages do not answer about a blockchain's or Blender's nodes.
@@ -1571,6 +1575,91 @@ class TextTests(unittest.TestCase):
                  "Issue 12345: Installer fails on Windows - Python tracker", "Installer fails on Windows. Python ")):
             self._falls_back(q, url, title, text * 3)
             self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), q)
+
+    def test_round16_only_pure_release_questions(self):
+        win = "https://www.python.org/downloads/windows/"
+        installers = "Python 3.14.0 Download Windows installer (64-bit). Stable Releases. "
+        desktop = "https://ubuntu.com/download/desktop"
+        ubuntu = "Ubuntu 24.04.1 LTS desktop image. Download the latest LTS version of Ubuntu for desktop PCs. "
+        # R1: a question with another content word than the thing's name, its numbers and the words it asks with is
+        # judged by its words, as on any other site.
+        for q, url, title, text in (
+                ("Как обновить андроид на телефоне", "https://developer.android.com/studio/install",
+                 "Install Android Studio | Android Developers", "Download Android Studio and install it. "),
+                ("Как скачать драйвер видеокарты интел",
+                 "https://www.intel.com/content/www/us/en/download/15084/intel-ethernet-adapter-complete-driver-pack.html",
+                 "Intel® Ethernet Adapter Complete Driver Pack", "This download installs Intel Ethernet adapter drivers. "),
+                ("Как скачать убунту 24.04 сервер", desktop, "Download Ubuntu Desktop | Ubuntu", ubuntu),
+                ("Как скачать убунту сервер", desktop, "Download Ubuntu Desktop | Ubuntu", ubuntu),
+                ("Как установить моды на майнкрафт", "https://www.minecraft.net/en-us/download",
+                 "Download Minecraft for Windows, Mac and Linux | Minecraft", "Download the Minecraft Launcher. "),
+                ("Как установить библиотеку в питон", "https://www.python.org/downloads/", "Download Python | Python.org",
+                 "Download the latest version for Windows. Python 3.14.0. "),
+                ("Как установить шрифты в убунту", desktop, "Download Ubuntu Desktop | Ubuntu", ubuntu),
+                ("Как установить пароль в телеграм", "https://desktop.telegram.org/changelog", "Telegram Desktop changelog",
+                 "Telegram Desktop 5.6: new features, bug fixes, passcode improvements. "),
+                ("Unity如何发布到安卓", "https://unity.com/releases/editor/whats-new/6000.0.25",
+                 "What's new in Unity 6000.0.25", "Unity 6000.0.25f1 release notes. Fixes for Android build. "),
+                ("如何把Python包发布到PyPI", "https://docs.python.org/3/installing/index.html",
+                 "Installing Python Modules — Python 3.14.0 documentation", "pip is the preferred installer program. "),
+                # R2: the title's one-digit numbers are versions too.
+                ("Что нового в юнити 2022", "https://unity.com/releases/unity-6", "Unity 6 | Unity",
+                 "Unity 6 is the fastest version of Unity yet. Compared to Unity 2022.3 LTS, rendering is faster. "),
+                ("Что нового в PHP 7", "https://www.php.net/ChangeLog-8.php", "PHP: PHP 8 ChangeLog",
+                 "Version 8.0.0. Removed deprecated PHP 7.4 functions. "),
+                ("Что нового в PHP 8", "https://www.php.net/ChangeLog-7.php", "PHP: PHP 7 ChangeLog",
+                 "Version 7.4.33. Fixed bug. PHP 8.0 migration notes. "),
+                ("Как установить Qt 5", "https://www.qt.io/download-qt-installer-oss", "Download Qt 6 | Qt",
+                 "Qt 6.8 online installer. Qt 5.15 LTS is available for commercial users. "),
+                # R3: naming the wide maker itself does not make its every page the thing's.
+                ("Как скачать мозиллу", "https://www.mozilla.org/en-US/products/vpn/download/", "Download Mozilla VPN",
+                 "Mozilla VPN protects your devices. Download the Mozilla VPN app. "),
+                ("Как обновить Mozilla", "https://www.mozilla.org/en-US/products/vpn/download/", "Download Mozilla VPN",
+                 "Mozilla VPN protects your devices. Download the Mozilla VPN app. "),
+                # R4: an uninstall question, in every language.
+                ("Pythonをアンインストールする方法", win, "Python Releases for Windows | Python.org", installers),
+                ("Python 설치 제거 방법", win, "Python Releases for Windows | Python.org", installers),
+                ("如何卸载Python", win, "Python Releases for Windows | Python.org", installers),
+                ("Как удалить питон", win, "Python Releases for Windows | Python.org", installers),
+                ("Как деинсталлировать питон", win, "Python Releases for Windows | Python.org", installers),
+                ("Як видалити пайтон", win, "Python Releases for Windows | Python.org", installers)):
+            self._falls_back(q, url, title, text * 3)
+            self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), q)
+        for q in ("Pythonをアンインストールする方法", "Python 설치 제거 방법", "Python 설치 삭제", "如何卸载Python",
+                  "Как удалить питон", "Как деинсталлировать питон", "Як видалити пайтон", "How to uninstall Python 3.14",
+                  "如何把Python包发布到PyPI"):
+            self.assertFalse(_release_question(q), q)
+        # The motivating questions stay on-topic on the thing's release page.
+        for q, url, title, text in (
+                ("Какая последняя версия питона?", "https://www.python.org/downloads/", "Download Python | Python.org",
+                 "Download the latest version for Windows. Python 3.14.0. "),
+                ("Как скачать питон на виндовс", win, "Python Releases for Windows | Python.org", installers),
+                ("Когда вышел питон 3.14", "https://www.python.org/downloads/release/python-3140/",
+                 "Python Release Python 3.14.0", "Python 3.14.0 is the newest major release. "),
+                ("Что нового в питоне 3.13", "https://docs.python.org/3/whatsnew/3.13.html", "What's New In Python 3.13",
+                 "What's New In Python 3.13. New features. "),
+                ("Как скачать джаву для компьютера", "https://www.java.com/en/download/", "Download Java",
+                 "Java 8 Update 431. Download Java for your desktop. "),
+                ("Pythonをインストールする方法", win, "Python Releases for Windows | Python.org", installers),
+                ("Python 설치하는 방법", win, "Python Releases for Windows | Python.org", installers),
+                ("파이썬 최신 버전 Python", "https://www.python.org/downloads/", "Download Python | Python.org",
+                 "Download the latest version for Windows. Python 3.14.0. "),
+                ("Python 3.14 有什么新功能", "https://docs.python.org/3/whatsnew/3.14.html", "What's New In Python 3.14",
+                 "What's new in Python 3.14. New features. "),
+                ("Что нового в Unity 6", "https://unity.com/releases/unity-6", "Unity 6 | Unity",
+                 "Unity 6 is the fastest version of Unity yet. "),
+                ("Как установить голанг", "https://go.dev/doc/install", "Download and install - The Go Programming Language",
+                 "Download and install Go quickly. Go 1.23.4 "),
+                ("Какая последняя версия фаерфокса", "https://www.mozilla.org/en-US/firefox/releases/", "Firefox Releases",
+                 "Firefox 146.0 release notes. Firefox "),
+                # Accepted: the question names no platform, so Firefox for Android's notes answer it as well.
+                ("Что нового в фаерфокс 132", "https://www.mozilla.org/en-US/firefox/android/132.0/releasenotes/",
+                 "Firefox for Android 132.0, See All New Features, Updates and Fixes",
+                 "Firefox for Android version 132.0 release notes. New features and fixes. ")):
+            self.assertTrue(on_topic(self._coverage(q, url, title, text * 3)), q)
+        self.assertEqual(_named_site([["нового"], ["unity"], ["2022"]], [1, 2], {}, "https://unity.com/releases/unity-6",
+                                     set(), {"2022"}, _version_numbers("Unity 6 | Unity", set()), {"unity", "2022.3"}),
+                         None)
 
     def test_release_question_and_numbers(self):
         for q in ("Какая последняя версия питона?", "Как установить питон на виндовс", "Как переустановить виндовс",

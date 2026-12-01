@@ -76,26 +76,35 @@ dictionary would fix; one is GitHub's help page for «Как удалить ре
 own site, see below).
 
 A question in a non-Latin script (Russian, Ukrainian, Japanese, Chinese, Korean, Greek...) is matched against an English
-page only when the question is about a version, a release, what is new, a download, an install or an update of a
-program (`_release_question`) and the page is that program's own release page (`_named_site`): python.org/downloads/
+page only when the question is about nothing but a version, a release, what is new, a download, an install or an
+update of a program (`_release_question`, `_release_terms`) and the page is that program's own release page (`_named_site`): python.org/downloads/
 for «Какая последняя версия питона?», python.org/downloads/windows/ for «Как установить питон на виндовс». The page is
 then checked for the question's names, as the page writes them, and its numbers only, since it cannot contain the
 question's own words. Whether a question is in a non-Latin script is decided as for the search region (most of its
 letters, or its function words: «Как настроить nginx reverse proxy» is Russian); an English question with one foreign
-word ("Python Москва meetup 2026") is judged by all its words. The program is named in Latin letters or, for Russian
+word ("Python Москва meetup 2026") is judged by all its words. "Nothing but" is literal: apart from the program's
+name(s), the words a release question asks with (как, где, какая, последняя, новая, что нового, когда, вышел, версия,
+скачать, установить, обновить, для, на, в; their Ukrainian and Greek forms; 最新, バージョン, インストール, 方法, 版本,
+安装, 버전, 설치, 방법), version numbers, years and stopwords, the question has no other word. Any other word (сервер,
+драйвер, видеокарты, телефоне, моды, шрифты, пароль, пакет, 安卓) is what the question is about, which the release page
+does not answer, so «Как установить моды на майнкрафт» or «Как скачать убунту сервер» is judged as on any other site
+(review #16). A question about removing the program (удалить, деинсталлировать, видалити, アンインストール, 설치 제거,
+卸载) is never one; 发布 (also to publish or deploy) is no release word. The program is named in Latin letters or, for Russian
 and Ukrainian, through a short list of about 80 names written in Cyrillic (`_CYRILLIC_NAME_TABLE`: «питона»,
 «пайтоні», «джаву», «джанго», with the thing's other sites such as rust-lang.org or nodejs.org), in their singular case
 forms. It is a list, not a rule: comparing any Cyrillic word with the site's name by sound took ordinary words for
 names (код / code.org, правда / pravda.sk, сигнал / signal.org), and names that are mostly everyday words (опера, хром,
 зум, свифт, федора, докер) are not on it. A product's maker's site does not count as the product's (apple.com for
 айфон, microsoft.com for віндовс); a maker whose site is mostly about the one product (mozilla.org for фаерфокс,
-openai.com for чатгпт, epicgames.com for фортнайт) counts only on pages whose path names the product. A site name of
+openai.com for чатгпт, epicgames.com for фортнайт) counts only on pages whose path names the product, also when the
+question names the maker itself («мозиллу» does not take Mozilla VPN's download page). A site name of
 one or two letters counts only on its known domain (go.dev, mi.com: not go.com or comune.mi.it). A platform of other
 people's pages (GitHub, Wikipedia, YouTube, Reddit, Steam, Discord, a store, a portal) is never a thing's own site; a
 forum, a mailing list or a bug tracker (discuss.*, discourse.*, mail.*, bugs.*, bugzilla.*, …/t5/…) and a blog post, a
 store, a marketplace, an app directory or a press release are never its release page. The page must have every
 version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K" or "на PC", nor a year
-given as a date, «в 2026 году»), in its title when the title has numbers; with another name or number to test, the
+given as a date, «в 2026 году»), in its title when the title has numbers, read as the question's numbers are, one
+digit too ("Unity 6" does not answer «Что нового в юнити 2022», "PHP 8 ChangeLog" not «Что нового в PHP 7»); with another name or number to test, the
 thing's own name is required but not counted («Как установить Python в Docker на Windows» needs Docker). Otherwise the
 page is judged by the question's words, as on any other site.
 
@@ -103,7 +112,12 @@ This is the narrowed form of a wider rule (any page of the named site; a platfor
 of the question in its title; product, store and model-year pages): fifteen review rounds each found a new kind of
 wrong page that rule made on-topic (titles in Title Case on a platform, store and marketplace pages, a maker's other
 products, Cyrillic model numbers such as «а54», model years, bug trackers), and patching each kind did not converge.
-Known misses: «мак» (a poppy) is not a name, so python.org's Windows page also takes «Как скачать питон на мак?»; a
+Known misses: «мак» (a poppy) is not a name, so «Как скачать питон на мак?» is judged as before (python.org's macOS
+page is not taken); a question that names no platform takes another platform's release notes of the thing («Что
+нового в фаерфокс 132» and Firefox for Android 132's; «Что нового в андроид 14» and Android Studio's release notes,
+which name Android 14), and a second name in the text of the thing's other release page counts («Как установить
+питон на линукс» and python.org's Windows page, which mentions Linux), as the same question in Latin letters always
+did; a
 few names on the list are everyday words too («питон», the snake; «раст», also the game; «котлин»; «нода», IT slang
 for a cluster's node; «ноды» is left out, mostly the plural); a name in the plural is not matched; katakana names
 (パイソン) are not matched to Latin ones; other English pages for such a question are still skipped as off-topic.
