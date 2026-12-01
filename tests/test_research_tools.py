@@ -1448,7 +1448,8 @@ class TextTests(unittest.TestCase):
                     "https://bugs.python.org/issue1/download", "https://community.intel.com/t5/Download-Center/x/td-p/1",
                     "https://mail.python.org/archives/list/python-announce-list@python.org/thread/download/"):
             self.assertFalse(_release_page(url), url)
-        self.assertTrue(_release_page("https://docs.ubuntu.com/install"))
+        self.assertTrue(_release_page("https://ubuntu.com/download/desktop"))
+        self.assertFalse(_release_page("https://docs.ubuntu.com/install"))   # install pages: the site's own host only (review #17)
         hub = "https://discourse.ubuntu.com/t/x/12345"
         self._wrong_and_right((
             ("Как поменять обои в убунту", hub, "Ubuntu Pro renewal fails - Support and Help - Ubuntu Community Hub",
@@ -1586,6 +1587,15 @@ class TextTests(unittest.TestCase):
                                                 "What's New In Python 3.15 — Python 3.15.0 documentation",
                                                 text.replace("3.14", "3.15"))))
 
+    def test_round17_install_pages_on_the_sites_own_host_only(self):
+        text = "Installing Python Modules. As a popular open source development project, Python has an active community. " * 3
+        for url, title in [("https://docs.python.org/3/installing/index.html", "Installing Python Modules — Python 3.14.0 documentation"),
+                           ("https://packaging.python.org/en/latest/tutorials/installing-packages/", "Installing Packages - Python Packaging User Guide"),
+                           ("https://devguide.python.org/getting-started/setup-building/", "Setup and building - Python Developer's Guide")]:
+            self._falls_back("Как установить питон", url, title, text)
+        self.assertTrue(_release_page("https://go.dev/doc/install"))
+        self.assertTrue(_release_page("https://www.rust-lang.org/tools/install"))
+
     def test_round16_only_pure_release_questions(self):
         win = "https://www.python.org/downloads/windows/"
         installers = "Python 3.14.0 Download Windows installer (64-bit). Stable Releases. "
@@ -1690,7 +1700,7 @@ class TextTests(unittest.TestCase):
         for url in ("https://www.python.org/downloads/", "https://www.python.org/downloads/release/python-3140/",
                     "https://docs.python.org/3/whatsnew/3.14.html", "https://go.dev/doc/install", "https://kubernetes.io/releases/",
                     "https://releases.ubuntu.com/24.04/", "https://downloads.raspberrypi.com/raspios_lite_armhf/",
-                    "https://www.mozilla.org/en-US/firefox/releases/", "https://docs.docker.com/get-started/",
+                    "https://www.mozilla.org/en-US/firefox/releases/", "https://www.docker.com/get-started/",
                     "https://unity.com/releases/editor/whats-new", "https://kotlinlang.org/docs/whatsnew.html"):
             self.assertTrue(_release_page(url), url)
 

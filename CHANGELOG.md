@@ -54,7 +54,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   whose path names the product, also when the question names the maker itself, «Как скачать мозиллу»), never a platform of other people's pages (GitHub, YouTube,
   Wikipedia, Reddit, Steam, Discord...), a forum, a mailing list or a bug tracker; (d) it is a releases, downloads,
   changelog, release notes, what's new, install or getting-started page (by its path, or a downloads./releases.
-  subdomain), not a blog post, a store, a marketplace, an app directory, a press release or any other page of the
+  subdomain; an install page on the site's own host only, not docs.python.org's "Installing Python Modules"), not a blog post, a store, a marketplace, an app directory, a press release or any other page of the
   site; (e) it has every version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K",
   nor a year given as a date, «в 2026 году»), in its title when the title has numbers, one-digit ones too (python.org's
   3.12.0 release page does not answer «Что нового в питон 3.14», "Unity 6" not «Что нового в юнити 2022»). The thing's own name is then required, not counted, when the

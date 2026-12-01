@@ -101,7 +101,7 @@ question names the maker itself («мозиллу» does not take Mozilla VPN's 
 one or two letters counts only on its known domain (go.dev, mi.com: not go.com or comune.mi.it). A platform of other
 people's pages (GitHub, Wikipedia, YouTube, Reddit, Steam, Discord, a store, a portal) is never a thing's own site; a
 forum, a mailing list or a bug tracker (discuss.*, discourse.*, mail.*, bugs.*, bugzilla.*, …/t5/…) and a blog post, a
-store, a marketplace, an app directory or a press release are never its release page. The page must have every
+store, a marketplace, an app directory or a press release are never its release page, and an install page counts on the site's own host only (not docs.python.org/3/installing/, "Installing Python Modules"); a title's numbers are read before the site's suffix ("What's New In Python 3.14 — Python 3.15.0 documentation" is about 3.14). The page must have every
 version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K" or "на PC", nor a year
 given as a date, «в 2026 году»), in its title when the title has numbers, read as the question's numbers are, one
 digit too ("Unity 6" does not answer «Что нового в юнити 2022», "PHP 8 ChangeLog" not «Что нового в PHP 7»); with another name or number to test, the

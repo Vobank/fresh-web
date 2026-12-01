@@ -1210,7 +1210,11 @@ def _release_page(url: str) -> bool:
     if (subdomains & (_FORUM_SUBDOMAINS | _NOT_RELEASE_SUBDOMAINS) or _FORUM_PATH.search(path)
             or _PRESS_PATH.search(path) or _NOT_RELEASE_PATH.search(path)):
         return False
-    return bool(subdomains & _RELEASE_SUBDOMAINS or _RELEASE_PATH.search(path) or _INSTALL_PATH.search(path))
+    # An install page counts on the site's own host only: docs.python.org/3/installing/ is "Installing Python Modules",
+    # packaging.python.org and devguide.python.org install other things (review #17).
+    main_host = not (subdomains - {"www"} - _RELEASE_SUBDOMAINS)
+    return bool(subdomains & _RELEASE_SUBDOMAINS or _RELEASE_PATH.search(path)
+                or (main_host and _INSTALL_PATH.search(path)))
 
 
 def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int, _CyrillicName], url: str,
