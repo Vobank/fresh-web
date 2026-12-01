@@ -611,7 +611,7 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
         parts += [set(tokens[(src.index, pos)]) for pos in range(len(raw[src.index]))]
         if cyrillic and _other_script(scripts, parts):
             named = _named_site(groups, anchors, cyrillic, src.page.final_url or src.result.url, dates, numbers,
-                                _version_numbers(title_text, set()), set().union(*parts))
+                                _version_numbers(_title_subject(title_text), set()), set().union(*parts))
             if named:
                 query = q_terms + [cyrillic[i][0] for i in named[0] + named[2] if i in cyrillic]
         for pos, passage in enumerate(raw[src.index]):
@@ -835,7 +835,7 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
             # "Pythonの最新バージョン"), only the question's names, as the page writes them ("python"), and its numbers
             # are looked for.
             named = _named_site(groups, anchors, cyrillic, s.page.final_url or s.result.url, dates, numbers,
-                                _version_numbers(title_text, set()), set().union(title, *passages))
+                                _version_numbers(_title_subject(title_text), set()), set().union(title, *passages))
             if named:
                 tested, page_groups, required = named
                 site_only = True
@@ -1264,6 +1264,16 @@ def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int,
 _URL_PATH_SPLIT = re.compile(r"[\W_]+")
 # A number of one digit in a question ("PHP 8", "Python 3"): not a question term (tokenize), still a version.
 _DIGIT = re.compile(r"(?<![\w.,])\d(?![\w,]|\.\d)")
+
+
+# The part of a page title before the site's suffix: "What's New In Python 3.14 — Python 3.15.0 documentation" is about
+# 3.14, not about the docs version every page of the site carries (review #17).
+_TITLE_SUFFIX = re.compile(r"\s+[—–|·•]\s+|\s+-\s+")
+
+
+def _title_subject(title: str) -> str:
+    """*title* up to its first spaced separator (— – | · • -): the page's own subject, without the site's suffix."""
+    return _TITLE_SUFFIX.split(title, 1)[0]
 
 
 def _version_numbers(question: str, dates: Set[str]) -> Set[str]:

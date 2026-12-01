@@ -1576,6 +1576,16 @@ class TextTests(unittest.TestCase):
             self._falls_back(q, url, title, text * 3)
             self.assertFalse(on_topic(self._coverage(q, url, title, text * 3)), q)
 
+    def test_round17_title_numbers_before_the_site_suffix(self):
+        # the docs version every docs.python.org title carries is not the page's subject
+        url = "https://docs.python.org/3/whatsnew/3.14.html"
+        text = "What's New In Python 3.14. This article explains the new features in Python 3.14. " * 3
+        self._falls_back("Что нового в питоне 3.15?", url, "What's New In Python 3.14 — Python 3.15.0 documentation", text)
+        right = "https://docs.python.org/3/whatsnew/3.15.html"
+        self.assertTrue(on_topic(self._coverage("Что нового в питоне 3.15?", right,
+                                                "What's New In Python 3.15 — Python 3.15.0 documentation",
+                                                text.replace("3.14", "3.15"))))
+
     def test_round16_only_pure_release_questions(self):
         win = "https://www.python.org/downloads/windows/"
         installers = "Python 3.14.0 Download Windows installer (64-bit). Stable Releases. "
