@@ -1596,6 +1596,15 @@ class TextTests(unittest.TestCase):
         self.assertTrue(_release_page("https://go.dev/doc/install"))
         self.assertTrue(_release_page("https://www.rust-lang.org/tools/install"))
 
+    def test_round17_other_projects_on_subdomains(self):
+        for url in ("https://kafka.apache.org/downloads", "https://tomcat.apache.org/download-11.cgi",
+                    "https://jdbc.postgresql.org/download/", "https://unit.nginx.org/installation/",
+                    "https://developer.nvidia.com/nsight-systems/get-started"):
+            self.assertFalse(_release_page(url), url)
+        for url in ("https://www.postgresql.org/download/", "https://consumer.huawei.com/en/support/downloads/",
+                    "https://doc.rust-lang.org/stable/releases.html", "https://desktop.telegram.org/changelog"):
+            self.assertTrue(_release_page(url), url)
+
     def test_round16_only_pure_release_questions(self):
         win = "https://www.python.org/downloads/windows/"
         installers = "Python 3.14.0 Download Windows installer (64-bit). Stable Releases. "

@@ -1188,6 +1188,8 @@ _FORUM_PATH = re.compile(r"/(?:community/posts|forums?|t5|questions)/", re.IGNOR
 # says (store.example.com/…/download, example.com/apps/…/install).
 _INSTALL_PATH = re.compile(r"/(?:install(?:ation|ing)?|getting-started|get-started)(?=[/._-]|$)", re.IGNORECASE)
 _RELEASE_SUBDOMAINS = frozenset("download downloads release releases".split())
+# Generic subdomains of a site's own pages (consumer.huawei.com, support.apple.com, docs.python.org): not another project.
+_OWN_HOSTS = frozenset("www doc docs support consumer get desktop".split())
 _NOT_RELEASE_PATH = re.compile(r"/(?:blog|store|shop|marketplace|apps?)(?=[/._-]|$)", re.IGNORECASE)
 _NOT_RELEASE_SUBDOMAINS = frozenset("blog store shop marketplace apps appgallery assetstore addons".split())
 
@@ -1210,10 +1212,12 @@ def _release_page(url: str) -> bool:
     if (subdomains & (_FORUM_SUBDOMAINS | _NOT_RELEASE_SUBDOMAINS) or _FORUM_PATH.search(path)
             or _PRESS_PATH.search(path) or _NOT_RELEASE_PATH.search(path)):
         return False
-    # An install page counts on the site's own host only: docs.python.org/3/installing/ is "Installing Python Modules",
-    # packaging.python.org and devguide.python.org install other things (review #17).
+    # Only the site's own host (and its generic parts, _OWN_HOSTS, for release pages) is the thing's: another subdomain is another project of
+    # the site (kafka.apache.org, jdbc.postgresql.org, developer.nvidia.com), and an install page under docs. installs
+    # something else (docs.python.org/3/installing/ is "Installing Python Modules"; review #17).
     main_host = not (subdomains - {"www"} - _RELEASE_SUBDOMAINS)
-    return bool(subdomains & _RELEASE_SUBDOMAINS or _RELEASE_PATH.search(path)
+    docs_host = not (subdomains - _OWN_HOSTS - _RELEASE_SUBDOMAINS)
+    return bool(subdomains & _RELEASE_SUBDOMAINS or (docs_host and _RELEASE_PATH.search(path))
                 or (main_host and _INSTALL_PATH.search(path)))
 
 
