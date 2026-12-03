@@ -97,6 +97,38 @@ class LoaderTests(unittest.TestCase):
         self.assertEqual(prof.values, {})
         self.assertTrue(any("symbolic link" in n for n in prof.notes), prof.notes)
 
+    def test_review_strictness(self):
+        # Non-ASCII keys never map to a variable ("allow_ſecrets".upper() is "ALLOW_SECRETS")
+        self.write("[fresh-web]\nallow_ſrivate = 1\nregion = de-DE\n")
+        prof = self.load()
+        self.assertEqual(prof.values, {"FW_REGION": "de-DE"})
+        # inline comments; section names in any case; a key ends at the first "=" or ":" (line numbers too)
+        self.write("[FRESH-WEB]\nregion = de-DE   # German\nrender: off ; no JS\n[fresh-web]\nallow_private: a=b\n")
+        prof = self.load()
+        self.assertEqual(prof.values, {"FW_REGION": "de-DE", "FW_RENDER": "off", "FW_ALLOW_PRIVATE": "a=b"})
+        self.assertEqual(prof.sources["FW_ALLOW_PRIVATE"], "vobank.conf:5")
+        # a defaults section would apply to every product: the file is refused
+        self.write("[\x00defaults]\nallow_private = 1\n[fresh-web]\n")
+        prof = self.load()
+        self.assertEqual(prof.values, {})
+        self.assertTrue(any("defaults section" in n for n in prof.notes), prof.notes)
+        # a relative CLAUDE_CONFIG_DIR would make the current folder (a repository) the profile's place
+        self.assertIsNone(vobank_conf.profile_path({"CLAUDE_CONFIG_DIR": "."}))
+        prof = vobank_conf.load("fresh-web", "FW_", KNOWN, WEAK, {"CLAUDE_CONFIG_DIR": "cfg"})
+        self.assertEqual(prof.values, {})
+        self.assertTrue(any("relative" in n for n in prof.notes), prof.notes)
+        # a directory in the file's place is not read
+        (self.dir / "vobank.conf").unlink()
+        (self.dir / "vobank.conf").mkdir()
+        prof = self.load()
+        self.assertEqual(prof.values, {})
+        self.assertTrue(prof.notes, "a directory named vobank.conf gets a note")
+
+    def test_what_the_file_decides_excludes_the_environment(self):
+        self.write("[fresh-web]\nregion = de-DE\nrender = off\n")
+        prof = self.load()
+        self.assertEqual(prof.from_file({"FW_RENDER": "auto"}), {"FW_REGION": "vobank.conf:2"})
+
     @unittest.skipIf(sys.platform.startswith("win"), "POSIX permissions")
     def test_weakening_keys_need_a_file_only_the_user_can_write(self):
         p = self.write("[fresh-web]\nallow_private = 1\nregion = de-DE\n")
@@ -130,6 +162,23 @@ class ConfigTests(unittest.TestCase):
             self.assertIn("FRESH_WEB_REGION (vobank.conf:2)", text)
             self.assertIn("profile note:", text)
             self.assertIn("WEAKENED: FRESH_WEB_ALLOW_PRIVATE (from vobank.conf:4)", text)
+
+    def test_every_profile_key_can_be_set_and_env_names_the_true_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {"CLAUDE_CONFIG_DIR": d}
+            keys = sorted(k[len("FRESH_WEB_"):].lower() for k in PROFILE_KEYS)
+            Path(d, "vobank.conf").write_text("[fresh-web]\n" + "".join(f"{k} = 1\n" for k in keys), encoding="utf-8")
+            prof = vobank_conf.load("fresh-web", "FRESH_WEB_", PROFILE_KEYS, PROFILE_WEAKENING, env)
+            self.assertEqual(set(prof.values), set(PROFILE_KEYS), prof.notes)
+            # the environment overrides allow_private: the doctor must not blame the file
+            c = Config.from_env({"FRESH_WEB_ALLOW_PRIVATE": "1"}, prof)
+            self.assertNotIn("FRESH_WEB_ALLOW_PRIVATE", dict(c.profile_sources))
+            from fresh_web.__main__ import _print_profile
+            out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+            with contextlib.redirect_stdout(out):
+                _print_profile(c)
+            out.flush()
+            self.assertIn("WEAKENED: FRESH_WEB_ALLOW_PRIVATE (from the environment)", out.buffer.getvalue().decode())
 
     def test_tests_and_explicit_env_read_no_profile(self):
         c = Config.from_env({"CLAUDE_CONFIG_DIR": "/nonexistent"})
