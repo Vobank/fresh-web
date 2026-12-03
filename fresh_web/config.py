@@ -152,6 +152,7 @@ class Config:
             if profile is None:
                 profile = vobank_conf.load("fresh-web", "FRESH_WEB_", PROFILE_KEYS, PROFILE_WEAKENING, env)
         prof = profile or vobank_conf.Profile()
+        own = prof.from_file(env)  # what the file decides: an environment variable that is set always wins
         env = prof.merged(env)
         cache_dir_raw = env.get("FRESH_WEB_CACHE_DIR", "").strip()
         region, region_auto, region_note = parse_region(env.get("FRESH_WEB_REGION", ""))
@@ -184,7 +185,7 @@ class Config:
             browser=env.get("FRESH_WEB_BROWSER", "").strip().strip('"'),
             render_max_mem_mb=_render_mem(env),
             profile_path=str(prof.path or ""),
-            profile_sources=tuple((k, prof.sources[k]) for k in sorted(prof.sources) if k in prof.values),
+            profile_sources=tuple(sorted(own.items())),
             profile_notes=tuple(prof.notes),
         )
 
