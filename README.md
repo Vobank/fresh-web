@@ -176,8 +176,8 @@ region = de-DE
 render = off
 ```
 
-An environment variable always wins over the file. API keys stay in the environment (a key that looks like a secret is
-ignored). Settings that can weaken safety (`allow_private`, `robots`, `flag_injection`, `browser`, `searxng_url`) are
+An environment variable always wins over the file. Section names ignore case; `#` and `;` start a comment. API keys stay
+in the environment (the file never sets them). A relative `CLAUDE_CONFIG_DIR` reads no profile. Settings that can weaken safety (`allow_private`, `robots`, `flag_injection`, `browser`, `searxng_url`) are
 taken from the file only when no other user can write it (POSIX; on Windows there is no such check). `fresh-web doctor`
 shows what the file set, with its line, what it ignored and why, and every weakened setting with its source.
 
