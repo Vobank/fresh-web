@@ -1218,6 +1218,18 @@ class TextTests(unittest.TestCase):
         self.assertIsNone(_named_site([["кэш"], ["firefox"]], [1], {}, "https://www.example.org/firefox"))
         self.assertIsNone(_named_site([["версия"], ["windows"]], [1], {}, "https://www.microsoft.com/windows"))
 
+    def test_dotted_names_name_their_site_review18(self):
+        # "Node.js" is the term "node.j", nodejs.org's name "nodej": the dot must not hide the thing's own site.
+        download = "Download Node.js the way you want. Node.js v24.1.0 (Current). " * 3
+        for q in ("Какая последняя версия Node.js?", "Як завантажити Node.js?", "Node.js 最新バージョン"):
+            self.assertEqual(self._coverage(q, "https://nodejs.org/en/download", "Node.js — Download Node.js®", download),
+                             1.0, q)
+        # Vue.js and Next.js name their sites the same way (vuejs.org, nextjs.org); their install pages are a separate,
+        # known miss: /guide/quick-start is not an install path, and nextjs.org/docs/app/… reads as an app directory.
+        self.assertTrue(_named_site([["установить"], ["vue.j"]], [1], {}, "https://vuejs.org/download") is not None)
+        # ...but only on its own site: another site that merely mentions it is judged by the words as before.
+        self.assertIsNone(_named_site([["версия"], ["node.j"]], [1], {}, "https://www.example.org/download"))
+
     def test_node_genitive_year_and_mac_review12(self):
         download = "Download Node.js the way you want. Node.js v24.1.0 (Current). " * 3
         for q in ("Как обновить ноду?", "Як оновити ноду?"):

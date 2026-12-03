@@ -1182,8 +1182,9 @@ _PLATFORM_SITES = frozenset("""wikipedia wikimedia wiktionary wikia fandom youtu
 _FORUM_SUBDOMAINS = frozenset("""discuss discourse forum forums community communities discussion discussions users
     internals lore mail lists bugs bugzilla issues tracker answers groups ask talk bbs""".split())
 _FORUM_PATH = re.compile(r"/(?:community/posts|forums?|t5|questions)/", re.IGNORECASE)
-# A thing's release pages besides _RELEASE_PATH: its install and getting-started pages (go.dev/doc/install,
-# docs.docker.com/get-started/) and the subdomains that serve its downloads and releases (downloads.raspberrypi.com,
+# A thing's release pages besides _RELEASE_PATH: its install and getting-started pages on the site's main host
+# (go.dev/doc/install, www.docker.com/get-started/; not under docs., see _release_page: docs.docker.com/get-started/ is
+# a known miss since review #17) and the subdomains that serve its downloads and releases (downloads.raspberrypi.com,
 # releases.ubuntu.com). Not a blog post, nor a store's, marketplace's or app directory's page, whatever else its path
 # says (store.example.com/…/download, example.com/apps/…/install).
 _INSTALL_PATH = re.compile(r"/(?:install(?:ation|ing)?|getting-started|get-started)(?=[/._-]|$)", re.IGNORECASE)
@@ -1248,8 +1249,9 @@ def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int,
     site = _site_words(url)
     if not site or _site_label(url) in _PLATFORM_SITES or not _release_page(url):
         return None
-    named = {i for i in anchors if any((t in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site) and _maker_part(url, t)
-                                       for t in groups[i])}
+    # "Node.js" is one term with its dot ("node.j"), its site's name has none ("nodej" for nodejs.org): Vue.js, Next.js
+    named = {i for i in anchors if any((t in site or t.replace(".", "") in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site)
+                                       and _maker_part(url, t) for t in groups[i])}
     named |= {i for i, (term, names) in cyrillic.items() if names & site and _maker_part(url, term)}
     if not named:
         return None

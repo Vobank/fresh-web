@@ -50,11 +50,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   вышел, для, на; 最新, バージョン, 版本, 安装, 버전, 설치, 방법...), version numbers, years and stopwords, it has no other
   word, so «Как установить моды на майнкрафт», «Как скачать убунту сервер», «Как установить пароль в телеграм»,
   «Как установить пакет в питоне?» and "Unity如何发布到安卓" are judged as before; (c) the page is on the thing's own
-  site (python.org, rust-lang.org, nodejs.org, kernel.org; on mozilla.org, openai.com and epicgames.com only a page
+  site (python.org, rust-lang.org, nodejs.org — also for "Node.js" written with its dot, likewise vuejs.org, nextjs.org —, kernel.org; on mozilla.org, openai.com and epicgames.com only a page
   whose path names the product, also when the question names the maker itself, «Как скачать мозиллу»), never a platform of other people's pages (GitHub, YouTube,
   Wikipedia, Reddit, Steam, Discord...), a forum, a mailing list or a bug tracker; (d) it is a releases, downloads,
   changelog, release notes, what's new, install or getting-started page (by its path, or a downloads./releases.
-  subdomain; an install page on the site's own host only, not docs.python.org's "Installing Python Modules"), not a blog post, a store, a marketplace, an app directory, a press release or any other page of the
+  subdomain; an install page on the site's own host only, not docs.python.org's "Installing Python Modules"; so docs.docker.com/get-started/ is a known miss, as are Vue's /guide/quick-start and nextjs.org/docs/app/…, read as an app directory), not a blog post, a store, a marketplace, an app directory, a press release or any other page of the
   site; (e) it has every version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K",
   nor a year given as a date, «в 2026 году»), in its title when the title has numbers, one-digit ones too (python.org's
   3.12.0 release page does not answer «Что нового в питон 3.14», "Unity 6" not «Что нового в юнити 2022»). The thing's own name is then required, not counted, when the
