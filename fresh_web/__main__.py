@@ -37,6 +37,24 @@ def _print(text: str) -> None:
     sys.stdout.flush()
 
 
+def _print_profile(config: Config) -> None:
+    """The family profile's part of the configuration: which variables it set (and from which line), what it ignored,
+    and every setting that weakens safety with where it came from (WEAKENED)."""
+    sources = dict(config.profile_sources)
+    if sources:
+        _print(f"profile: {config.profile_path} sets " + ", ".join(f"{k} ({v})" for k, v in sources.items()))
+    else:
+        _print(f"profile: nothing set from {config.profile_path or 'vobank.conf'} (optional; environment variables win)")
+    for note in config.profile_notes:
+        _print(f"profile note: {note}")
+    weakened = [(name, on) for name, on in (
+        ("FRESH_WEB_ALLOW_PRIVATE", config.allow_private), ("FRESH_WEB_ROBOTS", not config.respect_robots),
+        ("FRESH_WEB_FLAG_INJECTION", not config.flag_injection), ("FRESH_WEB_BROWSER", bool(config.browser)),
+        ("FRESH_WEB_SEARXNG_URL", bool(config.searxng_url))) if on]
+    for name, _ in weakened:
+        _print(f"WEAKENED: {name} (from {sources.get(name, 'the environment')})")
+
+
 def _doctor(config: Config) -> int:
     from .runtime import Runtime
 
@@ -50,6 +68,7 @@ def _doctor(config: Config) -> int:
         _print(f"cache note: {rt.cache_note}")
     _print(f"robots.txt: {'respected' if config.respect_robots else 'ignored'} · private addresses: "
            f"{'ALLOWED' if config.allow_private else 'blocked'}")
+    _print_profile(config)
     keyed = [n for n, v in (("brave", config.brave_api_key), ("tavily", config.tavily_api_key), ("searxng", config.searxng_url)) if v]
     _print(f"optional backends configured: {', '.join(keyed) or 'none'}")
     if rt.renderer is None:

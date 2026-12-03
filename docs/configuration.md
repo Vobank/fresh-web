@@ -4,6 +4,8 @@
 
 Everything is optional and read from environment variables. Out-of-range numbers are clamped to the range shown.
 For the plugin, set them in the environment Claude Code starts from; for `claude mcp add`, pass them with `-e`.
+Or put them in the family profile `~/.claude/vobank.conf`, section `[fresh-web]`, key = the name without `FRESH_WEB_` in
+lower case (rules: [README](../README.md#configuration)); an environment variable wins over the file.
 
 | Variable | Default | Range / values | Meaning |
 |---|---|---|---|
