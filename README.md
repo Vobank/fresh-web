@@ -212,6 +212,20 @@ query's region; domain-scoped searches ask one region. The cache key includes th
 
 Everything is optional and read from environment variables: timeouts, size limits, robots.txt handling, cache, region, backend allow/deny lists, optional Brave / Tavily / SearXNG backends and more. Full table with defaults and ranges: [docs/configuration.md](docs/configuration.md).
 
+The same settings can live in the Vobank family profile, `~/.claude/vobank.conf` (`$CLAUDE_CONFIG_DIR/vobank.conf`), one
+section per product; a key is the variable without `FRESH_WEB_`, in lower case:
+
+```ini
+[fresh-web]
+region = de-DE
+render = off
+```
+
+An environment variable always wins over the file. API keys stay in the environment (a key that looks like a secret is
+ignored). Settings that can weaken safety (`allow_private`, `robots`, `flag_injection`, `browser`, `searxng_url`) are
+taken from the file only when no other user can write it (POSIX; on Windows there is no such check). `fresh-web doctor`
+shows what the file set, with its line, what it ignored and why, and every weakened setting with its source.
+
 ## JavaScript pages
 
 Some sites send an empty page (`<div id="root"></div>` plus scripts) and build the content in the browser. When a

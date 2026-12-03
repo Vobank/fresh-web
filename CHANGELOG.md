@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- The Vobank family profile: `~/.claude/vobank.conf` (`$CLAUDE_CONFIG_DIR/vobank.conf`), section `[fresh-web]`, sets
+  the same options as the `FRESH_WEB_*` variables (`region = de-DE` is `FRESH_WEB_REGION`). Environment variables win;
+  secrets stay in the environment; safety-weakening keys are honoured only from a file no other user can write (POSIX);
+  a file that does not parse, is a link or is over 64 KiB is ignored as a whole. `doctor` lists what the file set (with
+  its line), what it ignored, and every WEAKENED setting with its source. The loader `fresh_web/vobank_conf.py` is
+  shared, unchanged, with the other Python products of the family.
+
 ### Fixed
 - The search circuit breaker records two blocks that arrive at the same moment (parallel backends) as two: its
   read-modify-write is locked.

@@ -9,7 +9,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import FrozenSet, Mapping, Optional, Tuple
 
-from . import __version__
+from . import __version__, vobank_conf
+
+# The variables the family profile's [fresh-web] section may set (key = name without FRESH_WEB_, lower case), and those
+# that can weaken safety (honoured only from a file no one else can write). API keys are secrets: environment only.
+PROFILE_KEYS = frozenset("FRESH_WEB_" + k for k in """TIMEOUT MAX_BYTES MAX_REDIRECTS ALLOW_PRIVATE ROBOTS CACHE CACHE_DIR
+    CACHE_MAX_MB READ_TTL SEARCH_TTL HOST_INTERVAL USER_AGENT REGION WIKI_LANG BACKENDS DISABLE_BACKENDS SEARXNG_URL
+    FLAG_INJECTION LOG_LEVEL RENDER BROWSER RENDER_MAX_MEM_MB""".split())
+PROFILE_WEAKENING = frozenset({"FRESH_WEB_ALLOW_PRIVATE", "FRESH_WEB_ROBOTS", "FRESH_WEB_FLAG_INJECTION",
+                               "FRESH_WEB_BROWSER", "FRESH_WEB_SEARXNG_URL"})
 
 DEFAULT_USER_AGENT = f"fresh-web/{__version__} (+https://github.com/Vobank/fresh-web)"
 
@@ -129,10 +137,22 @@ class Config:
     render: str = "auto"  # "auto": re-render JS-only pages with a local headless browser; "off"
     browser: str = ""  # explicit browser binary (FRESH_WEB_BROWSER); empty = discover
     render_max_mem_mb: int = 2048  # commit limit of one render's process tree (Windows job); 0 = none
+    # From the family profile (vobank.conf, see vobank_conf.py): where it is, the variables it set (name, "vobank.conf:3")
+    # and what it ignored. Shown by doctor only.
+    profile_path: str = ""
+    profile_sources: Tuple[Tuple[str, str], ...] = ()
+    profile_notes: Tuple[str, ...] = ()
 
     @classmethod
-    def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Config":
-        env = dict(os.environ if env is None else env)
+    def from_env(cls, env: Optional[Mapping[str, str]] = None, profile: Optional["vobank_conf.Profile"] = None) -> "Config":
+        """The configuration from environment variables over the family profile (vobank.conf) over the defaults.
+        With *env* given (tests) the profile is read only when *profile* is given too."""
+        if env is None:
+            env = os.environ
+            if profile is None:
+                profile = vobank_conf.load("fresh-web", "FRESH_WEB_", PROFILE_KEYS, PROFILE_WEAKENING, env)
+        prof = profile or vobank_conf.Profile()
+        env = prof.merged(env)
         cache_dir_raw = env.get("FRESH_WEB_CACHE_DIR", "").strip()
         region, region_auto, region_note = parse_region(env.get("FRESH_WEB_REGION", ""))
         language_region = "en-US" if region == NO_REGION else region
@@ -163,6 +183,9 @@ class Config:
             render=_render_mode(env),
             browser=env.get("FRESH_WEB_BROWSER", "").strip().strip('"'),
             render_max_mem_mb=_render_mem(env),
+            profile_path=str(prof.path or ""),
+            profile_sources=tuple((k, prof.sources[k]) for k in sorted(prof.sources) if k in prof.values),
+            profile_notes=tuple(prof.notes),
         )
 
     @property
