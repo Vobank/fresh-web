@@ -17,7 +17,7 @@ from ..dates import find_date_in_text
 from ..htmldom import Node, parse_html
 from ..sanitize import clean, collapse_ws, truncate
 from ..urls import host_of, is_http_url
-from .base import Backend, BlockedError, SearchResult
+from .base import Backend, BackendError, BlockedError, SearchResult
 
 _OPERATORS = re.compile(r"(?<!\S)-?site:\S+|\bOR\b")
 # A result must contain at least a third of the query's content terms (and one at least): live, the pages
@@ -128,7 +128,10 @@ class BingWeb(Backend):
         html = resp.body.decode("utf-8", errors="replace")
         results = parse_bing_results(html)
         if not results:
-            if "b_algo" in html or "b_results" in html:
+            if "b_algo" in html:
+                # result items that none parse: the markup changed under us — an error to see, not an empty answer
+                raise BackendError("no parsable results (page layout may have changed)")
+            if "b_results" in html:
                 return []  # a results page with nothing in it
             # A captcha or consent page served with HTTP 200: treated as a block (the breaker rests the backend).
             raise BlockedError("no results page (captcha, block or page layout changed)")

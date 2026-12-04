@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   Chrome update"); `--find-links` / `-f` / `find-links` (also uv's in pyproject.toml) to anything but PyPI makes a
   project's Python packages private, like a custom index; an age of years in a Bing snippet ("9999 days ago") is the
   snippet's own text, never its date.
+- Bing web results whose items no longer parse report "page layout may have changed" (as DuckDuckGo does) instead of
+  an empty answer, so a markup change shows in doctor and the engine's failures.
 - The search circuit breaker records two blocks that arrive at the same moment (parallel backends) as two: its
   read-modify-write is locked.
 - DuckDuckGo region codes that are not `<country>-<language>`: `ja-JP` is sent as `jp-jp` (was `jp-ja`), `ko-KR` as

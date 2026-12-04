@@ -410,6 +410,16 @@ class BingWebTests(unittest.TestCase):
         self.assertIsNone(e.health.state("bing-web"))  # no cooldown for an empty answer
         self.assertNotIn("bing-web", {r.backend for r in out.results})
 
+    def test_a_changed_bing_layout_is_an_error_not_an_empty_answer(self):
+        # result items that no longer parse (review 19): the markup changed, which must show, as DDG's does
+        changed = b'<ol id="b_results"><li class="b_algo"><div class="new-title">Result</div></li></ol>'
+        fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, changed)})
+        with self.assertRaisesRegex(Exception, "layout may have changed"):
+            BingWeb(fetcher).search("fastapi dependency injection", "any", 10)
+        empty = b'<ol id="b_results"><li class="b_no">No results</li></ol>'
+        fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, empty)})
+        self.assertEqual(BingWeb(fetcher).search("fastapi dependency injection", "any", 10), [])
+
     def test_bing_is_not_a_native_freshness_source(self):
         self.assertFalse(BingWeb(FakeFetcher()).native_freshness)
         raw = [SearchResult("Old undated page", "https://a.test/x", backend="bing-web", rank=1)]
