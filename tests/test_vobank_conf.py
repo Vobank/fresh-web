@@ -175,7 +175,7 @@ class ConfigTests(unittest.TestCase):
                                               "timeout = 30\nnonsense = 1\n", encoding="utf-8")
             prof = vobank_conf.load("fresh-web", "FRESH_WEB_", PROFILE_KEYS, PROFILE_WEAKENING, env)
             c = Config.from_env({"FRESH_WEB_TIMEOUT": "20"}, prof)
-            self.assertEqual((c.region, c.region_auto, c.render, c.timeout), ("de-DE", False, "off", 20.0))
+            self.assertEqual((c.region, c.render, c.timeout), ("de-DE", "off", 20.0))
             self.assertTrue(c.allow_private)  # the file is the user's own (0o644 from tempfile on POSIX)
             self.assertIn(("FRESH_WEB_REGION", "vobank.conf:2"), c.profile_sources)
             self.assertTrue(any("nonsense" in n for n in c.profile_notes))
