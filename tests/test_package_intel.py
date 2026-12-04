@@ -77,6 +77,9 @@ class ParserTests(unittest.TestCase):
         got = inv(("pyproject.toml", '[project]\ndependencies = ["internal-lib>=1"]\n'
                                      '[tool.uv]\nindex = [{ url = "https://x.corp/simple" }]\n'))
         self.assertEqual(got.packages, [])
+        got = inv(("pyproject.toml", '[project]\ndependencies = ["internal-lib>=1"]\n'
+                                     '[tool.uv]\nfind-links = ["https://corp.example/wheels"]\n'))
+        self.assertEqual(got.packages, [])  # uv's find-links to a company host too (review 19)
         # pip.conf next to a lockfile, and pyproject tables, taint the whole ecosystem the same way.
         got = inv(("pip.conf", "[global]\nextra-index-url = https://private/simple\n"), ("requirements.txt", names))
         self.assertEqual(got.packages, [])

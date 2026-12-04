@@ -1942,6 +1942,11 @@ class ResearchTests(unittest.TestCase):
             rt = FakeRuntime(self.results, self.pages)
             run_research(rt, question, max_sources=1)
             self.assertEqual([k for k, _ in rt.search.calls], ["web"], question)
+        # ...while an update or a change is news ("latest Chrome update", "latest security update for Windows")
+        for question in ("latest security update for Windows", "latest Chrome update"):
+            rt = FakeRuntime(self.results, self.pages)
+            run_research(rt, question, max_sources=1)
+            self.assertEqual([k for k, _ in rt.search.calls], ["web", "news"], question)
 
         class WebFails(FakeSearch):
             def search(self, query, kind="web", freshness="any", max_results=8, include_domains=(), exclude_domains=()):

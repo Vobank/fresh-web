@@ -34,7 +34,7 @@ def bing_web_target(href: str) -> Optional[str]:
         parts = urlsplit(href)
     except ValueError:
         return None
-    host = (parts.hostname or "").lower()
+    host = (parts.hostname or "").lower().rstrip(".")
     if host == "bing.com" or host.endswith(".bing.com"):  # not dubbing.com or webbing.com
         token = parse_qs(parts.query).get("u", [""])[0]
         if not token.startswith("a1"):
@@ -59,7 +59,9 @@ def _split_date(snippet: str, now: datetime):
         return snippet, None
     m = _REL.match(head)
     if m:
-        return rest, now - int(m.group(1)) * _UNIT[m.group(2).lower()]
+        age = int(m.group(1)) * _UNIT[m.group(2).lower()]
+        # Bing writes "N days ago" for recent pages only: an age of years is a snippet's own text, not Bing's date
+        return (rest, now - age) if age <= timedelta(days=366) else (snippet, None)
     date = find_date_in_text(head)
     return (rest, date) if date else (snippet, None)
 

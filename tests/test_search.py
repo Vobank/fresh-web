@@ -376,6 +376,11 @@ class BingWebTests(unittest.TestCase):
         now = datetime(2026, 12, 4, tzinfo=timezone.utc)
         self.assertEqual(_split_date("5000000 days ago · hello", now), ("5000000 days ago · hello", None))
         self.assertEqual(_split_date("2 days ago · hello", now)[1].date().isoformat(), "2026-12-02")
+        # an age of years is the snippet's own text, never Bing's date (no planted 1999 date)
+        self.assertIsNone(_split_date("9999 days ago · hello", now)[1])
+        self.assertIsNone(_split_date("9999 weeks ago · hello", now)[1])
+        # a fully qualified host (trailing dot) is still Bing
+        self.assertEqual(bing_web_target("https://cn.bing.com./ck/a?u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy8"), "https://example.org/")
 
     def test_search_sends_market(self):
         fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, fixture_bytes("bing_web.html"))})

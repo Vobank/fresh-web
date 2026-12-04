@@ -537,7 +537,7 @@ _TOML_INDEX_TABLE = re.compile(
     r"^[ \t]*\[\[?[ \t]*(tool\.(?:uv(?:\.index|\.pip)?|poetry\.source|pdm\.source))[ \t]*\]\]?[ \t]*\r?\n"
     r"((?:[ \t]*[^\[\s][^\n]*\n|[ \t]*\n)*)", re.MULTILINE)
 # Also inside inline tables: index = [{ url = "https://x.corp/simple" }]
-_TOML_INDEX_URL = re.compile(r"(?<![\w-])(?:url|index[-_]url|extra[-_]index[-_]url)[ \t]*=[ \t]*(\S[^\n]*)$",
+_TOML_INDEX_URL = re.compile(r"(?<![\w-])(?:url|index[-_]url|extra[-_]index[-_]url|find[-_]links)[ \t]*=[ \t]*(\S[^\n]*)$",
                              re.IGNORECASE | re.MULTILINE)
 
 
@@ -560,7 +560,7 @@ def private_pypi_index(kind: str, text: str) -> bool:
         for m in _INDEX_OPTION_LINE.finditer(text):
             if not _public(m.group(1), _PUBLIC_PYPI_HOSTS):
                 return True
-    elif kind == "pyproject" and ("index" in low or "source" in low):
+    elif kind == "pyproject" and ("index" in low or "source" in low or "find" in low):
         for table in _TOML_INDEX_TABLE.finditer(text + chr(10)):
             for m in _TOML_INDEX_URL.finditer(table.group(2)):
                 if not _public(m.group(1), _PUBLIC_PYPI_HOSTS):

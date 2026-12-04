@@ -1760,7 +1760,7 @@ def run_research(
     kinds = [kind] if kind in ("web", "news", "tech") else ["web"]
     if kind == "auto" and (freshness in ("day", "week", "month")
                            or NEWSY_TIME.search(question)
-                           or (NEWSY.search(question) and not _release_question(question))):
+                           or (NEWSY.search(question) and not _LATEST_VERSION.search(question))):
         # a question about this week, today or the latest news is a news question too; "the latest version of X" is
         # not (review 19: news results competed with the thing's release page and cost a search round)
         kinds.append("news")
