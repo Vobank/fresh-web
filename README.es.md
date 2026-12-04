@@ -21,10 +21,10 @@ Requisito: Python 3.9+ en el `PATH` (`python3` o `python`; en Windows también s
 
 ```bash
 git clone https://github.com/Vobank/fresh-web
-claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
+claude mcp add fresh-web -- /path/to/fresh-web/launcher/fresh-web
 ```
 
-En Windows usa `C:\path\to\fresh-web\bin\fresh-web.cmd`. Los ajustes se pasan con `-e`, por ejemplo `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/bin/fresh-web`.
+En Windows usa `C:\path\to\fresh-web\launcher\fresh-web.cmd`. Los ajustes se pasan con `-e`, por ejemplo `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/launcher/fresh-web`.
 
 ### Otros clientes MCP
 
@@ -34,7 +34,7 @@ Sirve cualquier cliente que pueda lanzar un servidor stdio. Configuración gené
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "/path/to/fresh-web/bin/fresh-web",
+      "command": "/path/to/fresh-web/launcher/fresh-web",
       "env": { "FRESH_WEB_REGION": "auto" }
     }
   }

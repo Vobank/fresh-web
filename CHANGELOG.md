@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed (launcher folder)
+- The launchers moved from `bin/` to `launcher/` (`launcher/fresh-web`, `launcher/fresh-web.cmd`): claude.ai refuses a
+  plugin with files in `bin/` (`claude plugin validate --strict` now says so). The plugin itself starts the server
+  through `.mcp.json`, which points to the new path; a manual `claude mcp add` uses `.../launcher/fresh-web`.
+
 ### Added
 - The Vobank family profile: `~/.claude/vobank.conf` (`$CLAUDE_CONFIG_DIR/vobank.conf`), section `[fresh-web]`, sets
   the same options as the `FRESH_WEB_*` variables (`region = de-DE` is `FRESH_WEB_REGION`). Environment variables win;

@@ -39,7 +39,7 @@ class GitModeTests(unittest.TestCase):
         git = shutil.which("git")
         if not git or not (ROOT / ".git").exists():
             self.skipTest("not a git checkout")
-        out = subprocess.run([git, "ls-files", "-s", "bin/fresh-web"], cwd=str(ROOT), capture_output=True,
+        out = subprocess.run([git, "ls-files", "-s", "launcher/fresh-web"], cwd=str(ROOT), capture_output=True,
                              text=True, timeout=30)
         if out.returncode != 0 or not out.stdout.strip():
             self.skipTest("git ls-files unavailable")
@@ -64,11 +64,11 @@ class LauncherCwdTests(unittest.TestCase):
         probe = subprocess.run([sh, "-c", "command -v python3 || command -v python"], capture_output=True, timeout=30)
         if probe.returncode != 0:
             self.skipTest("sh cannot find a Python interpreter")
-        self._check([sh, str(ROOT / "bin" / "fresh-web")])
+        self._check([sh, str(ROOT / "launcher" / "fresh-web")])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows launcher")
     def test_cmd_launcher_ignores_modules_in_cwd(self):
-        self._check(["cmd", "/d", "/c", str(ROOT / "bin" / "fresh-web.cmd")])
+        self._check(["cmd", "/d", "/c", str(ROOT / "launcher" / "fresh-web.cmd")])
 
 
 if __name__ == "__main__":

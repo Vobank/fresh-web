@@ -36,13 +36,13 @@ jobs:
           set -o pipefail
           cd "$RUNNER_TEMP"
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
-            | "$GITHUB_WORKSPACE/bin/fresh-web" | tee launcher.out
+            | "$GITHUB_WORKSPACE/launcher/fresh-web" | tee launcher.out
           grep -q '"protocolVersion":"2025-06-18"' launcher.out
       - name: Windows launcher answers an MCP initialize request
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Set-Location $env:RUNNER_TEMP
-          $out = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' | & "$env:GITHUB_WORKSPACE\bin\fresh-web.cmd"
+          $out = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' | & "$env:GITHUB_WORKSPACE\launcher\fresh-web.cmd"
           $out
           if (-not ($out -match '"protocolVersion":"2025-06-18"')) { exit 1 }

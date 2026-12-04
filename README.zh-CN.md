@@ -21,10 +21,10 @@ fresh-web 是一个 Claude Code 插件，同时也是一个基于 stdio 的 [MCP
 
 ```bash
 git clone https://github.com/Vobank/fresh-web
-claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
+claude mcp add fresh-web -- /path/to/fresh-web/launcher/fresh-web
 ```
 
-在 Windows 上请使用 `C:\path\to\fresh-web\bin\fresh-web.cmd`。可通过 `-e` 传入设置，例如 `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/bin/fresh-web`。
+在 Windows 上请使用 `C:\path\to\fresh-web\launcher\fresh-web.cmd`。可通过 `-e` 传入设置，例如 `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/launcher/fresh-web`。
 
 ### 其他 MCP 客户端
 
@@ -34,7 +34,7 @@ claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "/path/to/fresh-web/bin/fresh-web",
+      "command": "/path/to/fresh-web/launcher/fresh-web",
       "env": { "FRESH_WEB_REGION": "auto" }
     }
   }

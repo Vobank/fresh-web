@@ -47,7 +47,7 @@ fresh-web: плагин Claude Code, который добавляет пять 
 В обоих случаях ставится один и тот же плагин.
 
 Нужен Python 3.9+ в `PATH` (`python3` или `python`; в Windows подойдёт и лаунчер `py`).
-Плагин запускает сервер через `bin/fresh-web` (`bin/fresh-web.cmd` в Windows). Лаунчер проверяет версию Python,
+Плагин запускает сервер через `launcher/fresh-web` (`launcher/fresh-web.cmd` в Windows). Лаунчер проверяет версию Python,
 работает из папки плагина (а не из текущего каталога, поэтому `fresh_web/` или `json.py` в открытом проекте не
 подхватятся вместо настоящих модулей) и сам выставляет `PYTHONPATH`.
 
@@ -75,11 +75,11 @@ Python 3.15.2, второй сервисный релиз ветки 3.15, вы�
 
 ```bash
 git clone https://github.com/Vobank/fresh-web
-claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
+claude mcp add fresh-web -- /path/to/fresh-web/launcher/fresh-web
 ```
 
-В Windows укажите `C:\path\to\fresh-web\bin\fresh-web.cmd`. Настройки передаются через `-e`, например
-`claude mcp add fresh-web -e FRESH_WEB_REGION=ru-RU -- /path/to/fresh-web/bin/fresh-web`.
+В Windows укажите `C:\path\to\fresh-web\launcher\fresh-web.cmd`. Настройки передаются через `-e`, например
+`claude mcp add fresh-web -e FRESH_WEB_REGION=ru-RU -- /path/to/fresh-web/launcher/fresh-web`.
 
 ### Другие MCP-клиенты
 
@@ -89,7 +89,7 @@ claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "/path/to/fresh-web/bin/fresh-web",
+      "command": "/path/to/fresh-web/launcher/fresh-web",
       "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
@@ -104,7 +104,7 @@ claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
 Проверка (поисковые бэкенды парсятся со страниц и могут ломаться, см. [Ограничения](#ограничения)):
 
 В Claude Code выполните `/fresh-web:doctor`: проверка запускается через собственный лаунчер плагина. Из клона:
-`bin/fresh-web doctor` (`bin\fresh-web.cmd doctor` в Windows).
+`launcher/fresh-web doctor` (`launcher\fresh-web.cmd doctor` в Windows).
 
 Команда завершается с кодом 1 и перечисляет проблемы, если у какого-то вида поиска не ответил ни один основной бэкенд,
 в том числе когда ответил только запасной (если DuckDuckGo заблокирован, поиск `web` вернёт одни статьи Википедии). Её поиски идут мимо кэша,
@@ -382,7 +382,7 @@ fresh-web не требует API-ключа и не имеет зависимо
 | Устаревшие ответы | Уменьшите `FRESH_WEB_READ_TTL` / `FRESH_WEB_SEARCH_TTL` или выполните `python -m fresh_web clear-cache`. |
 | `Python 3.9+ not found` | Установите Python и убедитесь, что `python3` или `python` есть в `PATH`. |
 | Кракозябры в терминале Windows | Используйте `python -X utf8`; сам MCP-сервер всегда работает в UTF-8. |
-| Сервер не стартует в клиенте | Выполните `bin/fresh-web --version` в терминале; задайте `FRESH_WEB_LOG_LEVEL=INFO` и смотрите stderr. |
+| Сервер не стартует в клиенте | Выполните `launcher/fresh-web --version` в терминале; задайте `FRESH_WEB_LOG_LEVEL=INFO` и смотрите stderr. |
 
 ## Приватность
 

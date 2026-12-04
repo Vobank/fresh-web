@@ -54,7 +54,7 @@ Or directly from this repository:
 Either way you get the same plugin.
 
 Requirement: Python 3.9+ on `PATH` (`python3` or `python`; on Windows the `py` launcher also works).
-The plugin starts the server through `bin/fresh-web` (`bin/fresh-web.cmd` on Windows). The launcher checks the
+The plugin starts the server through `launcher/fresh-web` (`launcher/fresh-web.cmd` on Windows). The launcher checks the
 Python version, runs from the plugin folder (never from your current directory, so a `fresh_web/` or `json.py` in a
 project you opened cannot be imported instead) and sets `PYTHONPATH` itself.
 
@@ -82,11 +82,11 @@ Raw tool output and the command-line equivalents (`search`, `read`, `research`, 
 
 ```bash
 git clone https://github.com/Vobank/fresh-web
-claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
+claude mcp add fresh-web -- /path/to/fresh-web/launcher/fresh-web
 ```
 
-On Windows use `C:\path\to\fresh-web\bin\fresh-web.cmd`. Pass settings with `-e`, for example
-`claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/bin/fresh-web`.
+On Windows use `C:\path\to\fresh-web\launcher\fresh-web.cmd`. Pass settings with `-e`, for example
+`claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/launcher/fresh-web`.
 
 ### Other MCP clients
 
@@ -96,7 +96,7 @@ Any client that can launch a stdio server works. Generic configuration:
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "/path/to/fresh-web/bin/fresh-web",
+      "command": "/path/to/fresh-web/launcher/fresh-web",
       "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
@@ -111,7 +111,7 @@ first. The launchers do this for you.
 Check that everything works (search backends are scraped and can break, see [Limitations](#limitations)):
 
 In Claude Code, run `/fresh-web:doctor`: it runs the check through the plugin's own launcher. From a clone you can run
-`bin/fresh-web doctor` (`bin\fresh-web.cmd doctor` on Windows); the launcher sets the paths itself.
+`launcher/fresh-web doctor` (`launcher\fresh-web.cmd doctor` on Windows); the launcher sets the paths itself.
 
 It exits with code 1 and lists the problems when a search kind has no working primary backend, including when only
 a fallback answered (with DuckDuckGo blocked, `web` searches would be answered by the fallback engine alone).
@@ -349,7 +349,7 @@ Per-language tables, the ablation and the review history: [docs/research-quality
 | Stale answers | Lower `FRESH_WEB_READ_TTL` / `FRESH_WEB_SEARCH_TTL` or run `python -m fresh_web clear-cache`. |
 | `Python 3.9+ not found` | Install Python and make sure `python3` or `python` is on `PATH`. |
 | Garbled output on Windows terminal | Use `python -X utf8`; the MCP server itself always speaks UTF-8. |
-| Server does not start in the client | Run `bin/fresh-web --version` in a terminal; set `FRESH_WEB_LOG_LEVEL=INFO` and read stderr. |
+| Server does not start in the client | Run `launcher/fresh-web --version` in a terminal; set `FRESH_WEB_LOG_LEVEL=INFO` and read stderr. |
 
 ## Privacy
 

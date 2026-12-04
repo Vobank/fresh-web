@@ -21,10 +21,10 @@ Gereksinim: `PATH` içinde Python 3.9+ (`python3` veya `python`; Windows'ta `py`
 
 ```bash
 git clone https://github.com/Vobank/fresh-web
-claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
+claude mcp add fresh-web -- /path/to/fresh-web/launcher/fresh-web
 ```
 
-Windows'ta `C:\path\to\fresh-web\bin\fresh-web.cmd` kullanın. Ayarları `-e` ile iletebilirsiniz, örneğin `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/bin/fresh-web`.
+Windows'ta `C:\path\to\fresh-web\launcher\fresh-web.cmd` kullanın. Ayarları `-e` ile iletebilirsiniz, örneğin `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/launcher/fresh-web`.
 
 ### Diğer MCP istemcileri
 
@@ -34,7 +34,7 @@ stdio sunucusu başlatabilen her istemci çalışır. Genel yapılandırma:
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "/path/to/fresh-web/bin/fresh-web",
+      "command": "/path/to/fresh-web/launcher/fresh-web",
       "env": { "FRESH_WEB_REGION": "auto" }
     }
   }

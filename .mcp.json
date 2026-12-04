@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/fresh-web"
+      "command": "${CLAUDE_PLUGIN_ROOT}/launcher/fresh-web"
     }
   }
 }

@@ -21,10 +21,10 @@ fresh-web — це плагін для Claude Code і stdio-сервер [MCP](h
 
 ```bash
 git clone https://github.com/Vobank/fresh-web
-claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
+claude mcp add fresh-web -- /path/to/fresh-web/launcher/fresh-web
 ```
 
-У Windows використовуйте `C:\path\to\fresh-web\bin\fresh-web.cmd`. Налаштування передаються через `-e`, наприклад `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/bin/fresh-web`.
+У Windows використовуйте `C:\path\to\fresh-web\launcher\fresh-web.cmd`. Налаштування передаються через `-e`, наприклад `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/launcher/fresh-web`.
 
 ### Інші MCP-клієнти
 
@@ -34,7 +34,7 @@ claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "/path/to/fresh-web/bin/fresh-web",
+      "command": "/path/to/fresh-web/launcher/fresh-web",
       "env": { "FRESH_WEB_REGION": "auto" }
     }
   }

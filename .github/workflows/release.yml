@@ -96,7 +96,7 @@ jobs:
           python -I - <<'PY'
           import os, zipfile
           name = "fresh-web-" + os.environ["TAG"][1:]
-          include = [".claude-plugin", ".mcp.json", "bin", "docs", "commands", "skills", "fresh_web",
+          include = [".claude-plugin", ".mcp.json", "launcher", "docs", "commands", "skills", "fresh_web",
                      "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md"]
           skip_dirs = {"__pycache__", ".pytest_cache"}
           os.makedirs("dist", exist_ok=True)
@@ -115,7 +115,7 @@ jobs:
                   for p in paths:
                       info = zipfile.ZipInfo(name + "/" + p.replace(os.sep, "/"), date_time=(1980, 1, 1, 0, 0, 0))
                       info.compress_type = zipfile.ZIP_DEFLATED
-                      info.external_attr = (0o755 if p.startswith("bin") else 0o644) << 16
+                      info.external_attr = (0o755 if p.startswith("launcher") else 0o644) << 16
                       with open(p, "rb") as fh:
                           z.writestr(info, fh.read())
           print("built", out)

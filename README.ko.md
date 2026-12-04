@@ -21,10 +21,10 @@ fresh-web은 Claude Code 플러그인이자 Python 표준 라이브러리(3.9+)�
 
 ```bash
 git clone https://github.com/Vobank/fresh-web
-claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
+claude mcp add fresh-web -- /path/to/fresh-web/launcher/fresh-web
 ```
 
-Windows에서는 `C:\path\to\fresh-web\bin\fresh-web.cmd`를 사용하세요. 설정은 `-e`로 전달합니다. 예: `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/bin/fresh-web`
+Windows에서는 `C:\path\to\fresh-web\launcher\fresh-web.cmd`를 사용하세요. 설정은 `-e`로 전달합니다. 예: `claude mcp add fresh-web -e FRESH_WEB_REGION=de-DE -- /path/to/fresh-web/launcher/fresh-web`
 
 ### 기타 MCP 클라이언트
 
@@ -34,7 +34,7 @@ stdio 서버를 실행할 수 있는 클라이언트라면 모두 사용할 수 
 {
   "mcpServers": {
     "fresh-web": {
-      "command": "/path/to/fresh-web/bin/fresh-web",
+      "command": "/path/to/fresh-web/launcher/fresh-web",
       "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
