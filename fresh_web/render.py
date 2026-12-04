@@ -1165,7 +1165,7 @@ class Renderer:
 
     @classmethod
     def from_config(cls, config) -> "Renderer":
-        return cls(allow_private=config.allow_private, max_bytes=config.max_bytes, lang=config.region,
+        return cls(allow_private=config.allow_private, max_bytes=config.max_bytes, lang=getattr(config, "language_region", config.region),
                    browser_path=getattr(config, "browser", ""),
                    max_memory_mb=getattr(config, "render_max_mem_mb", 2048))
 

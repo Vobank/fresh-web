@@ -4,7 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web は Claude Code プラグインであり、Python 標準ライブラリ（3.9+）のみで書かれた stdio 方式の [MCP](https://modelcontextprotocol.io) サーバーです。モデルに 3 つのツールを提供し、ライブ Web の検索、ページの読み取り、番号付き引用と日付を伴う原文どおりの抜粋の返却ができます。
+fresh-web は Claude Code プラグインであり、Python 標準ライブラリ（3.9+）のみで書かれた stdio 方式の [MCP](https://modelcontextprotocol.io) サーバーです。モデルに 5 つのツールを提供し、ライブ Web の検索、ページの読み取り、番号付き引用と日付を伴う原文どおりの抜粋の返却ができます。
 
 ## インストール
 
@@ -35,7 +35,7 @@ stdio サーバーを起動できるクライアントなら動作します。�
   "mcpServers": {
     "fresh-web": {
       "command": "/path/to/fresh-web/bin/fresh-web",
-      "env": { "FRESH_WEB_REGION": "en-US" }
+      "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
 }
@@ -55,6 +55,8 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_search` | ライブ Web を検索します（`kind`：`web`、`news`、`tech`、`freshness`：`day`、`week`、`month`、`year`）。日付が分かる場合は ISO 形式で付きます。 |
 | `web_read` | URL を取得し、HTML、RSS/Atom、JSON、プレーンテキスト、簡易 PDF をクリーンな Markdown にして返します（公開日・更新日付き）。長いページは `start` でページ分割されます。 |
 | `web_research` | 1 回の呼び出しで、検索し、上位ソースを並列に読み、最も関連性の高い**原文どおり**の箇所を `[n]` 形式の引用と日付付きで返します。主題と無関係なソースはスキップされ、次の結果で置き換えられます。AI による要約は行いません。回答を書くのは Claude です。 |
+| `web_verify` | 事実に関する1つの主張を検証します。賛否両方の情報源を検索して読み、日付付きの抜粋を返します。 |
+| `package_intel` | プロジェクトの依存関係（Python、npm、Rust、Go のロックファイル）を確認します。OSV.dev の既知の脆弱性（日付付きのアドバイザリリンク）、最新バージョン、deprecated / yanked フラグを返します。送信するのはパッケージ名とバージョンのみです。[README.md](README.md#dependency-check)（英語）を参照。 |
 
 コマンドラインにも同じ `search`、`read`、`research` があり、加えて `doctor`、`clear-cache`、`--version` が使えます。
 
@@ -86,7 +88,7 @@ Web ページや検索エンジンが制御するもの（本文、タイトル�
 | `FRESH_WEB_SEARCH_TTL` | `900` | 検索結果をキャッシュする秒数（0-604800。`freshness=day` では最大 300）。 |
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | 同一ホストへのリクエスト開始の最小間隔（0-30 秒）。 |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | リクエストで送信する User-Agent。 |
-| `FRESH_WEB_REGION` | `en-US` | 検索リージョンと `Accept-Language`（例：`de-DE`）。 |
+| `FRESH_WEB_REGION` | `auto`（未設定） | 検索リージョンと `Accept-Language`（例：`de-DE`）。未設定または `auto` の場合、クエリの言語が明確ならその言語のリージョンで検索し、そうでなければ `en-US`。値を設定するとすべてのクエリでその値を使います。 |
 | `FRESH_WEB_WIKI_LANG` | リージョンの言語部分 | Wikipedia の言語版（例：`de`）。 |
 | `FRESH_WEB_BACKENDS` | 空（すべて） | バックエンド名の許可リスト（カンマ区切り）。 |
 | `FRESH_WEB_DISABLE_BACKENDS` | 空 | バックエンド名の拒否リスト（例：`google-news`）。 |

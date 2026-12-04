@@ -107,6 +107,7 @@ class Page:
     notes: List[str] = field(default_factory=list)
     hidden_removed: int = 0
     truncated: bool = False
+    nav_blocks: List[str] = field(default_factory=list)  # parts of text that were blocks of links in the HTML
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -202,6 +203,7 @@ def _fill_html(page: Page, ex: Extraction) -> None:
     page.modified = ex.meta.modified.isoformat() if ex.meta.modified else ""
     page.lang = ex.meta.lang
     page.hidden_removed = ex.hidden_removed
+    page.nav_blocks = ex.nav_blocks
 
 
 def _feed_title(raw: str) -> str:

@@ -28,7 +28,9 @@ class FakeRuntime:
 def make_server():
     out = io.BytesIO()
     rt = FakeRuntime()
-    return Server(runtime_factory=lambda: rt, out=out), rt, out
+    server = Server(runtime_factory=lambda: rt, out=out)
+    server.initialize_seen = True  # tests that exercise the handshake itself build their own Server
+    return server, rt, out
 
 
 def responses(out):
@@ -111,7 +113,7 @@ class ServerTests(unittest.TestCase):
 
 
 class DoctorTests(unittest.TestCase):
-    def run_doctor(self, succeeded_by_kind):
+    def run_doctor(self, succeeded_by_kind, **cfg):
         from unittest import mock
 
         import fresh_web.__main__ as cli
@@ -126,7 +128,7 @@ class DoctorTests(unittest.TestCase):
 
         lines = []
         with mock.patch("fresh_web.runtime.Runtime", make_runtime), mock.patch.object(cli, "_print", lines.append):
-            code = cli._doctor(test_config())
+            code = cli._doctor(test_config(**cfg))
         return code, "\n".join(lines)
 
     def test_exit_code_reflects_primary_backends(self):
@@ -134,6 +136,11 @@ class DoctorTests(unittest.TestCase):
         code, out = self.run_doctor(healthy)
         self.assertEqual(code, 0, out)
         self.assertIn("working primary backend", out)
+        self.assertIn("region: auto (the query's language when clear; default en-US)", out)
+        _, out = self.run_doctor(healthy, region="de-DE", region_auto=False)
+        self.assertIn("region: de-DE (fixed)", out)
+        _, out = self.run_doctor(healthy, region_note="FRESH_WEB_REGION='xx' is not a locale; using auto")
+        self.assertIn("region note: FRESH_WEB_REGION='xx'", out)
         # DuckDuckGo blocked: web still "succeeds" through the Wikipedia fallback, but that is a failure.
         code, out = self.run_doctor(dict(healthy, web={"wikipedia": 3}))
         self.assertEqual(code, 1, out)
@@ -174,6 +181,28 @@ class DoctorTests(unittest.TestCase):
                 # A search cached by the previous run would hide that the backends are down (or back).
                 self.assertEqual(code, expected, "\n".join(lines))
             self.assertIn("cache: on", lines[1])
+
+
+class HandshakeTests(unittest.TestCase):
+    def test_tools_call_before_initialize_is_rejected(self):
+        out = io.BytesIO()
+        server = Server(runtime_factory=lambda: FakeRuntime(), out=out)
+        server.handle_line(line({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                 "params": {"name": "web_search", "arguments": {"query": "x"}}}))
+        (resp,) = responses(out)
+        self.assertEqual(resp["error"]["code"], -32002)
+        self.assertIn("initialize", resp["error"]["message"])
+        server.handle_line(line({"jsonrpc": "2.0", "id": 2, "method": "initialize",
+                                 "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}))
+        server.handle_line(line({"jsonrpc": "2.0", "id": 3, "method": "ping"}))  # ping never needed it
+        self.assertEqual([r["id"] for r in responses(out)], [1, 2, 3])
+        self.assertTrue(server.initialize_seen)
+
+    def test_instructions_name_all_five_tools_in_whole_sentences(self):
+        from fresh_web.server import INSTRUCTIONS
+        for tool in ("web_search", "web_read", "web_research", "web_verify", "package_intel"):
+            self.assertIn(tool, INSTRUCTIONS)
+        self.assertNotIn(", and web_research", INSTRUCTIONS)
 
 
 if __name__ == "__main__":

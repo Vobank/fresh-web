@@ -4,7 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web, yalnızca Python standart kütüphanesiyle (3.9+) yazılmış bir Claude Code eklentisi ve stdio üzerinden çalışan bir [MCP](https://modelcontextprotocol.io) sunucusudur. Modele üç araç sunar: canlı web'de arama yapmak, sayfaları okumak ve numaralı alıntılar ile tarihlerle birlikte birebir metin parçaları döndürmek.
+fresh-web, yalnızca Python standart kütüphanesiyle (3.9+) yazılmış bir Claude Code eklentisi ve stdio üzerinden çalışan bir [MCP](https://modelcontextprotocol.io) sunucusudur. Modele beş araç sunar: canlı web'de arama yapmak, sayfaları okumak ve numaralı alıntılar ile tarihlerle birlikte birebir metin parçaları döndürmek.
 
 ## Kurulum
 
@@ -35,7 +35,7 @@ stdio sunucusu başlatabilen her istemci çalışır. Genel yapılandırma:
   "mcpServers": {
     "fresh-web": {
       "command": "/path/to/fresh-web/bin/fresh-web",
-      "env": { "FRESH_WEB_REGION": "en-US" }
+      "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
 }
@@ -55,6 +55,8 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_search` | Canlı web'de arar (`kind`: `web`, `news`, `tech`; `freshness`: `day`, `week`, `month`, `year`). Tarih biliniyorsa sonuçlar ISO tarihi taşır. |
 | `web_read` | Bir URL'yi getirir ve HTML, RSS/Atom, JSON, düz metin veya basit PDF içeriğini yayın/değişiklik tarihleriyle birlikte temiz Markdown olarak döndürür. Uzun sayfalar `start` ile sayfalanır. |
 | `web_research` | Tek çağrıda: arar, en iyi kaynakları paralel okur ve en ilgili **birebir** pasajları `[n]` alıntıları ve tarihlerle döndürür. Konu dışı kaynaklar atlanır, yerine sıradaki sonuç alınır. Yapay zeka özeti yoktur: yanıtı Claude yazar. |
+| `web_verify` | Tek bir olgusal iddiayı doğrular: iddiayı destekleyen ve çelişen kaynakları arar, okur ve tarihli pasajlar döndürür. |
+| `package_intel` | Bir projenin bağımlılıklarını denetler (Python, npm, Rust, Go kilit dosyaları): OSV.dev'deki bilinen güvenlik açıkları ve tarihli bülten bağlantıları, en son sürüm, deprecated / yanked işaretleri. Yalnızca paket adlarını ve sürümlerini gönderir. Bkz. [README.md](README.md#dependency-check) (İngilizce). |
 
 Komut satırında da aynı `search`, `read`, `research` komutları ile `doctor`, `clear-cache` ve `--version` bulunur.
 
@@ -86,7 +88,7 @@ Her şey isteğe bağlıdır ve ortam değişkenlerinden okunur. Aralık dışı
 | `FRESH_WEB_SEARCH_TTL` | `900` | Arama sonuçlarının önbellekte kalma süresi (sn, 0-604800; `freshness=day` için en çok 300). |
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | Aynı ana makineye istek başlangıçları arasındaki en kısa süre (0-30 sn). |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | İsteklerle gönderilen User-Agent. |
-| `FRESH_WEB_REGION` | `en-US` | Arama bölgesi ve `Accept-Language` (örn. `de-DE`). |
+| `FRESH_WEB_REGION` | `auto` (ayarlanmamış) | Arama bölgesi ve `Accept-Language` (örn. `de-DE`). Ayarlanmamış veya `auto`: sorgunun dili açıksa her arama o dilin bölgesinde, değilse `en-US` ile yapılır; ayarlanan değer her sorguda kullanılır. |
 | `FRESH_WEB_WIKI_LANG` | bölgenin dil kısmı | Wikipedia dil sürümü (örn. `de`). |
 | `FRESH_WEB_BACKENDS` | boş (hepsi) | Arka uç adları için izin listesi (virgülle ayrılmış). |
 | `FRESH_WEB_DISABLE_BACKENDS` | boş | Arka uç adları için engel listesi (örn. `google-news`). |

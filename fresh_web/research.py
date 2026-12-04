@@ -6,20 +6,22 @@ No LLM calls: passages are verbatim excerpts ranked with BM25 plus small bonuses
 from __future__ import annotations
 
 import functools
+import ipaddress
 import math
 import unicodedata
 import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Set, Tuple
-from urllib.parse import urlsplit
+from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
+from urllib.parse import unquote, urlsplit
 
 from .domains import DomainScope
 from .fetcher import FetchError
 from .reader import GOOGLE_NEWS_ARTICLE, Page
 from .runtime import Runtime
 from .search import SearchOutcome, SearchResult
+from .search.locale import query_script
 from .urls import canonical, host_of
 
 STOPWORDS = set(
@@ -128,6 +130,10 @@ _HANGUL_SUFFIXES = ("입니까", "입니다", "인가요", "에서는", "에서"
                     "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만")
 
 _HIRAGANA_ONLY = re.compile(f"[{_HIRAGANA}]+")
+# Letters glued to a dotted version number: the name and the version, as a page writes them apart.
+_GLUED_VERSION = re.compile(r"([^\W\d_]+)-?(\d+(?:\.\d+)+)")  # also "gpt-4.5", as "gpt4.5" and "GPT 4.5"
+# Full-width ASCII ("Ｐｙｔｈｏｎ３．１４", common in Japanese and Chinese text) read as ASCII.
+_FULLWIDTH = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}
 _CYRILLIC = re.compile("[а-яёіїєґ]")
 
 READ_DEADLINE = 40.0
@@ -165,7 +171,7 @@ def _prepare(text: str) -> str:
         return text.lower()
     # Decomposed input ("Ju\u0308rgen") is composed first. Turkish dotted capital I lowers to "i" plus a
     # combining dot, which would split "İstanbul" in two: it becomes a plain "i".
-    text = unicodedata.normalize("NFC", text).replace("İ", "i")
+    text = unicodedata.normalize("NFC", text).replace("İ", "i").translate(_FULLWIDTH)
     return text.lower().replace("i\u0307", "i")
 
 
@@ -218,6 +224,13 @@ def tokenize(text: str, query: bool = False) -> List[str]:
             _bigrams(raw, out)
             continue
         w = _normalize_word(raw)
+        glued = _GLUED_VERSION.fullmatch(w) if "." in w else None
+        if glued:  # "python3.14" is "Python 3.14", "v2.1" is "2.1"
+            name, version = glued.groups()
+            if len(name) >= 2 and name not in STOPWORDS:
+                out.append(_stem(_fold(name)))
+            out.append(version)
+            continue
         langs = _LANG_OF.get(w)
         if langs:
             for lang, amb in langs:
@@ -460,6 +473,45 @@ def _question_languages(question: str) -> Set[str]:
     return {lg for lg in set(plain) | set(ambiguous) if plain.get(lg, 0) >= 1 or ambiguous.get(lg, 0) >= 2}
 
 
+def drop_boilerplate(text: str, nav_blocks: Sequence[str] = ()) -> str:
+    """*text* without what is not part of the article: a paragraph repeated word for word (a "Key events" list shown
+    twice), and the paragraphs of *nav_blocks*, the blocks the HTML extraction found to be mostly links (tag lists,
+    "More on this story" teasers; see extract._Renderer._link_block). Text shape alone cannot tell such a list from
+    a short list of the article's own (ingredients, "See also", a changelog's "Fixed"), so text without HTML (a PDF,
+    plain text) only loses repeated paragraphs and a heading left empty at the very end. When the blocks of links
+    are more than _NAV_SHARE of the text (a page that is mostly lists of links: an index, a list of languages), only
+    those at the start and at the end of the page go. The page is never emptied. Code blocks are left as they are."""
+    nav = {" ".join(p.split()) for block in nav_blocks for p in re.split(r"\n\s*\n", block)} - {""}
+    seen: Set[str] = set()
+    paragraphs: List[Tuple[str, str]] = []  # (paragraph, "keep" | "repeat" | "nav")
+    fenced = False
+    for para in re.split(r"\n\s*\n", text):
+        fences = sum(1 for line in para.splitlines() if line.lstrip().startswith(("```", "~~~")))
+        code = fenced or fences > 0
+        fenced = fenced != (fences % 2 == 1)
+        key = " ".join(para.split())
+        kind = "keep"
+        if not code and key:
+            if key in nav:
+                kind = "nav"
+            elif len(key) >= 40 and key in seen:
+                kind = "repeat"
+            seen.add(key)
+        paragraphs.append((para, kind))
+    if sum(len(p) for p, kind in paragraphs if kind == "nav") > _NAV_SHARE * len(text):
+        kept_at = [i for i, (_, kind) in enumerate(paragraphs) if kind == "keep"]
+        first, last = (kept_at[0], kept_at[-1]) if kept_at else (len(paragraphs), -1)
+        paragraphs = [(p, "keep" if kind == "nav" and first < i < last else kind) for i, (p, kind) in enumerate(paragraphs)]
+    kept = [p for p, kind in paragraphs if kind == "keep"]
+    while kept and re.fullmatch(r"#{1,6} [^\n]*", kept[-1].strip()):
+        kept.pop()  # a heading left with nothing under it ("## Most viewed" over a list filled in by script)
+    return "\n\n".join(kept) if any(p.strip() for p in kept) else text
+
+
+# Above this share of a page's text, blocks of links are the page's content (see drop_boilerplate).
+_NAV_SHARE = 0.35
+
+
 def split_passages(text: str, target: int = 650, hard_max: int = 1100) -> List[str]:
     """Split Markdown into passages of roughly *target* chars along paragraph/sentence boundaries."""
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
@@ -544,14 +596,31 @@ def score_passages(question: str, sources: List[SourcePassages], raw: Dict[int, 
             tokens[(src.index, pos)] = toks
             all_docs.append(toks)
     bm25 = BM25(all_docs)
+    # On a thing's own release page in another script (python.org/downloads/ for "последняя версия питона", see
+    # topic_coverage), the passages with its name as the page writes it ("python") are the ones about the question:
+    # the question's own words cannot be there.
+    key_terms = _key_terms(q_terms, question)
+    groups = _term_groups(question, key_terms)
+    anchors, scripts, cyrillic = _release_terms(question, groups)
+    dates = _date_years(question) if cyrillic else set()
+    numbers = _version_numbers(question, dates) if cyrillic else set()
     for src in sources:
+        query = q_terms
+        title_text = src.page.title or src.result.title or ""
+        parts = [set(tokenize(title_text))]
+        parts += [set(tokens[(src.index, pos)]) for pos in range(len(raw[src.index]))]
+        if cyrillic and _other_script(scripts, parts):
+            named = _named_site(groups, anchors, cyrillic, src.page.final_url or src.result.url, dates, numbers,
+                                _version_numbers(_title_subject(title_text), set()), set().union(*parts))
+            if named:
+                query = q_terms + [cyrillic[i][0] for i in named[0] + named[2] if i in cyrillic]
         for pos, passage in enumerate(raw[src.index]):
             toks = tokens[(src.index, pos)]
-            s = bm25.score(q_terms, toks)
+            s = bm25.score(query, toks)
             if s > 0:
                 bigrams = set(zip(toks, toks[1:]))
                 s += 0.6 * len(q_bigrams & bigrams)
-                coverage = len(set(q_terms) & set(toks)) / max(1, len(set(q_terms)))
+                coverage = len(set(query) & set(toks)) / max(1, len(set(query)))
                 s *= 0.6 + 0.8 * coverage
                 if wants_numbers and re.search(r"\d", passage):
                     s *= 1.15
@@ -740,8 +809,14 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
     terms = _key_terms(tokenize(question, query=True), question)
     groups = _term_groups(question, terms)
     names = _name_terms(question, terms)
+    names |= {t for t, word in _ANY_CASE_NAMES.items() if t in terms and word.search(question)}
     name_stem = bool(names) and bool(_question_languages(question) & _NAME_INFLECTING)
     kana_names = _katakana_names(question, groups)
+    # Only a question about nothing but a version, a release, a download, an install or an update of a thing
+    # (_release_terms) can be answered by the thing's own release page in another script (_named_site).
+    anchors, scripts, cyrillic = _release_terms(question, groups)
+    dates = _date_years(question) if scripts else set()
+    numbers = _version_numbers(question, dates) if scripts else set()
     out: Dict[int, float] = {}
     for s in sources:
         if not groups:
@@ -750,6 +825,20 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
         title_text = s.page.title or s.result.title or ""
         title = set(tokenize(title_text))
         passages = [set(tokenize(p)) for p in raw[s.index]] or [set()]
+        tested: Sequence[int] = range(len(groups))
+        page_groups = groups
+        site_only = False  # only the question's names and numbers are tested (on the named thing's own site)
+        required: List[int] = []  # and the thing's name must be there too
+        if (anchors or cyrillic) and _other_script(scripts, [title] + passages):
+            # A page in another script cannot have the question's own words. On the thing's own release page
+            # (python.org/downloads/ for "Какая последняя версия Python", "последняя версия питона",
+            # "Pythonの最新バージョン"), only the question's names, as the page writes them ("python"), and its numbers
+            # are looked for.
+            named = _named_site(groups, anchors, cyrillic, s.page.final_url or s.result.url, dates, numbers,
+                                _version_numbers(_title_subject(title_text), set()), set().union(title, *passages))
+            if named:
+                tested, page_groups, required = named
+                site_only = True
         if names:  # names a page writes another way ("USA" as "US")
             title_aliased = _aliased_names(names, title_text)
             aliased = [_aliased_names(names, p) for p in raw[s.index]] or [set()]
@@ -769,34 +858,478 @@ def topic_coverage(question: str, sources: List[SourcePassages], raw: Dict[int, 
             if names:
                 found = title_aliased | aliased[i] | (aliased[i + 1] if i + 1 < len(aliased) else set())
                 found |= {t for t in names if _has_term(t, window, False, name_stem)}
-            shares = [sum(1 for t in g if (t in found if t in names else _has_term(t, window))) / len(g)
-                      for g in groups]
+            shares = {g: sum(1 for t in page_groups[g] if (t in found if t in names else _has_term(t, window)))
+                      / len(page_groups[g]) for g in tested}
             # A katakana word counts by how much of it one katakana word of the page holds (_kana_share), not by its
             # bigrams anywhere in the window (review #29: インデックスファンド does not spell インド).
             for g, where in spelled.items():
-                shares[g] = 1.0 if where & {-1, i, i + 1} else max(in_word[g].get(n, 0.0) for n in (-1, i, i + 1))
-            score = sum(shares)
+                if g in shares:
+                    shares[g] = 1.0 if where & {-1, i, i + 1} else max(in_word[g].get(n, 0.0) for n in (-1, i, i + 1))
+            score = sum(shares.values())
             # A katakana word is found when a page word holds most of it (スカイツリー, not just ツリー) or the page
             # spells it another way (_kana_spelled).
-            kana_found = any(shares[g] > 0.5 for g in kana_names)
-            if (names or kana_names) and not (found or kana_found):
-                score = min(score, len(groups) / 2)  # not on-topic without one of the question's names
+            kana_found = any(shares.get(g, 0.0) > 0.5 for g in kana_names)
+            if ((names or kana_names) and not (found or kana_found) and not site_only
+                    or not all(_has_term(t, window) for i in required for t in page_groups[i])):
+                # not on-topic without one of the question's names (on the thing's release page, only names are
+                # tested anyway), nor on that page without the thing's name (_named_site)
+                score = min(score, len(tested) / 2)
             best = max(best, score)
-            if best == len(groups):
+            if best == len(tested):
                 break
-        out[s.index] = best / len(groups)
+        out[s.index] = best / len(tested)
     return out
 
 
+def _script(term: str) -> str:
+    """The script a term is written in: "latin" for Latin letters and digits, "cjk" for Han and kana, otherwise the
+    first word of the Unicode name of its first letter ("cyrillic", "arabic", "hangul", "greek")."""
+    c = term[0]
+    # Below Greek (U+0370), Latin Extended Additional (Vietnamese), full-width Latin letters and digits.
+    if c < "Ͱ" or "Ḁ" <= c <= "ỿ" or "０" <= c <= "ｚ":
+        return "latin"
+    script = unicodedata.name(c, "OTHER").split()[0].lower()
+    return "cjk" if script.startswith(("cjk", "hiragana", "katakana", "halfwidth", "ideographic")) else script
+
+
+def _anchor_groups(question: str, groups: List[List[str]]) -> Tuple[List[int], Set[str]]:
+    """In a question written in a non-Latin script, the term groups in Latin letters or digits ("Python", "3.14",
+    "RFC 9110"): names and numbers a page in another language writes the same way. Returns their indices and the
+    question's other scripts; nothing for a question in Latin script or without such a term. The question's script
+    is decided as for the search region (search.locale.query_script: the majority of its letters, or its function
+    words, so "Как настроить nginx reverse proxy" is Cyrillic): an English question with one foreign word ("Python
+    Москва meetup 2026", "Can Python identifiers contain 東京?") is judged by all its words, as before (review #5)."""
+    if not query_script(question):
+        return [], set()
+    scripts = {_script(t) for g in groups for t in g} - {"latin"}
+    if not scripts:
+        return [], set()
+    anchors = [i for i, g in enumerate(groups) if all(_script(t) == "latin" for t in g)]
+    return anchors, scripts
+
+
+def _other_script(scripts: Set[str], parts: List[Set[str]]) -> bool:
+    """Whether a page (its title's and passages' terms) is written in another script than the question: under a
+    tenth of its distinct terms are in the question's *scripts*."""
+    terms = set().union(*parts)
+    if not terms:
+        return False
+    return sum(1 for t in terms if _script(t) in scripts) < 0.1 * len(terms)
+
+
+def _site_parts(url: str) -> Tuple[List[str], int]:
+    """A URL's host labels and the position of its site's name among them (see _site_label); -1 for none."""
+    host = host_of(url)
+    try:
+        ipaddress.ip_address(host)
+        return [], -1
+    except ValueError:
+        pass
+    labels = host.split(".")
+    if len(labels) < 2:
+        return labels, -1
+    return labels, len(labels) - (3 if len(labels) >= 3 and labels[-2] in _SECOND_LEVEL else 2)
+
+
+def _site_label(url: str) -> str:
+    """The name of a URL's site: the host label before the public suffix ("python" for devguide.python.org, "bbc"
+    for www.bbc.co.uk), or "" for a host without one or an IP address."""
+    labels, at = _site_parts(url)
+    return labels[at] if at >= 0 else ""
+
+
+def _subdomains(url: str) -> List[str]:
+    """The host labels before the site's name ("docs" for docs.github.com; "forums", "developer" for
+    forums.developer.nvidia.com)."""
+    labels, at = _site_parts(url)
+    return labels[:at] if at > 0 else []
+
+
+def _site_words(url: str) -> Set[str]:
+    """The name of a URL's site (_site_label) as question terms. A hyphenated name stays whole: python-guide.example
+    is not Python's site. A name of one or two letters names a thing only on its listed domain (_SHORT_SITES):
+    "mi" is also the province of Milan (comune.mi.it), "go" go.com."""
+    labels, at = _site_parts(url)
+    if at < 0:
+        return set()
+    if len(labels[at]) <= 2 and ".".join(labels[at:]) not in _SHORT_SITES:
+        return set()
+    return set(tokenize(labels[at]))
+
+
+# Second-level labels under a country code that are not the site's name ("co" in bbc.co.uk).
+_SECOND_LEVEL = frozenset("co com net org gov edu ac or ne go".split())
+# The domains of things whose site's name has one or two letters (see _site_words).
+_SHORT_SITES = frozenset("go.dev mi.com qt.io hp.com lg.com ea.com vk.com".split())
+
+
+# Russian and Ukrainian questions often write the name of a program, product or company in Cyrillic, as it sounds:
+# "питон" or "пайтон" (Python), "джава", "линукс", "віндовс", "джанго". Like a name in Latin letters (_anchor_groups),
+# such a word is what a page in another script writes the same way, so on the thing's own site it is looked for as the
+# site writes it. A short list, not a rule (review of the first version): matching any Cyrillic word against the site's
+# name by sound also took ordinary words for names, "код" for code.org, "правда" for pravda.sk, "сигнал" for
+# signal.org, "новинки" for novinky.cz. Names that are mostly an everyday word are left out: "опера", "сафари", "хром"
+# (chromium), "зум" (a camera's zoom), "скала", "блендер", "сигнал", "вики", "докер" (a dock worker). Some names on it
+# are an everyday word too, known collisions on the thing's own site: "питон" (the snake), "раст" and "Rust" (also
+# the survival game: «как играть в раст», «системные требования Rust» take rust-lang.org's pages, review #14; no
+# word of such a question tells the two apart in general, though only a release page counts), "котлин" (Kotlin Island),
+# "перл" (a pearl), "андроид" (a robot), "флаттер" (aeroelastic flutter), "нода" (IT slang for a cluster's node:
+# «как добавить ноду в кластер» keeps nodejs.org; not its plural "ноды", "ноди", far more often a cluster's,
+# blockchain's or Blender's nodes than Node.js, so the genitive singular «версия ноды», Ukrainian «версія ноди», is a
+# known miss, review #13), Ukrainian "телеграма" (a telegram);
+# the everyday "телеграмма" in the forms it shares with "телеграмм" is excluded (_NOT_NAMES). Each entry: the Cyrillic
+# spellings, the name as a page writes it, and the thing's other site names, as many as it has (rust-lang.org,
+# nodejs.org, kotlinlang.org; mozilla.org for Firefox), or None for a name that never anchors to a site (see below).
+_CYRILLIC_NAME_TABLE = (
+    ("питон пайтон", "python", ()), ("джава", "java", ()), ("джаваскрипт", "javascript", ()),
+    ("тайпскрипт", "typescript", ("typescriptlang",)), ("котлин", "kotlin", ("kotlinlang",)),
+    ("раст", "rust", ("rust-lang",)), ("голанг", "go", ("golang",)), ("пхп", "php", ()), ("перл", "perl", ()),
+    ("хаскель хаскелл", "haskell", ()), ("линукс", "linux", ("kernel",)),
+    ("убунту", "ubuntu", ()), ("дебиан", "debian", ()), ("виндовс виндоус винда", "windows", None),
+    ("андроид", "android", ()), ("кубернетес", "kubernetes", ()),
+    ("нода", "node", ("nodejs",)), ("реакт", "react", ("reactjs",)), ("ангуляр", "angular", ()),
+    ("джанго", "django", ("djangoproject",)), ("ларавел ларавель", "laravel", ()), ("флаттер", "flutter", ()),
+    ("юнити", "unity", ()), ("анриал анрил", "unreal", ("unrealengine",)), ("гитхаб", "github", ()),
+    ("гитлаб", "gitlab", ()), ("постгрес", "postgres", ("postgresql",)), ("монго", "mongo", ("mongodb",)),
+    ("нгинкс энджинкс", "nginx", ()), ("гугл", "google", ()), ("мозилла", "mozilla", ()),
+    ("фаерфокс файрфокс", "firefox", ("mozilla",)), ("майкрософт", "microsoft", ()), ("эппл", "apple", ()),
+    ("айфон", "iphone", ()), ("айпад", "ipad", ()), ("макбук", "macbook", ()), ("самсунг", "samsung", ()),
+    ("сяоми", "xiaomi", ("mi",)), ("хуавей", "huawei", ()), ("нвидиа нвидия энвидиа", "nvidia", ()),
+    ("интел", "intel", ()), ("амд", "amd", ()), ("леново", "lenovo", ()), ("нинтендо", "nintendo", ()),
+    ("плейстейшн", "playstation", ()), ("иксбокс", "xbox", ()), ("стим", "steam", ("steampowered", "steamcommunity")),
+    ("дискорд", "discord", ()), ("телеграм телеграмм", "telegram", ()), ("ватсап вотсап", "whatsapp", ()),
+    ("вайбер", "viber", ()), ("скайп", "skype", ()), ("тикток", "tiktok", ()), ("инстаграм", "instagram", ()),
+    ("фейсбук", "facebook", ()), ("твиттер", "twitter", ()), ("ютуб ютюб", "youtube", ()), ("реддит", "reddit", ()),
+    ("википедия", "wikipedia", ()), ("нетфликс", "netflix", ()), ("спотифай", "spotify", ()), ("твич", "twitch", ()),
+    ("майнкрафт", "minecraft", ()), ("роблокс", "roblox", ()), ("фортнайт", "fortnite", ("epicgames",)),
+    ("биткоин биткойн", "bitcoin", ()), ("эфириум", "ethereum", ()), ("чатгпт", "chatgpt", ("openai",)),
+    ("опенаи", "openai", ()), ("яндекс", "yandex", ()), ("эксель", "excel", ()),
+    ("фотошоп", "photoshop", ()), ("тимс", "teams", None), ("слак", "slack", ()), ("фигма", "figma", ()),
+    ("ардуино", "arduino", ()), ("распберри", "raspberry", ("raspberrypi",)), ("амазон", "amazon", ()),
+)
+# A product's maker's site (microsoft.com for Windows, apple.com for the iPhone) does not count as the product's site
+# (reviews #3, #4): a name whose only site is its maker's (айфон, эксель, фотошоп) anchors nowhere. A maker whose site
+# is mostly about the one product is listed (review #6): mozilla.org for Firefox, openai.com for ChatGPT,
+# epicgames.com for Fortnite; being wider than the product (developer.mozilla.org is MDN, the web's documentation),
+# it counts only on pages whose path names the product (_maker_part: www.mozilla.org/en-US/firefox/releases/). The
+# other site names in the table are the thing's own (rust-lang.org, nodejs.org, kernel.org, mi.com, steampowered.com).
+# None for the sites: a name whose form as a page writes it is a common word ("windows" and "teams" are "window" and
+# "team" as terms, the name of many sites): it never anchors to a site, and is only another name of the question
+# looked for on the release page of a thing it names (python.org/downloads/windows/ for «установить питон на виндовс»).
+# _NOT_NAMES: forms of the everyday "телеграмма" (a telegram) that the doubled-consonant spelling "телеграмм" shares
+# («отправить телеграмму»); "телеграмм", "телеграммом" and the single-"м" forms stay Telegram.
+_NOT_NAMES = frozenset("телеграмма телеграмму телеграмме".split())
+_WIDE_MAKERS = frozenset("mozilla openai epicgames".split())
+# A Cyrillic name (_cyrillic_name): the name as a page writes it and the thing's own site names.
+_CyrillicName = Tuple[str, FrozenSet[str]]
+# Russian and Ukrainian spellings of one name read the same in this form: each Cyrillic letter as the Latin letter it
+# sounds like ("лінукс" as "линукс", "пайтоні" as "пайтони"), a doubled consonant once ("телеграмм" as "телеграм").
+_CYRILLIC_SOUNDS = str.maketrans({
+    "а": "a", "б": "b", "в": "v", "г": "g", "ґ": "g", "д": "d", "е": "e", "є": "e", "ж": "Z", "з": "z", "и": "i",
+    "і": "i", "ї": "i", "й": "i", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s",
+    "т": "t", "у": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "h", "ш": "S", "щ": "S", "ъ": "", "ы": "i", "ь": "",
+    "э": "e", "ю": "u", "я": "a"})
+_CYRILLIC_WORD = re.compile("[а-яёіїєґ]{3,}")
+# Noun case endings a Russian or Ukrainian writer puts on such a name ("питона", "питоне", "питоном", "пайтоні",
+# "джавы", "джавою", "линуксе"), longest first. Not adjective endings: "питоновский" is not the name.
+_CYRILLIC_NOUN_ENDINGS = ("ами", "ями", "ові", "еві", "ом", "ем", "єм", "ой", "ей", "ою", "ею", "єю", "ам", "ям", "ах",
+                          "ях", "ов", "ев", "а", "я", "у", "ю", "е", "и", "ы", "і", "ї")
+_DOUBLED_CONSONANT = re.compile(r"([^aeiou])\1+")
+# Names whose stem also begins everyday words take only the endings listed: "раста", "расте", "растом" are Rust,
+# "расти" (to grow) and "расту" (I grow) are not. "нода" takes the feminine endings but "-ы", "-и": "ноды", "ноди" are
+# mostly the plural, nodes (review #13; the genitive singular «версия ноды» is a known miss).
+_NAME_ENDINGS = {"раст": ("а", "е", "ом"), "нода": ("у", "ой", "е", "ою", "і")}
+# The singular case endings of a name (a name is rarely asked about in the plural, and the plural is where it meets the
+# everyday word: "андроиды" are robots, "перлы" pearls): of one ending in a consonant
+# ("питона", "питону", "питоном", "питоне", Ukrainian "пайтоні", "пайтонові"; for "-й" see _J_ENDINGS), and of one in
+# "-а"/"-я" in place of that ending ("джавы", "джаву", "джавой", "джаве", Ukrainian "джаві", "джавою", "вікіпедії",
+# "вікіпедією"). A name in another vowel ("убунту", "монго", "юнити") does not decline.
+_MASCULINE_ENDINGS = ("а", "я", "у", "ю", "ом", "ем", "єм", "е", "і", "ові", "еві")
+_FEMININE_ENDINGS = ("ы", "и", "е", "у", "ю", "ой", "ей", "ою", "ею", "єю", "і", "ї")
+# A name in "-й" loses it before the ending: "хуавей" → "хуавея", "хуавею", "хуавеем", Ukrainian "хуавеєм", "хуавеї".
+_J_ENDINGS = ("я", "ю", "ем", "єм", "е", "і", "ї")
+
+
+def _cyrillic_sound(word: str) -> str:
+    return _DOUBLED_CONSONANT.sub(r"\1", word.replace("дж", "J").translate(_CYRILLIC_SOUNDS))
+
+
+def _cyrillic_name_index() -> Dict[str, Tuple[_CyrillicName, bool, Tuple[str, ...]]]:
+    """_CYRILLIC_NAME_TABLE by the form _cyrillic_name looks up, with whether the form is a word as it is and the
+    endings it takes: each spelling (with _MASCULINE_ENDINGS when it ends in a consonant or "й"), one in "-а"/"-я"
+    also without that ending, with _FEMININE_ENDINGS only ("джавы", "джаву" for "джава"; "нод" alone is not "нода"),
+    one in "-й" also without it, with _J_ENDINGS only ("хуавея", "хуавеем" for "хуавей"); one in another vowel ("убунту", "монго") only as it is, so "сон" (sleep) is not a form of a name. A name with listed
+    endings (_NAME_ENDINGS) takes only those."""
+    out: Dict[str, Tuple[_CyrillicName, bool, Tuple[str, ...]]] = {}
+    for spellings, latin, sites in _CYRILLIC_NAME_TABLE:
+        term = tokenize(latin)[0]
+        site_names = frozenset() if sites is None else frozenset({term} | {t for s in sites for t in tokenize(s)})
+        entry = (term, site_names)
+        for spelling in spellings.split():
+            vowel = spelling[-1] in "аеёиоуыэюяіїє"
+            endings = () if vowel else _NAME_ENDINGS.get(spelling, _MASCULINE_ENDINGS)
+            out[_cyrillic_sound(spelling)] = (entry, True, endings)
+            if spelling.endswith(("а", "я")):
+                out[_cyrillic_sound(spelling[:-1])] = (entry, False, _NAME_ENDINGS.get(spelling, _FEMININE_ENDINGS))
+            elif spelling.endswith("й"):
+                out[_cyrillic_sound(spelling[:-1])] = (entry, False, _J_ENDINGS)
+    return out
+
+
+_CYRILLIC_NAMES = _cyrillic_name_index()
+# The same names in Latin letters, as question terms, with the thing's other site names from _CYRILLIC_NAME_TABLE
+# ("firefox" → mozilla, "rust" → rust-lang, "chatgpt" → openai, "steam" → steampowered): a Cyrillic name counts like
+# the Latin name, so the Latin name gets the same sites (review #12).
+_LATIN_SITE_NAMES = {tokenize(latin)[0]: frozenset(t for s in sites for t in tokenize(s))
+                     for _, latin, sites in _CYRILLIC_NAME_TABLE if sites}
+# A year a question gives as a date, not a version: before a word for "year" ("в 2026 году", "у 2026 році", "2026 г.",
+# "с 2024-го года", "2026年", "2026년") or after "в"/"во"/"у"/"in" ("в 2026", "в 2024-м"). "Unity 2022", "Office 2021"
+# stay numbers to look for, and so does a year right after a name in Latin letters ("CES 2026 года", "FIFA 2026 года",
+# "Toyota Camry 2024 года": an edition or a model year; not before 年/년, _CJK_YEAR), or after a name in Cyrillic
+# (_cyrillic_name, in any case form: "телевизор самсунг 2024 года", "огляд хуавей 2025 року", "ноутбуки леново 2023
+# года", review #14), and one next to a word for a version or a release ("в 2021 версии", "версии 2022 года", "2022
+# года выпуска", review #13). A year the question also writes elsewhere not as a date ("Unity 2023 LTS вышла в 2023
+# году?") stays a number to look for: it is one question term.
+_YEAR = r"(?:19|20)\d\d"
+_DATE_YEAR = re.compile(rf"(?<![\w.])({_YEAR})(?=(?:-[а-яіє]{{1,3}})?\s*(?:год|рок|рік|році|г\.|г(?!\w)|р\.|年|년))"
+                        rf"|(?<!\w)(?:в|во|у|in)\s+({_YEAR})(?![\w.])", re.IGNORECASE)
+_VERSION_WORD = r"(?:верси|версі|выпуск|випуск)"
+_VERSION_AFTER = re.compile(rf"(?:-[а-яіє]{{1,3}})?\s*(?:(?:год|рок|рік|році)\w*\s+)?{_VERSION_WORD}", re.IGNORECASE)
+_VERSION_BEFORE = re.compile(rf"\w*{_VERSION_WORD}\w*|[A-Za-z][\w.+#-]*", re.IGNORECASE)
+# "Python 2026年の最新バージョン" is "Python's latest version in 2026": in Japanese, Chinese and Korean the year before
+# 年/년 stays a date after a name too.
+_CJK_YEAR = re.compile(r"\s*[年년]")
+_YEAR_SUFFIX = re.compile(r"-[а-яіє]{1,3}(?!\w)", re.IGNORECASE)
+# Every year of a question as a term of its own ("2023", "2024-го"; not in "2023.2" or "12026").
+_ANY_YEAR = re.compile(rf"(?<![\w.]){_YEAR}(?!\w|\.\d)")
+# The longest word before a year that is looked at as a name or a word for a version: a longer run of letters is
+# neither, and walking back over it for every year would take quadratic time ("2024г,2024г,…", review #14).
+_MAX_WORD = 64
+_WORD_QUOTES = "([«\"'„“"
+
+
+def _date_years(question: str) -> Set[str]:
+    """The years *question* gives as a date (_DATE_YEAR), as question terms: on a thing's release page they are not
+    looked for (_named_site). Not one next to a word for a version (_VERSION_AFTER, _VERSION_BEFORE), nor, before a word for
+    "year", one right after a name in Latin letters or in Cyrillic (_cyrillic_name), nor a year the question also
+    writes elsewhere not as a date."""
+    out: Set[str] = set()
+    at: Set[int] = set()  # where the dates are
+    for m in _DATE_YEAR.finditer(question):
+        n = 1 if m.group(1) else 2
+        if _VERSION_AFTER.match(question, m.end(n)):
+            continue
+        if n == 1 and not _CJK_YEAR.match(question, m.end(n)):  # the word right before the year ("в 2026" has "в")
+            end = m.start(n)
+            while end and question[end - 1].isspace():
+                end -= 1
+            start = end
+            while start and end - start <= _MAX_WORD and not question[start - 1].isspace():
+                start -= 1
+            word = question[start:end].strip(_WORD_QUOTES)
+            if end - start <= _MAX_WORD and (_VERSION_BEFORE.fullmatch(word) or _cyrillic_name(word.lower())):
+                continue
+        at.add(m.start(n))
+        out.add(m.group(n))
+        suffix = _YEAR_SUFFIX.match(question, m.end(n))  # "2024-м", "2024-го" are one question term
+        if suffix:
+            out.add((m.group(n) + suffix.group()).lower())
+    for m in _ANY_YEAR.finditer(question):
+        if m.start() not in at:  # also a version or an edition: the term is looked for
+            out = {y for y in out if not y.startswith(m.group())}
+    return out
+
+
+@functools.lru_cache(maxsize=1024)
+def _cyrillic_name(term: str) -> Optional[_CyrillicName]:
+    """The name a Cyrillic question term writes (_CYRILLIC_NAME_TABLE), as a page writes it, with the site names of
+    the thing: "питона" → ("python", {"python"}), "пайтоні" too, "нодой" → ("node", {"node", "nodej"}). The term as it
+    is or without a noun case ending (_CYRILLIC_NOUN_ENDINGS, a stem of 3+ letters); None for another term."""
+    if not _CYRILLIC_WORD.fullmatch(term) or term in _NOT_NAMES:
+        return None
+    forms = [(term, "")] + [(term[:-len(e)], e) for e in _CYRILLIC_NOUN_ENDINGS
+                            if term.endswith(e) and len(term) - len(e) >= 3]
+    for form, ending in forms:
+        found = _CYRILLIC_NAMES.get(_cyrillic_sound(form))
+        if found and (ending in found[2] if ending else found[1]):
+            return found[0]
+    return None
+
+
+def _cyrillic_names(groups: List[List[str]]) -> Dict[int, _CyrillicName]:
+    """The question's one-word term groups that are a name written in Cyrillic (_cyrillic_name), by index."""
+    out: Dict[int, _CyrillicName] = {}
+    for i, g in enumerate(groups):
+        entry = _cyrillic_name(g[0]) if len(g) == 1 else None
+        if entry:
+            out[i] = entry
+    return out
+
+
+# Sites whose pages are about anything their users or other projects put there (an encyclopedia, a video or code
+# host, a blog or social platform, a store, a portal) and hosts of other projects' sites (someone.github.io,
+# x.netlify.app, x.readthedocs.io): never a thing's own site (_named_site), whatever the question names.
+_PLATFORM_SITES = frozenset("""wikipedia wikimedia wiktionary wikia fandom youtube youtu google blogspot blogger github
+    gitlab bitbucket sourceforge medium substack wordpress tumblr livejournal reddit quora stackoverflow stackexchange
+    twitter facebook instagram tiktok linkedin pinterest amazon ebay aliexpress yandex vk vkontakte dzen habr
+    pikabu rutube vimeo dailymotion twitch netlify vercel herokuapp readthedocs pages firebaseapp appspot glitch
+    replit notion wix squarespace weebly gitbook hashnode archive imgur flickr soundcloud spotify steampowered
+    steamcommunity apple microsoft roblox chatgpt figma discord""".split())
+# Users' pages on a thing's own site, where they ask, discuss and report: forums, mailing lists and bug trackers by
+# their subdomain (discuss.python.org, mail.python.org, bugs.python.org, bugzilla.kernel.org,
+# forums.developer.nvidia.com) or path (community.intel.com/t5/…, support.discord.com/hc/…/community/posts/…): never
+# the thing's release pages.
+_FORUM_SUBDOMAINS = frozenset("""discuss discourse forum forums community communities discussion discussions users
+    internals lore mail lists bugs bugzilla issues tracker answers groups ask talk bbs""".split())
+_FORUM_PATH = re.compile(r"/(?:community/posts|forums?|t5|questions)/", re.IGNORECASE)
+# A thing's release pages besides _RELEASE_PATH: its install and getting-started pages on the site's main host
+# (go.dev/doc/install, www.docker.com/get-started/; not under docs., see _release_page: docs.docker.com/get-started/ is
+# a known miss since review #17) and the subdomains that serve its downloads and releases (downloads.raspberrypi.com,
+# releases.ubuntu.com). Not a blog post, nor a store's, marketplace's or app directory's page, whatever else its path
+# says (store.example.com/…/download, example.com/apps/…/install).
+_INSTALL_PATH = re.compile(r"/(?:install(?:ation|ing)?|getting-started|get-started)(?=[/._-]|$)", re.IGNORECASE)
+_RELEASE_SUBDOMAINS = frozenset("download downloads release releases".split())
+# Generic subdomains of a site's own pages (consumer.huawei.com, support.apple.com, docs.python.org): not another project.
+_OWN_HOSTS = frozenset("www doc docs support consumer get desktop".split())
+_NOT_RELEASE_PATH = re.compile(r"/(?:blog|store|shop|marketplace|apps?)(?=[/._-]|$)", re.IGNORECASE)
+_NOT_RELEASE_SUBDOMAINS = frozenset("blog store shop marketplace apps appgallery assetstore addons".split())
+
+
+def _url_path(url: str) -> str:
+    """The decoded path of *url* ("/wiki/Википедия:Значимость"), "" when it does not parse."""
+    try:
+        return unquote(urlsplit(url).path or "")
+    except ValueError:
+        return ""
+
+
+def _release_page(url: str) -> bool:
+    """Whether *url* is a releases, downloads, changelog, what's new or install page of its site (_RELEASE_PATH,
+    _INSTALL_PATH, _RELEASE_SUBDOMAINS): python.org/downloads/windows/, kubernetes.io/releases/,
+    docs.python.org/3/whatsnew/3.14.html. Not a press release or a news item (_PRESS_PATH), a blog, a store or an app
+    directory (_NOT_RELEASE_PATH), nor a forum, mailing list or bug tracker (_FORUM_SUBDOMAINS, _FORUM_PATH)."""
+    path = _url_path(url)
+    subdomains = set(_subdomains(url))
+    if (subdomains & (_FORUM_SUBDOMAINS | _NOT_RELEASE_SUBDOMAINS) or _FORUM_PATH.search(path)
+            or _PRESS_PATH.search(path) or _NOT_RELEASE_PATH.search(path)):
+        return False
+    # Only the site's own host (and its generic parts, _OWN_HOSTS, for release pages) is the thing's: another subdomain is another project of
+    # the site (kafka.apache.org, jdbc.postgresql.org, developer.nvidia.com), and an install page under docs. installs
+    # something else (docs.python.org/3/installing/ is "Installing Python Modules"; review #17).
+    main_host = not (subdomains - {"www"} - _RELEASE_SUBDOMAINS)
+    docs_host = not (subdomains - _OWN_HOSTS - _RELEASE_SUBDOMAINS)
+    return bool(subdomains & _RELEASE_SUBDOMAINS or (docs_host and _RELEASE_PATH.search(path))
+                or (main_host and _INSTALL_PATH.search(path)))
+
+
+def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int, _CyrillicName], url: str,
+                dates: Set[str] = frozenset(), numbers: Set[str] = frozenset(), title: Set[str] = frozenset(),
+                words: Set[str] = frozenset()) -> Optional[Tuple[List[int], List[List[str]], List[int]]]:
+    """For a page in another script than a question about a version, a release, a download, an install or an update
+    of a thing (_release_question), when the page is a release page (_release_page) of the thing's own site: the term
+    groups to test, the term groups with each Cyrillic name as the page writes it ("python"), and the groups only
+    required. None otherwise: the page is judged by the question's words, as on any other site.
+
+    The thing's own site is the one named as the thing in Latin letters (python.org for "Какая последняя версия
+    Python") or in Cyrillic (_cyrillic_names: "версия питона"), or by one of the thing's other site names
+    (_CYRILLIC_NAME_TABLE: rust-lang.org, nodejs.org, kernel.org; on a maker's site wider than the thing, only a page
+    whose path names it, _maker_part); never a platform (_PLATFORM_SITES). Every version-like number of the question
+    (*numbers*, _version_numbers) must be on the page, in its *words* (title and text): "S25", "5.5", "24.04", "Unity
+    2022", "PHP 8" (review #13: «Что нового в Ubuntu 24.04 LTS?» is not answered by "Ubuntu 22.04 LTS released").
+    When the page's *title* has numbers (*title*: the title's version numbers, as _version_numbers takes them from a
+    question, one-digit ones too: "Unity 6", "PHP 8"), the page is about that version, so the question's numbers must
+    be in the title (review #15: «Что нового в питон 3.14» is not answered by "Python Release Python 3.12.0" that says
+    "3.14 is in development"; review #16: «Что нового в юнити 2022» not by "Unity 6 | Unity"). On a maker's site
+    wider than the thing, the page's path must name the thing even when the question names the maker itself (review
+    #16: «Как скачать мозиллу» is not answered by "Download Mozilla VPN").
+
+    Tested are the question's names and numbers (anchors) and its Cyrillic names. The thing's own name, on nearly
+    every page of its site, is only required when there is another name or a number to test (review #14: «Как
+    запустить Python скрипт в Docker на Windows» needs Docker and Windows on python.org/downloads/windows/)."""
+    site = _site_words(url)
+    if not site or _site_label(url) in _PLATFORM_SITES or not _release_page(url):
+        return None
+    # "Node.js" is one term with its dot ("node.j"), its site's name has none ("nodej" for nodejs.org): Vue.js, Next.js
+    named = {i for i in anchors if any((t in site or t.replace(".", "") in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site)
+                                       and _maker_part(url, t) for t in groups[i])}
+    named |= {i for i, (term, names) in cyrillic.items() if names & site and _maker_part(url, term)}
+    if not named:
+        return None
+    title_numbers = {t for t in title if any(c.isdigit() for c in t)}
+    if not all(_has_term(n, title_numbers or words) for n in numbers):
+        return None
+    # A generic word ("на PC", "в HD") and a year the question gives as a date (*dates*, _date_years: "в 2026 году")
+    # are not looked for: the thing's release page is not dated by it.
+    tested = sorted(i for i in set(anchors) | set(cyrillic)
+                    if i in named or not (all(map(_generic_latin, groups[i])) or set(groups[i]) <= dates))
+    page_groups = [[cyrillic[i][0]] if i in cyrillic else g for i, g in enumerate(groups)]
+    required = [i for i in tested if i in named]
+    if len(required) < len(tested):
+        tested = [i for i in tested if i not in required]
+    else:
+        required = []
+    return tested, page_groups, required
+
+
+_URL_PATH_SPLIT = re.compile(r"[\W_]+")
+# A number of one digit in a question ("PHP 8", "Python 3"): not a question term (tokenize), still a version.
+_DIGIT = re.compile(r"(?<![\w.,])\d(?![\w,]|\.\d)")
+
+
+# The part of a page title before the site's suffix: "What's New In Python 3.14 — Python 3.15.0 documentation" is about
+# 3.14, not about the docs version every page of the site carries (review #17).
+_TITLE_SUFFIX = re.compile(r"\s+[—–|·•]\s+|\s+-\s+")
+
+
+def _title_subject(title: str) -> str:
+    """*title* up to its first spaced separator (— – | · • -): the page's own subject, without the site's suffix."""
+    return _TITLE_SUFFIX.split(title, 1)[0]
+
+
+def _version_numbers(question: str, dates: Set[str]) -> Set[str]:
+    """The version-like numbers of *question*, as question terms: its terms with a digit ("3.14", "24.04", "s25",
+    "11", "2022" in "Unity 2022") and its one-digit numbers ("PHP 8"); not a generic one ("4K", "1080p", "MP3";
+    _generic_latin), nor a year among *dates* (_date_years: "в 2026 году")."""
+    terms = set(tokenize(question, query=True)) | set(_DIGIT.findall(question))
+    return {t for t in terms if any(c.isdigit() for c in t) and not _generic_latin(t) and t not in dates}
+
+
+def _maker_part(url: str, term: str) -> bool:
+    """Whether *url* is on the part of its site that is the thing *term*'s (a question term, "firefox"): any page of a
+    site that is not a maker's wider than the thing (_WIDE_MAKERS); on one, a page whose path names the thing
+    (www.mozilla.org/en-US/firefox/releases/, not www.mozilla.org/en-US/thunderbird/releases/), also when the thing
+    is the maker itself ("mozilla": not www.mozilla.org/en-US/products/vpn/download/)."""
+    return _site_label(url) not in _WIDE_MAKERS or term in tokenize(_URL_PATH_SPLIT.sub(" ", _url_path(url)))
+
+
 # Names a page often writes differently from the question: "USA" as "US" or "United States" ("us" alone is a
-# stopword, so the abbreviation is looked for as written).
-_NAME_ALIASES = {"usa": re.compile(r"\bU\.?S\.?(?:A\.?)?(?![\w.])|\bUnited States\b"),
+# stopword, so the abbreviation is looked for as written); "Mac" as "macOS" or "Mac OS X" (python.org/downloads/macos,
+# review #12).
+_NAME_ALIASES = {"mac": re.compile(r"\bmac ?OS(?: ?X)?\b", re.IGNORECASE),
+                 "usa": re.compile(r"\bU\.?S\.?(?:A\.?)?(?![\w.])|\bUnited States\b"),
                  "uk": re.compile(r"\bU\.?K\.?(?![\w.])|\bUnited Kingdom\b|\b(?:Great )?Britain\b")}
+# Aliased names that count as names however the question writes them, as a whole word: "на mac" as "на Mac"
+# (review #13), not "macbook" or "imac". «мак» is not on the Cyrillic list: it is the everyday word for a poppy.
+_ANY_CASE_NAMES = {"mac": re.compile(r"(?<![\w.-])mac(?![\w-])", re.IGNORECASE)}
 
 
 def _aliased_names(names: Set[str], text: str) -> Set[str]:
     """The question's *names* that *text* writes as one of their aliases (see _NAME_ALIASES)."""
     return {n for n in names if n in _NAME_ALIASES and _NAME_ALIASES[n].search(text)}
+
+
+# Latin-script words that are no one's name: formats, qualities, devices in general ("скачать питон на PC", "в HD",
+# "в MP3"), and a number with a unit of resolution or frame rate ("1080p", "4K", "60fps"; also with the
+# Cyrillic letter a Russian keyboard types for it, "4К", "1080р", review #7).
+_GENERIC_LATIN = frozenset("""hd sd hq fhd uhd hdr full ultra pc pdf app apps apk api faq tv usb vpn ok ai dvd cd sms
+    id ui ux os vs pro free online video audio download mp3 mp4 m4a aac wav flac ogg mkv avi mov wmv flv webm mpeg mpg
+    hevc gif png jpg jpeg webp heic svg bmp fps url doc docx xls xlsx ppt pptx txt csv zip rar""".split())
+_GENERIC_NUMBER = re.compile(r"\d+(?:p|k|fps?|hz|к|р)")
+
+
+def _generic_latin(term: str) -> bool:
+    """Whether a word or term in Latin letters is a generic one (_GENERIC_LATIN, _GENERIC_NUMBER), not a name."""
+    return term in _GENERIC_LATIN or bool(_GENERIC_NUMBER.fullmatch(term))
 
 
 _CAPITALISED = re.compile(r"(?P<start>^|[.!?¿¡:;]\s*)?(?P<word>[^\W\d_][\w'’‐‑-]*)")
@@ -1021,11 +1554,123 @@ def _readable(r: SearchResult) -> bool:
 _HUB_PATH = re.compile(r"(?:^|/)(?:index\.[a-z]{3,5})?$", re.IGNORECASE)
 
 
-def _specificity(r: SearchResult, terms: Set[str]) -> float:
-    """How well a result's title names the question's terms; index/hub pages lose ties."""
+# "What is the latest version of X", in the languages the tool is asked in: the project's releases, download or
+# changelog page answers it with the number and its date, so such a page of a host is read before its other pages.
+_LATEST_VERSION = re.compile(
+    r"\b(?:latest|newest|most\s+recent)\s+(?!.{0,200}?\b(?:album|movie|film|song|single|episode|season|book|music|track)s?\b)"
+    r"(?:(?!(?:album|movie|film|song|single|episode|season|book|music|track|game)s?\b)"
+    r"[\w.+#-]+\s+){0,3}?(?:version|release)\b(?!\s+(?:from|by|on|of\s+the|dates?)\b)"
+    r"|\bcurrent\s+(?:stable\s+|lts\s+)(?:version|release)\b"
+    r"|\bcurrent\s+version\s+of\s+(?-i:[A-Z])[\w.+#-]*\s*\??\s*$"
+    r"|(?:последн|новейш|актуальн|свеж|текущ)\w*\s+(?:\S+\s+){0,2}?(?:верси|релиз)"
+    r"|(?:останн|найнов|актуальн|поточн)\w*\s+(?:\S+\s+){0,2}?(?:версі|реліз)"
+    r"|\b(?:neueste|aktuelle)\w*\s+(?:\S+\s+){0,2}?(?:version|release)"
+    r"|\bderni[eè]re\s+version\s+(?:stable\s+)?(?:de|du|d['’])|\bversion\s+la\s+plus\s+r[eé]cente"
+    r"|\b[uú]ltim[ao]\s+(?:versi[oó]n|vers[aã]o)|\bversi[oó]n\s+m[aá]s\s+reciente|\bvers[aã]o\s+mais\s+recente"
+    r"|\bultima\s+versione|\bversione\s+pi[uù]\s+recente"
+    r"|\bnajnowsz\w*\s+wersj|\ben\s+(?:son|güncel)\s+sürüm|最新(?:版本|バージョン|版|的版本)|최신\s*버전",
+    re.IGNORECASE)
+_RELEASE_PATH = re.compile(r"/(?:releases?|downloads?|changelog|change-log|release-notes|releasenotes|whatsnew"
+                           r"|whats-new)(?=[/._-]|$)", re.IGNORECASE)
+# Press releases and news items about changes are not a project's release page.
+_PRESS_PATH = re.compile(r"/(?:press|news|newsroom|media|pressroom)(?=[/._-]|$)", re.IGNORECASE)
+# A question about a version, a release, what is new, a download, an install or an update of something, besides
+# _LATEST_VERSION ("when did it come out" too, «когда вышел»): in Russian and Ukrainian (also a reinstall,
+# «переустановить»), Japanese, Chinese, Korean and Greek,
+# the languages whose questions a page in another script answers through the thing's name (_named_site), and English
+# words in them ("Python 3.14 changelog"). A word for a version starts a word: not «диверсия», «конверсия». Not
+# «загрузка», «завантаження»: also a processor's load. Not 发布 (also to publish or deploy: «如何把Python包发布到PyPI»,
+# review #16); not アンインストール nor 설치 제거 / 설치 삭제 (an uninstall, _UNINSTALL).
+_RELEASE_QUESTION = re.compile(
+    r"(?<!\w)(?:верси|версі|релиз|реліз|выпуск|випуск|вышел|вышл|вийшов|вийшл|обнов|онов|(?:пере)?установ"
+    r"|(?:пере)?встанов|инстал|інстал|скача|завантажит|что\s+нового|що\s+нового|нововведен|новые\s+функци|нові\s+функці"
+    r"|version|release|changelog|download|install|update|upgrade|what'?s\s+new"
+    r"|[εέ]κδ[οό]σ|κυκλοφορ|λ[ηή]ψη|κατ[εέ]βασ|εγκατ[αά]στ|ενημ[εέ]ρωσ|αναβ[αά]θμισ)"
+    r"|バージョン|リリース|最新版|ダウンロード|(?<!アン)インストール|アップデート|更新|新機能|変更点"
+    r"|版本|下载|下載|安装|安裝|升级|升級|新功能|新特性"
+    r"|버전|릴리스|릴리즈|다운로드|설치(?!\s*(?:제거|삭제))|업데이트|업그레이드|새로운\s*기능",
+    re.IGNORECASE)
+# A question about removing something (review #16): «Как удалить питон», «деинсталлировать», Ukrainian «видалити»,
+# "uninstall", アンインストール, 설치 제거, 삭제, 卸载, 删除. Never answered by the thing's release page.
+_UNINSTALL = re.compile(r"(?<!\w)(?:удал|деинстал|деінстал|видали|видален|uninstall|απεγκατ)"
+                        r"|アンインストール|제거|삭제|卸载|卸載|删除|刪除", re.IGNORECASE)
+
+
+def _release_question(question: str) -> bool:
+    """Whether *question* asks about a version, a release, what is new, a download, an install or an update of
+    something (_LATEST_VERSION, _RELEASE_QUESTION), not about removing it (_UNINSTALL): the only questions that a
+    thing's release page in another script answers through the thing's name (_named_site)."""
+    # Greek and other accents folded, as tokenize folds them: «Πού να κατεβάσω» matches κατεβασ (review #17).
+    folded = "".join(c for c in unicodedata.normalize("NFD", question) if not unicodedata.combining(c))
+    if _UNINSTALL.search(question) or _UNINSTALL.search(folded):
+        return False
+    return bool(_LATEST_VERSION.search(question) or _RELEASE_QUESTION.search(question)
+                or _RELEASE_QUESTION.search(folded))
+
+
+# The words a question about a release asks with, besides the thing's name, its numbers and stopwords (_release_terms):
+# words for a version, a release, what is new, a download, an install or an update, "last", "stable", "when did it
+# come out", and a year as a date, in Russian and Ukrainian (stems, as tokenize gives the words) and Greek (folded),
+# and the same as Japanese, Chinese and Korean terms (_RELEASE_CJK_TERMS). "Computer" («для компьютера», «ПК») and
+# "free" («бесплатно») are generic like "PC" and "free" in Latin letters (_GENERIC_LATIN).
+_RELEASE_STEMS = re.compile(
+    r"(?:верси|версі|релиз|реліз|выпуск|выпуст|випуск|випуст|вышел|вышл|выйд|вийш|вийд|обнов|онов|(?:пере)?установ"
+    r"|(?:пере)?встанов|инстал|інстал|скача|скачив|завантаж|нововведен|последн|останн|новейш|найнов|актуальн|свеж"
+    r"|текущ|поточн|стабильн|стабільн|функци|функці|компьютер|комп'ютер|бесплатн|безкоштовн"
+    r"|εκδοσ|κυκλοφορ|ληψ|κατεβασ|εγκατ|ενημερ|αναβαθμ|τελευται|νεοτερ|τρεχουσ)")
+_RELEASE_WORDS = frozenset("""нового новую новой новом новых нову новий нової нова нові нове нового год году года рік року році пк
+    ποια ποιο ποιος ποιες ειναι της του των την τον το τα τι πως να για σε στο στη στην στα ποτε νεα νεο νεες που""".split())
+_RELEASE_CJK_TERMS = frozenset(t for p in """最新 最新版 最新版本 バージョン リリース ダウンロード インストール アップデート 更新
+    新機能 変更点 方法 やり方 いつ 版本 下载 下載 安装 安裝 升级 升級 新功能 新特性 时候 時候 버전 최신 릴리스 릴리즈 다운로드
+    설치 설치하는 설치하기 설치법 업데이트 업그레이드 새로운 기능 방법 언제""".split() for t in tokenize(p))
+# A name the question writes again in its own script next to the Latin one ("파이썬 최신 버전 Python"): by the Latin
+# name's term. Only as that second spelling: 安卓 in «Unity如何发布到安卓» is another thing than Unity.
+_CJK_NAMES = {"python": "파이썬 パイソン", "java": "자바", "linux": "리눅스 リナックス", "ubuntu": "우분투",
+              "android": "안드로이드 アンドロイド 安卓", "window": "윈도우 윈도우즈 ウィンドウズ", "unity": "유니티 ユニティ",
+              "kotlin": "코틀린 コトリン", "rust": "러스트"}
+_CJK_NAME_TERMS = {name: [set(tokenize(s)) for s in spellings.split()] for name, spellings in _CJK_NAMES.items()}
+
+
+def _release_word(term: str) -> bool:
+    return term in _RELEASE_WORDS or term in _RELEASE_CJK_TERMS or bool(_RELEASE_STEMS.match(term))
+
+
+def _release_terms(question: str, groups: List[List[str]]) -> Tuple[List[int], Set[str], Dict[int, _CyrillicName]]:
+    """For a question in a non-Latin script that asks about nothing but a version, a release, what is new, a download,
+    an install or an update of a thing (_release_question): its names and numbers in Latin letters (_anchor_groups),
+    its other scripts and its names in Cyrillic (_cyrillic_names), what _named_site looks for. Nothing for another
+    question: the pages are judged by its words, as on any other site.
+
+    The question has no other content word (review #16): each of its term groups is a name in Latin letters or
+    Cyrillic, a number (also a year), a word it asks with (_release_word: «как», «последняя», «версия», «скачать»,
+    «что нового», 最新, 버전) or the Latin name written again in its own script (_CJK_NAMES). Another word
+    («сервер», «драйвер», «моды», «пароль», «пакет», «телефоне», 安卓) is what the question is about, which the
+    thing's release page does not answer: «Как установить моды на майнкрафт», «Как скачать убунту сервер»."""
+    if not _release_question(question):
+        return [], set(), {}
+    anchors, scripts = _anchor_groups(question, groups)
+    if not scripts:
+        return [], set(), {}
+    cyrillic = _cyrillic_names(groups) if "cyrillic" in scripts else {}
+    latin = {t for i in anchors for t in groups[i]}
+    for i, g in enumerate(groups):
+        if i in cyrillic or i in anchors or all(map(_release_word, g)):
+            continue
+        if any(set(g) <= spelled for name in latin for spelled in _CJK_NAME_TERMS.get(name, ())):
+            continue
+        return [], set(), {}
+    return anchors, scripts, cyrillic
+
+
+def _specificity(r: SearchResult, terms: Set[str], latest_version: bool = False) -> float:
+    """How well a result's title names the question's terms; index/hub pages lose ties, and for a question
+    about the latest version a releases/download/changelog page wins them."""
     score = float(len(terms & set(tokenize(r.title or ""))))
-    if _HUB_PATH.search(urlsplit(r.url).path or "/"):
+    path = urlsplit(r.url).path or "/"
+    if _HUB_PATH.search(path):
         score -= 0.5
+    if latest_version and _RELEASE_PATH.search(path) and not _PRESS_PATH.search(path):
+        score += 0.75
     return score
 
 
@@ -1034,9 +1679,11 @@ def pick_candidates(results: List[SearchResult], limit: int, question: str = "")
 
     Each host's first slot goes to its result whose title best matches the question (rank breaks
     ties), not simply to its first result: "What's new in Python 3.15" beats the docs' "What's new"
-    index that happened to rank higher. A host's other results follow after every host had one.
+    index that happened to rank higher; for "latest version of X" the host's releases or download page
+    wins a tie. A host's other results follow after every host had one.
     """
     terms = set(tokenize(question, query=True))
+    latest = bool(_LATEST_VERSION.search(question))
     seen_urls: Set[str] = set()
     by_host: Dict[str, List[SearchResult]] = {}
     for r in results:
@@ -1049,7 +1696,7 @@ def pick_candidates(results: List[SearchResult], limit: int, question: str = "")
     second: List[Tuple[int, SearchResult]] = []
     order = {id(r): i for i, r in enumerate(results)}
     for group in by_host.values():
-        best = max(group, key=lambda r: (_specificity(r, terms), -order[id(r)])) if terms else group[0]
+        best = max(group, key=lambda r: (_specificity(r, terms, latest), -order[id(r)])) if terms else group[0]
         first.append(best)
         second.extend((order[id(r)], r) for r in group if r is not best)
     second.sort(key=lambda pair: pair[0])
@@ -1064,6 +1711,13 @@ def interleave(outcomes: List[SearchOutcome]) -> List[SearchResult]:
             if i < len(lst):
                 out.append(lst[i])
     return out
+
+
+# Questions about the present: they also go to the news backends (kind="auto").
+NEWSY = re.compile(
+    r"\b(?:news|latest|breaking|this\s+(?:week|month)|today|tonight|yesterday|last\s+(?:night|week)|just\s+(?:announced|released|happened)|"
+    r"right\s+now|recent(?:ly)?|headlines?)\b|новост\w*|сегодня|вчера|на\s+этой\s+неделе|последни\w+",
+    re.IGNORECASE)
 
 
 @dataclass
@@ -1098,13 +1752,19 @@ def run_research(
     max_sources = max(1, min(int(max_sources), 8))
     scope = DomainScope.of(include_domains, exclude_domains)
     kinds = [kind] if kind in ("web", "news", "tech") else ["web"]
-    if kind == "auto" and freshness in ("day", "week", "month"):
-        kinds.append("news")
-    with ThreadPoolExecutor(max_workers=len(kinds)) as pool:
-        scoped = {"include_domains": scope.include, "exclude_domains": scope.exclude} if scope.active else {}
-        futures = [pool.submit(rt.search.search, question, k, freshness, max(10, max_sources * 2), **scoped)
-                   for k in kinds]
-        outcomes = [f.result() for f in futures]
+    if kind == "auto" and (freshness in ("day", "week", "month") or NEWSY.search(question)):
+        kinds.append("news")  # a question about this week, today or the latest news is a news question too
+    scoped = {"include_domains": scope.include, "exclude_domains": scope.exclude} if scope.active else {}
+
+    def search_kinds(which: List[str]) -> List[SearchOutcome]:
+        with ThreadPoolExecutor(max_workers=len(which)) as pool:
+            futures = [pool.submit(rt.search.search, question, k, freshness, max(10, max_sources * 2), **scoped)
+                       for k in which]
+            return [f.result() for f in futures]
+
+    outcomes = search_kinds(kinds)
+    if kind == "auto" and "news" not in kinds and not any(o.results for o in outcomes):
+        outcomes += search_kinds(["news"])  # web search failed or found nothing: news may still have something
     # Candidates are filtered again before anything is read, whatever the search layer did.
     results, dropped_domain = scope.filter(interleave(outcomes))
     dropped_domain += sum(getattr(o, "dropped_domain", 0) for o in outcomes)
@@ -1158,7 +1818,8 @@ def run_research(
                             launch()
                         continue
                     pages[idx] = page
-                    raws[idx] = passages
+                    # Passages are ranked and quoted without navigation and repeated blocks (drop_boilerplate).
+                    raws[idx] = split_passages(drop_boilerplate(page.text[:80000], page.nav_blocks)) or passages
                 except FetchError as exc:
                     failures.append((cand, str(exc)))
                     if queue:

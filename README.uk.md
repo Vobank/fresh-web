@@ -4,7 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web — це плагін для Claude Code і stdio-сервер [MCP](https://modelcontextprotocol.io), написаний лише на стандартній бібліотеці Python (3.9+). Він дає моделі три інструменти для пошуку в живому вебі, читання сторінок і повернення дослівних уривків із нумерованими цитатами та датами.
+fresh-web — це плагін для Claude Code і stdio-сервер [MCP](https://modelcontextprotocol.io), написаний лише на стандартній бібліотеці Python (3.9+). Він дає моделі п'ять інструментів для пошуку в живому вебі, читання сторінок і повернення дослівних уривків із нумерованими цитатами та датами.
 
 ## Встановлення
 
@@ -35,7 +35,7 @@ claude mcp add fresh-web -- /path/to/fresh-web/bin/fresh-web
   "mcpServers": {
     "fresh-web": {
       "command": "/path/to/fresh-web/bin/fresh-web",
-      "env": { "FRESH_WEB_REGION": "en-US" }
+      "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
 }
@@ -55,6 +55,8 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_search` | Шукає в живому вебі (`kind`: `web`, `news`, `tech`; `freshness`: `day`, `week`, `month`, `year`). Результати містять дати ISO, якщо вони відомі. |
 | `web_read` | Завантажує URL і повертає чистий Markdown із HTML, RSS/Atom, JSON, звичайного тексту чи простих PDF з датами публікації/зміни. Довгі сторінки розбиваються на частини параметром `start`. |
 | `web_research` | Один виклик: пошук, паралельне читання найкращих джерел і повернення найрелевантніших **дослівних** уривків із цитатами `[n]` та датами. Джерела не за темою пропускаються й замінюються наступним результатом. Жодного AI-підсумовування: відповідь пише Claude. |
+| `web_verify` | Перевіряє одне фактичне твердження: шукає джерела «за» і «проти», читає їх і повертає датовані уривки. |
+| `package_intel` | Перевіряє залежності проєкту (lock-файли Python, npm, Rust, Go): відомі вразливості з OSV.dev з датованими посиланнями на бюлетені, остання версія, позначки deprecated / yanked. Надсилає лише назви пакетів і версії. Див. [README.md](README.md#dependency-check) (англійською). |
 
 У командному рядку доступні ті самі `search`, `read`, `research`, а також `doctor`, `clear-cache` і `--version`.
 
@@ -86,7 +88,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `FRESH_WEB_SEARCH_TTL` | `900` | Скільки секунд (0-604800) кешуються результати пошуку; для `freshness=day` не більше 300. |
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | Мінімальний інтервал між початками запитів до того самого хоста (0-30 с). |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | User-Agent, що надсилається із запитами. |
-| `FRESH_WEB_REGION` | `en-US` | Регіон пошуку та `Accept-Language` (наприклад, `de-DE`). |
+| `FRESH_WEB_REGION` | `auto` (не задано) | Регіон пошуку та `Accept-Language` (наприклад, `de-DE`). Не задано або `auto`: кожен пошук іде в регіоні мови запиту, якщо вона зрозуміла, інакше `en-US`; задане значення діє для всіх запитів. |
 | `FRESH_WEB_WIKI_LANG` | мовна частина регіону | Мовний розділ Вікіпедії (наприклад, `de`). |
 | `FRESH_WEB_BACKENDS` | порожньо (усі) | Список дозволених назв бекендів, через кому. |
 | `FRESH_WEB_DISABLE_BACKENDS` | порожньо | Список заборонених назв бекендів (наприклад, `google-news`). |

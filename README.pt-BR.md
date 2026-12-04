@@ -4,7 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-O fresh-web é um plugin do Claude Code e um servidor [MCP](https://modelcontextprotocol.io) via stdio, escrito apenas com a biblioteca padrão do Python (3.9+). Ele oferece ao modelo três ferramentas para pesquisar na web em tempo real, ler páginas e devolver trechos literais com citações numeradas e datas.
+O fresh-web é um plugin do Claude Code e um servidor [MCP](https://modelcontextprotocol.io) via stdio, escrito apenas com a biblioteca padrão do Python (3.9+). Ele oferece ao modelo cinco ferramentas para pesquisar na web em tempo real, ler páginas e devolver trechos literais com citações numeradas e datas.
 
 ## Instalação
 
@@ -35,7 +35,7 @@ Qualquer cliente capaz de iniciar um servidor stdio funciona. Configuração gen
   "mcpServers": {
     "fresh-web": {
       "command": "/path/to/fresh-web/bin/fresh-web",
-      "env": { "FRESH_WEB_REGION": "en-US" }
+      "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
 }
@@ -55,6 +55,8 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_search` | Pesquisa na web em tempo real (`kind`: `web`, `news`, `tech`; `freshness`: `day`, `week`, `month`, `year`). Os resultados trazem datas ISO quando conhecidas. |
 | `web_read` | Busca uma URL e devolve Markdown limpo de HTML, RSS/Atom, JSON, texto simples ou PDFs simples, com datas de publicação/modificação. Páginas longas são paginadas com `start`. |
 | `web_research` | Uma única chamada: pesquisa, lê as principais fontes em paralelo e devolve os trechos **literais** mais relevantes com citações `[n]` e datas. Fontes fora do assunto são ignoradas e substituídas pelo próximo resultado. Sem resumo por IA: quem escreve a resposta é o Claude. |
+| `web_verify` | Verifica uma única afirmação factual: pesquisa fontes a favor e contra, lê-as e devolve trechos com data. |
+| `package_intel` | Verifica as dependências de um projeto (lockfiles de Python, npm, Rust, Go): vulnerabilidades conhecidas do OSV.dev com links datados para os avisos, versão mais recente, sinalizações deprecated / yanked. Envia apenas nomes e versões de pacotes. Veja [README.md](README.md#dependency-check) (em inglês). |
 
 A linha de comando oferece os mesmos `search`, `read`, `research`, além de `doctor`, `clear-cache` e `--version`.
 
@@ -86,7 +88,7 @@ Tudo é opcional e lido de variáveis de ambiente. Números fora do intervalo s�
 | `FRESH_WEB_SEARCH_TTL` | `900` | Por quantos segundos os resultados de busca ficam em cache (0-604800; com `freshness=day` o limite é 300). |
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | Intervalo mínimo entre inícios de requisição ao mesmo host (0-30 s). |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | User-Agent enviado nas requisições. |
-| `FRESH_WEB_REGION` | `en-US` | Região de busca e `Accept-Language` (por exemplo `de-DE`). |
+| `FRESH_WEB_REGION` | `auto` (não definido) | Região de busca e `Accept-Language` (por exemplo `de-DE`). Não definido ou `auto`: cada busca usa a região do idioma da consulta quando ele é claro, senão `en-US`; um valor definido vale para todas as consultas. |
 | `FRESH_WEB_WIKI_LANG` | parte do idioma da região | Edição da Wikipédia (por exemplo `de`). |
 | `FRESH_WEB_BACKENDS` | vazio (todos) | Lista de backends permitidos, separados por vírgula. |
 | `FRESH_WEB_DISABLE_BACKENDS` | vazio | Lista de backends bloqueados (por exemplo `google-news`). |

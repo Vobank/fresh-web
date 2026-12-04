@@ -4,7 +4,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-fresh-web은 Claude Code 플러그인이자 Python 표준 라이브러리(3.9+)만으로 작성된 stdio [MCP](https://modelcontextprotocol.io) 서버입니다. 모델에 세 가지 도구를 제공하여 실시간 웹 검색, 페이지 읽기, 번호가 매겨진 인용과 날짜가 포함된 원문 발췌 반환을 할 수 있게 합니다.
+fresh-web은 Claude Code 플러그인이자 Python 표준 라이브러리(3.9+)만으로 작성된 stdio [MCP](https://modelcontextprotocol.io) 서버입니다. 모델에 다섯 가지 도구를 제공하여 실시간 웹 검색, 페이지 읽기, 번호가 매겨진 인용과 날짜가 포함된 원문 발췌 반환을 할 수 있게 합니다.
 
 ## 설치
 
@@ -35,7 +35,7 @@ stdio 서버를 실행할 수 있는 클라이언트라면 모두 사용할 수 
   "mcpServers": {
     "fresh-web": {
       "command": "/path/to/fresh-web/bin/fresh-web",
-      "env": { "FRESH_WEB_REGION": "en-US" }
+      "env": { "FRESH_WEB_REGION": "auto" }
     }
   }
 }
@@ -55,6 +55,8 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_search` | 실시간 웹을 검색합니다(`kind`: `web`, `news`, `tech`; `freshness`: `day`, `week`, `month`, `year`). 날짜를 알 수 있으면 결과에 ISO 날짜가 붙습니다. |
 | `web_read` | URL을 가져와 HTML, RSS/Atom, JSON, 일반 텍스트, 단순 PDF를 깔끔한 Markdown으로 반환하며 게시/수정 날짜를 포함합니다. 긴 페이지는 `start`로 페이지를 나눕니다. |
 | `web_research` | 한 번의 호출로 검색하고, 상위 출처를 병렬로 읽어, 가장 관련성 높은 **원문 그대로의** 구절을 `[n]` 인용과 날짜와 함께 반환합니다. 주제와 무관한 출처는 건너뛰고 다음 결과로 대체합니다. AI 요약은 없으며, 답변은 Claude가 작성합니다. |
+| `web_verify` | 사실 주장 하나를 검증합니다. 찬반 출처를 검색해 읽고, 날짜가 포함된 구절을 반환합니다. |
+| `package_intel` | 프로젝트의 의존성(Python, npm, Rust, Go 잠금 파일)을 점검합니다. OSV.dev의 알려진 취약점과 날짜가 포함된 권고 링크, 최신 버전, deprecated / yanked 표시를 반환합니다. 패키지 이름과 버전만 전송합니다. [README.md](README.md#dependency-check)(영어)을 참고하세요. |
 
 명령줄에도 같은 `search`, `read`, `research`가 있으며, `doctor`, `clear-cache`, `--version`도 제공됩니다.
 
@@ -86,7 +88,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `FRESH_WEB_SEARCH_TTL` | `900` | 검색 결과 캐시 시간(초, 0-604800, `freshness=day`는 최대 300). |
 | `FRESH_WEB_HOST_INTERVAL` | `1.0` | 같은 호스트로의 요청 시작 사이 최소 간격(0-30초). |
 | `FRESH_WEB_USER_AGENT` | `fresh-web/<version> (+https://github.com/Vobank/fresh-web)` | 요청과 함께 보내는 User-Agent. |
-| `FRESH_WEB_REGION` | `en-US` | 검색 지역 및 `Accept-Language`(예: `de-DE`). |
+| `FRESH_WEB_REGION` | `auto`(미설정) | 검색 지역 및 `Accept-Language`(예: `de-DE`). 미설정 또는 `auto`이면 쿼리 언어가 분명할 때 그 언어의 지역에서, 아니면 `en-US`에서 검색합니다. 값을 설정하면 모든 쿼리에 그 값을 씁니다. |
 | `FRESH_WEB_WIKI_LANG` | 지역의 언어 부분 | Wikipedia 언어판(예: `de`). |
 | `FRESH_WEB_BACKENDS` | 비어 있음(전체) | 백엔드 이름 허용 목록(쉼표로 구분). |
 | `FRESH_WEB_DISABLE_BACKENDS` | 비어 있음 | 백엔드 이름 차단 목록(예: `google-news`). |

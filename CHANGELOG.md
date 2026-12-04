@@ -14,6 +14,84 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   its line), what it ignored, and every WEAKENED setting with its source. The loader `fresh_web/vobank_conf.py` is
   shared, unchanged, with the other Python products of the family.
 
+### Fixed
+- The search circuit breaker records two blocks that arrive at the same moment (parallel backends) as two: its
+  read-modify-write is locked.
+- DuckDuckGo region codes that are not `<country>-<language>`: `ja-JP` is sent as `jp-jp` (was `jp-ja`), `ko-KR` as
+  `kr-kr`, `en-GB` as `uk-en`, `zh-TW` / `zh-HK` as `tw-tzh` / `hk-tzh`, Norwegian as `no-no`, `sl-SI` as `sl-sl`,
+  Arabic as `xa-ar`, `es-US` as `ue-es`, `ca-ES` as `ct-ca`, `es-419` as `xl-es`; `zh-SG` (no DuckDuckGo region) as no
+  region. The old codes are not DuckDuckGo regions. Google News editions are requested as Google names them
+  (`CN:zh-Hans`, `TW:zh-Hant`, `BR:pt-419`, `PT:pt-150`, Latin America `es-419`) instead of through a redirect.
+- Search resilience: a backend that answers with a bot challenge or HTTP 403/429 (DuckDuckGo after about 15 queries in
+  5 minutes) now goes into a circuit breaker: 10 minutes of rest, doubling per further block up to an hour, cleared by
+  a success, kept in the cache directory so that server processes share it. A resting backend is skipped without a
+  request instead of being hit by every search. `doctor` prints each backend as `ok`, `cooling until HH:MM` or
+  `failing`.
+- New second general web engine, Bing web results (HTML, `bing-web`; Mojeek served a captcha and Brave wraps every
+  link in an opaque redirect). It runs when DuckDuckGo fails or `web`/`tech` results are thin, before Wikipedia, so
+  "Firefox release this week" no longer ends in Wikipedia's version history.
+- A degraded answer (a primary backend failed, only a fallback answered) is labelled `Degraded:` in `web_search` and
+  `web_research` output and cached for 60 seconds at most instead of the normal TTL.
+- `package_intel`: `--index-url`, `-i`, `--extra-index-url` (requirements), `index-url` / `extra-index-url` (pip.conf),
+  `[[tool.uv.index]]` / `[[tool.poetry.source]]` and `.npmrc` `registry=` lines are honoured: packages of an ecosystem
+  with a custom index (or of a custom npm scope) are treated as private and never sent to PyPI, npm or OSV.dev.
+- `bing-web` results must share at least a third of the query's content terms in title + snippet (Bing pads thin queries
+  with decoys); all dropped counts as "answered nothing", not a block. Its date filter was inert, so it no longer
+  claims native freshness; a captcha served with HTTP 200 now starts the cooldown. Cooldown arithmetic is overflow-safe
+  and a stored `until` is clamped to one hour; a block older than a day no longer doubles a new cooldown.
+- Private-index detection also sees `-ihttps://...` and inline `[tool.uv] index = [{ url = ... }]`; shell-only settings
+  (`PIP_INDEX_URL`, npm environment variables) are not visible to the server.
+- `web_verify`: a passage about an alpha/beta/rc/preview release no longer counts as supporting a claim that the final
+  release happened (labelled unclear).
+- `web_research` with `kind=auto` also searches news for "this week", "today", "news", "latest" questions, and
+  falls back to news when web search returns nothing.
+- `web_research` with a question in a non-Latin script (Russian, Ukrainian, Japanese, Chinese, Korean, Greek...) about
+  a version, a release, what is new, a download, an install or an update of a program no longer drops that program's
+  own English release page as off-topic: «Какая последняя версия питона?» and "Pythonの最新バージョン" keep
+  python.org/downloads/, «Как установить питон на виндовс» keeps python.org/downloads/windows/. Such a page cannot
+  contain the question's own words, so it is checked for the question's names and numbers only: names in Latin
+  letters, and for Russian and Ukrainian a short list of about 80 names written in Cyrillic with their case forms
+  (питон, пайтон, джава, линукс, нода, раст, джанго...). All five must hold, otherwise the page is judged exactly as
+  before: (a) the question asks about a version, a release, what is new, a download, an install or an update (not an
+  uninstall: «Как удалить питон», アンインストール, 설치 제거, 卸载); (b) it asks about nothing else: apart from the
+  thing's name(s), the words it asks with (как, где, какая, последняя, версия, скачать, установить, что нового, когда
+  вышел, для, на; 最新, バージョン, 版本, 安装, 버전, 설치, 방법...), version numbers, years and stopwords, it has no other
+  word, so «Как установить моды на майнкрафт», «Как скачать убунту сервер», «Как установить пароль в телеграм»,
+  «Как установить пакет в питоне?» and "Unity如何发布到安卓" are judged as before; (c) the page is on the thing's own
+  site (python.org, rust-lang.org, nodejs.org — also for "Node.js" written with its dot, likewise vuejs.org, nextjs.org —, kernel.org; on mozilla.org, openai.com and epicgames.com only a page
+  whose path names the product, also when the question names the maker itself, «Как скачать мозиллу»), never a platform of other people's pages (GitHub, YouTube,
+  Wikipedia, Reddit, Steam, Discord...), a forum, a mailing list or a bug tracker; (d) it is a releases, downloads,
+  changelog, release notes, what's new, install or getting-started page (by its path, or a downloads./releases.
+  subdomain; an install page on the site's own host only, not docs.python.org's "Installing Python Modules"; so docs.docker.com/get-started/ is a known miss, as are Vue's /guide/quick-start and nextjs.org/docs/app/…, read as an app directory), not a blog post, a store, a marketplace, an app directory, a press release or any other page of the
+  site; (e) it has every version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K",
+  nor a year given as a date, «в 2026 году»), in its title when the title has numbers, one-digit ones too (python.org's
+  3.12.0 release page does not answer «Что нового в питон 3.14», "Unity 6" not «Что нового в юнити 2022»). The thing's own name is then required, not counted, when the
+  question has another name or number («Как установить Python в Docker на Windows» needs Docker there). Ordinary words
+  are not names, even where a site has that name («код» and code.org, «правда» and pravda.sk). An English question
+  with one foreign word ("Python Москва meetup 2026") keeps the usual check. A wider first version of this rule (any
+  page of the named site, platforms' and forums' pages with another name in the title, product and store pages) was
+  narrowed to this after fifteen review rounds each found a new kind of wrong page it made on-topic. Known misses:
+  «мак» (also a poppy) is not a name, so «Как скачать питон на мак?» is judged as before; a question that names no
+  platform takes the thing's release notes for another platform («Что нового в фаерфокс 132» and Firefox for Android
+  132's), as the same question with the name in Latin letters always did; a few names
+  are everyday words too (питон, раст, котлин, нода; «ноды» is left out as mostly the plural, nodes); katakana names
+  (パイソン) are not covered. A page that writes "macOS" or "Mac OS X" matches the name Mac.
+- A name glued to a dotted version ("python3.14", "gpt-4.5", "v2.1") is matched as the name and the version
+  ("Python 3.14"); "mp3", "ipv6", "python3" stay whole. Full-width letters and digits ("３．１４") read as ASCII.
+- `web_research` passages no longer spend the `max_chars` budget on boilerplate: a paragraph repeated word for word (a
+  live blog's "Key events" list shown twice), the blocks the HTML extraction finds to be mostly links (three or more
+  links making up 80 % of a list's or section's text: tag lists, "More on this story" teaser cards, whose link is an
+  empty `<a aria-label>` over the headline, "See also" link lists) and an empty heading at the very end are left out.
+  Text shape alone is not used: short lists of the article's own (ingredients, references, a changelog's "Fixed"),
+  lists of linked API names (`heapify_max()`) and lists with a link in each item (python.org's release list) stay;
+  text without HTML (PDF, plain text) only loses repeated paragraphs. Only lists, paragraphs and heading-less,
+  list-less containers qualify, never half of the main content; a headline-plus-summary card is content; when the
+  blocks of links exceed 35 % of a page's text (an index, a list of lists) only those at its start and end go, and a
+  page is never emptied.
+- `tools/call` before `initialize` is rejected (error -32002); the garbled server instructions sentence is fixed;
+  `Accept-Language` no longer lists `en` twice; the README counts five tools; the plugin description names
+  `web_verify` and `package_intel`; library log records no longer leak into test output.
+
 ### Security
 - Sanitizer: joiners (ZWJ/ZWNJ) and variation selectors are judged against the output being built, not the original
   text: at most one joiner between two ordinary non-ASCII characters, a variation selector only directly after an
@@ -26,6 +104,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   "[hidden page text removed: N chars]". Screen-reader-only labels (`sr-only`...) are dropped and counted too.
 
 ### Added
+- Per-query search region. With `FRESH_WEB_REGION` unset (new: or `auto`), a query is searched in the region of
+  the language it is written in when that is certain (`search/locale.py`). A non-Latin script decides when it is the
+  clear majority of the letters or has words only its speakers write (Japanese or Korean particles and endings,
+  not a katakana or hangul name next to English; Chinese function characters; Cyrillic function words: "Как настроить nginx reverse proxy"): Cyrillic `ru-RU` / `uk-UA` (ї є ґ, "що", "з") /
+  `bg-BG`, kana or Japanese-only kanji `ja-JP`, hangul `ko-KR`, Han with Chinese-only forms or function characters
+  `zh-CN` / `zh-TW`, Arabic, Hebrew, Greek, Thai. A Latin-script question needs an own function word and a clear lead
+  over every other language; shared words ("que", "por", "la") are never own evidence (`de-DE`, `fr-FR`, `es-ES`,
+  `pt-BR`, `it-IT`, `pl-PL`, `tr-TR`). An English frame ("Who is Зеленский", "… meaning", "… lyrics", "… speech"),
+  Han text Chinese and Japanese share, es/fr and es/pt ties, Belarusian, Persian, Hindi and Serbian/Kazakh text with
+  letters Russian lacks keep `en-US`. A non-Latin query that also names something in Latin letters («Какая последняя
+  версия Python») asks DuckDuckGo in its own region and then in `en-US` (one request to the endpoint that answered,
+  within the time left, not while DuckDuckGo was blocked recently), merged rank by rank, so English official docs stay
+  in the answer; a block on the second request rests DuckDuckGo, and an answer whose second request failed is cached
+  for 60 seconds. Bing web, Bing/Google News and SearXNG use the query's region; domain-scoped searches ask one region.
+  The search cache key includes the region(s). An explicitly configured region is used for every query, as before.
+  The README examples now show `"FRESH_WEB_REGION": "auto"`. `FRESH_WEB_REGION` is normalised (`de_DE` -> `de-DE`,
+  `zh-Hant-TW` -> `zh-TW`, `de` -> `de-DE`); `wt-wt` is DuckDuckGo's no-region and gives Bing no market and news /
+  `Accept-Language` en-US; an unusable value means auto. `doctor` prints the region mode and any note. Tool
+  descriptions say that the query's language picks the region, and what `web_research` `kind=auto` adds.
+- `web_research`: for "latest version of X" questions ("latest Python version", "latest Node.js release", "most recent
+  version", and Russian, Ukrainian, German, French, Spanish, Portuguese, Italian, Polish, Turkish, Chinese, Japanese,
+  Korean phrasings), a host's releases / download / changelog page (not a press or news path) wins a title tie for that
+  host's first reading slot. Search ranking itself is unchanged. "latest album/movie release", "release from …" and
+  "current version of the …" do not count.
 - `package_intel` tool: dependency vulnerabilities and versions with dated citations. Reads `requirements*.txt` /
   `constraints*.txt`, `pyproject.toml` (PEP 621, PEP 735 groups, Poetry tables), `poetry.lock`, `uv.lock`,
   `Pipfile.lock`, `package-lock.json` / `npm-shrinkwrap.json` (v1-v3), `Cargo.lock` and `go.sum` (with `go.mod`) from

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import FrozenSet, Mapping, Optional
+from typing import FrozenSet, Mapping, Optional, Tuple
 
 from . import __version__, vobank_conf
 
@@ -65,6 +66,34 @@ def _render_mem(env: Mapping[str, str]) -> int:
     return value and max(256, value)
 
 
+NO_REGION = "wt-wt"  # DuckDuckGo's "no region"; Bing, news and Accept-Language then use plain en-US
+_LOCALE = re.compile(r"([a-z]{2,3})(?:-[a-z]{4})?(?:-([a-z]{2}|[0-9]{3}))?(?:-[a-z0-9]{1,8})*")
+# Country for a bare language ("de" -> de-DE), for the languages the search engines have a market for.
+_COUNTRY_OF = {"en": "US", "de": "DE", "fr": "FR", "es": "ES", "pt": "BR", "it": "IT", "pl": "PL", "tr": "TR",
+               "ru": "RU", "uk": "UA", "ja": "JP", "ko": "KR", "zh": "CN", "nl": "NL", "sv": "SE", "da": "DK",
+               "fi": "FI", "nb": "NO", "no": "NO", "cs": "CZ", "el": "GR", "he": "IL", "ar": "SA", "th": "TH",
+               "vi": "VN", "id": "ID", "hu": "HU", "ro": "RO", "bg": "BG"}
+
+
+def parse_region(raw: str) -> Tuple[str, bool, str]:
+    """FRESH_WEB_REGION as (region, auto, note). "de_DE" is "de-DE", "zh-Hant-TW" is "zh-TW" (language and
+    country kept), a bare known language gets its country ("de" -> "de-DE"), "wt-wt" stays DuckDuckGo's
+    no-region. Empty or "auto" is auto; anything else unusable is auto too, with a note that doctor prints."""
+    value = raw.strip().replace("_", "-")
+    low = value.lower()
+    if low in ("", "auto"):
+        return "en-US", True, ""
+    if low == NO_REGION:
+        return NO_REGION, False, ""
+    m = _LOCALE.fullmatch(low)
+    if m:
+        lang, country = m.group(1), m.group(2) or _COUNTRY_OF.get(m.group(1), "")
+        if country:
+            return f"{lang}-{country.upper()}", False, ""
+    return "en-US", True, (f"FRESH_WEB_REGION={value[:40]!r} is not a locale such as de-DE (or auto, or wt-wt); "
+                           "using auto")
+
+
 def default_cache_dir(env: Mapping[str, str]) -> Path:
     """Per-user cache directory following platform conventions."""
     if sys.platform.startswith("win"):
@@ -93,6 +122,10 @@ class Config:
     host_interval: float = 1.0
     user_agent: str = DEFAULT_USER_AGENT
     region: str = "en-US"
+    # True when no region is configured (FRESH_WEB_REGION unset or "auto"): each query is then searched in the
+    # region of its own language when that is clear (search/locale.py), and in ``region`` otherwise.
+    region_auto: bool = True
+    region_note: str = ""  # why a configured FRESH_WEB_REGION was not usable (printed by doctor)
     wiki_lang: str = "en"
     enabled_backends: FrozenSet[str] = field(default_factory=frozenset)
     disabled_backends: FrozenSet[str] = field(default_factory=frozenset)
@@ -122,7 +155,8 @@ class Config:
         own = prof.from_file(env)  # what the file decides: an environment variable that is set always wins
         env = prof.merged(env)
         cache_dir_raw = env.get("FRESH_WEB_CACHE_DIR", "").strip()
-        region = env.get("FRESH_WEB_REGION", "").strip() or "en-US"
+        region, region_auto, region_note = parse_region(env.get("FRESH_WEB_REGION", ""))
+        language_region = "en-US" if region == NO_REGION else region
         return cls(
             timeout=_float(env, "FRESH_WEB_TIMEOUT", 15.0, 2.0, 120.0),
             max_bytes=_int(env, "FRESH_WEB_MAX_BYTES", 5_000_000, 50_000, 50_000_000),
@@ -137,7 +171,9 @@ class Config:
             host_interval=_float(env, "FRESH_WEB_HOST_INTERVAL", 1.0, 0.0, 30.0),
             user_agent=env.get("FRESH_WEB_USER_AGENT", "").strip() or DEFAULT_USER_AGENT,
             region=region,
-            wiki_lang=(env.get("FRESH_WEB_WIKI_LANG", "").strip() or region.split("-")[0] or "en").lower(),
+            region_auto=region_auto,
+            region_note=region_note,
+            wiki_lang=(env.get("FRESH_WEB_WIKI_LANG", "").strip() or language_region.split("-")[0] or "en").lower(),
             enabled_backends=_names(env, "FRESH_WEB_BACKENDS"),
             disabled_backends=_names(env, "FRESH_WEB_DISABLE_BACKENDS"),
             brave_api_key=env.get("BRAVE_API_KEY", "").strip(),
@@ -152,6 +188,11 @@ class Config:
             profile_sources=tuple(sorted(own.items())),
             profile_notes=tuple(prof.notes),
         )
+
+    @property
+    def language_region(self) -> str:
+        """The region as a language locale (Accept-Language, browser language): wt-wt has none, so en-US."""
+        return "en-US" if self.region == NO_REGION else self.region
 
     def backend_enabled(self, name: str) -> bool:
         name = name.lower()

@@ -41,6 +41,139 @@
      "golden": "Стоимость проезда в московском метро составляет 70 рублей"
     }
    ]
+  },
+  {
+   "id": "probe-r4",
+   "question": "какая сейчас последняя стабильная версия питона и когда её выпустили",
+   "note": "Python in Cyrillic, English page on python.org",
+   "pages": [
+    {
+     "url": "https://www.python.org/downloads/",
+     "title": "Download Python",
+     "on_topic": true,
+     "golden": "Python 3.14.1 is the latest stable release of Python, released on December 2, 2025.",
+     "text": "Looking for a specific release? The Python Software Foundation thanks its sponsors and the volunteers of the community.\n\nPython 3.14.1 is the latest stable release of Python, released on December 2, 2025. Download it for Windows, macOS or Linux."
+    }
+   ]
+  },
+  {
+   "id": "probe-r5",
+   "question": "Как скачать джаву на компьютер?",
+   "note": "Java in Cyrillic, English page on java.com",
+   "pages": [
+    {
+     "url": "https://www.java.com/en/download/",
+     "title": "Download Java",
+     "on_topic": true,
+     "golden": "Java SE 25 is the latest Long-Term Support release of the Java platform.",
+     "text": "Java SE 25 is the latest Long-Term Support release of the Java platform. Download Java for your desktop computer: Windows, macOS and Linux installers are available on this page. Older versions are in the archive."
+    }
+   ]
+  },
+  {
+   "id": "probe-r6",
+   "question": "Какой код ошибки означает отказ в доступе?",
+   "note": "ordinary word код vs code.org",
+   "pages": [
+    {
+     "url": "https://code.org/learn",
+     "title": "Code.org - Learn computer science",
+     "on_topic": false,
+     "text": "Hour of Code activities for every student. Learn computer science with Code.org: courses for kindergarten through high school, free for every classroom. Students can try block coding, build apps and games, and teachers get lesson plans and progress tracking."
+    }
+   ]
+  },
+  {
+   "id": "probe-r7",
+   "question": "Что пишет википедия о Чернобыльской аварии?",
+   "note": "platform name only: wikipedia.org",
+   "pages": [
+    {
+     "url": "https://en.wikipedia.org/wiki/Monty_Python",
+     "title": "Monty Python - Wikipedia",
+     "on_topic": false,
+     "text": "Monty Python were a British comedy troupe formed in 1969. From Wikipedia, the free encyclopedia. Their sketch show Monty Python's Flying Circus ran for four series. The group's films include Holy Grail and Life of Brian."
+    }
+   ]
+  },
+  {
+   "id": "probe-r8",
+   "question": "Как удалить репозиторий на гитхабе?",
+   "note": "platform name only: github.com",
+   "pages": [
+    {
+     "url": "https://github.com/someone/recipes",
+     "title": "someone/recipes: pancake recipes",
+     "on_topic": false,
+     "text": "My favourite pancake recipe with eggs, flour and milk. Mix everything, rest the batter for an hour. GitHub is where people build software. Pull requests with new toppings are welcome; see the contributing guide for details."
+    }
+   ]
+  },
+  {
+   "id": "probe-r9",
+   "question": "Сколько белка нужно для питания спортсмена?",
+   "note": "питания sounds like питона, python.org",
+   "pages": [
+    {
+     "url": "https://www.python.org/about/",
+     "title": "About Python",
+     "on_topic": false,
+     "text": "Python is a programming language that lets you work quickly and integrate systems more effectively. Python 3.14.1 is the latest stable release. Get started with the beginner's guide or browse the documentation."
+    }
+   ]
+  },
+  {
+   "id": "probe-r10",
+   "question": "Правда ли что кофе вреден для сердца?",
+   "note": "ordinary word правда vs pravda.sk",
+   "pages": [
+    {
+     "url": "https://www.pravda.sk/x",
+     "title": "Pravda.sk",
+     "on_topic": false,
+     "text": "Pravda: Vláda schválila nový zákon o daniach. Opozícia kritizuje návrh rozpočtu na budúci rok a žiada mimoriadnu schôdzu parlamentu. Ministerstvo financií odmieta kritiku a hovorí o stabilnom raste ekonomiky."
+    }
+   ]
+  },
+  {
+   "id": "probe-r11",
+   "question": "Как удалить репозиторий на гитхабе?",
+   "note": "platform's own docs: docs.github.com",
+   "pages": [
+    {
+     "url": "https://docs.github.com/en/repositories/creating-and-managing-repositories/deleting-a-repository",
+     "title": "Deleting a repository - GitHub Docs",
+     "on_topic": true,
+     "golden": "In the Danger Zone section, click Delete this repository.",
+     "text": "You can delete any repository or fork if you're either an organization owner or have admin permissions for the repository or fork. Deleting a forked repository does not delete the upstream repository.\n\nOn GitHub, navigate to the main page of the repository. Under your repository name, click Settings. In the Danger Zone section, click Delete this repository."
+    }
+   ]
+  },
+  {
+   "id": "probe-r12",
+   "question": "Как удалить репозиторий на гитхабе в 2026 году?",
+   "note": "a year is not a second name: a user's repository on github.com",
+   "pages": [
+    {
+     "url": "https://github.com/someone/pancakes-2026",
+     "title": "someone/pancakes-2026: pancake recipes",
+     "on_topic": false,
+     "text": "Pancake recipes for 2026. My favourite pancake recipe with eggs, flour and milk: mix everything and rest the batter for an hour. Updated in January 2026 with a vegan version. GitHub is where people build software."
+    }
+   ]
+  },
+  {
+   "id": "probe-r13",
+   "question": "Как сбросить айфон до заводских настроек?",
+   "note": "maker's site, page about another product that mentions iPhone",
+   "pages": [
+    {
+     "url": "https://www.apple.com/macbook-air/",
+     "title": "MacBook Air 13- and 15-inch with M4 - Apple",
+     "on_topic": false,
+     "text": "Apple Store Mac iPad iPhone Watch AirPods TV & Home Accessories Support.\n\nMacBook Air with M4. Up to 18 hours of battery life. With iPhone Mirroring, you can use your iPhone apps right from your Mac, and Continuity lets you pick up where you left off."
+    }
+   ]
   }
  ]
 }

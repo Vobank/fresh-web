@@ -71,14 +71,27 @@ def _doctor(config: Config) -> int:
     _print_profile(config)
     keyed = [n for n, v in (("brave", config.brave_api_key), ("tavily", config.tavily_api_key), ("searxng", config.searxng_url)) if v]
     _print(f"optional backends configured: {', '.join(keyed) or 'none'}")
+    if config.region_auto:
+        _print(f"region: auto (the query's language when clear; default {config.region})")
+    else:
+        _print(f"region: {config.region} (fixed" + (", no region" if config.region == "wt-wt" else "") + ")")
+    if config.region_note:
+        _print(f"region note: {config.region_note}")
     if rt.renderer is None:
         _print("JavaScript rendering: off (FRESH_WEB_RENDER=off)")
     else:
         found = rt.renderer.discovery()
         _print(f"JavaScript rendering: auto, browser {found.path}" if found.path else
                f"JavaScript rendering: auto, but unavailable ({found.problem}); JS-only pages are read without it")
+    # Backend health is shared between processes through the cache directory, so doctor reads it from there
+    # even though its own searches bypass the cache; a backend that is cooling down is reported, not asked.
+    from .cache import DiskCache
+    from .search.health import BackendHealth, describe
+
+    rt.search.health = BackendHealth(DiskCache(rt.cache_dir, config.cache_enabled, config.cache_max_mb))
     query = "python programming language"
     problems: List[str] = []
+    seen: dict = {}
     for kind in ("web", "news", "tech"):
         freshness = "any" if kind != "news" else "week"
         started = time.monotonic()
@@ -93,6 +106,11 @@ def _doctor(config: Config) -> int:
         _print(f"  {kind:5} {time.monotonic() - started:5.1f}s ok[{ok}]" + (f" failed[{bad}]" if bad else ""))
         # A kind whose primary backends all failed is broken even when a fallback answered: with DuckDuckGo
         # down, "web" searches return only Wikipedia articles.
+        for name in outcome.succeeded:
+            seen[name] = "ok"
+        for name, why in outcome.failed.items():
+            if name not in outcome.succeeded:
+                seen[name] = f"failing: {why}" if not why.startswith("cooling down") else describe(rt.search.health.state(name))
         primary = [b.name for b in rt.search.backends_for(kind, freshness, query)[0]]
         if not any(name in outcome.succeeded for name in primary):
             if outcome.succeeded:
@@ -100,6 +118,10 @@ def _doctor(config: Config) -> int:
                                 f"only the fallback {', '.join(outcome.succeeded)} did, so results are limited")
             else:
                 problems.append(f"{kind}: no backend answered")
+    _print("backends:")
+    for name in sorted(seen):
+        state = describe(rt.search.health.state(name)) if seen[name] == "ok" else seen[name]
+        _print(f"  {name:12} {state}")
     if problems:
         _print("PROBLEMS (exit code 1):")
         for p in problems:
