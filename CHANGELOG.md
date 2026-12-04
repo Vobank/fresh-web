@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   its line), what it ignored, and every WEAKENED setting with its source. The loader `fresh_web/vobank_conf.py` is
   shared, unchanged, with the other Python products of the family.
 
-### Fixed
+### Added and fixed: search resilience and research relevance (new backends and behaviour, with their fixes)
 - Review 19 of the search work: a Bing snippet starting with a huge relative date ("5000000 days ago") no longer
   drops the whole results page (the number is bounded); a host that only ends in "bing.com" (dubbing.com) is not
   taken for a Bing redirect; "the latest version of X" no longer also searches the news (news results competed with
