@@ -1718,6 +1718,12 @@ NEWSY = re.compile(
     r"\b(?:news|latest|breaking|this\s+(?:week|month)|today|tonight|yesterday|last\s+(?:night|week)|just\s+(?:announced|released|happened)|"
     r"right\s+now|recent(?:ly)?|headlines?)\b|новост\w*|сегодня|вчера|на\s+этой\s+неделе|последни\w+",
     re.IGNORECASE)
+# The same without "latest", "recent", «последний»: words that in a version question ("the latest version of X")
+# mean the newest release, not the news. A version question goes to the news only with one of these (review 19).
+NEWSY_TIME = re.compile(
+    r"\b(?:news|breaking|this\s+(?:week|month)|today|tonight|yesterday|last\s+(?:night|week)|just\s+(?:announced|released|happened)|"
+    r"right\s+now|headlines?)\b|новост\w*|сегодня|вчера|на\s+этой\s+неделе",
+    re.IGNORECASE)
 
 
 @dataclass
@@ -1752,8 +1758,12 @@ def run_research(
     max_sources = max(1, min(int(max_sources), 8))
     scope = DomainScope.of(include_domains, exclude_domains)
     kinds = [kind] if kind in ("web", "news", "tech") else ["web"]
-    if kind == "auto" and (freshness in ("day", "week", "month") or NEWSY.search(question)):
-        kinds.append("news")  # a question about this week, today or the latest news is a news question too
+    if kind == "auto" and (freshness in ("day", "week", "month")
+                           or NEWSY_TIME.search(question)
+                           or (NEWSY.search(question) and not _release_question(question))):
+        # a question about this week, today or the latest news is a news question too; "the latest version of X" is
+        # not (review 19: news results competed with the thing's release page and cost a search round)
+        kinds.append("news")
     scoped = {"include_domains": scope.include, "exclude_domains": scope.exclude} if scope.active else {}
 
     def search_kinds(which: List[str]) -> List[SearchOutcome]:

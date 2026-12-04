@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   shared, unchanged, with the other Python products of the family.
 
 ### Fixed
+- Review 19 of the search work: a Bing snippet starting with a huge relative date ("5000000 days ago") no longer
+  drops the whole results page (the number is bounded); a host that only ends in "bing.com" (dubbing.com) is not
+  taken for a Bing redirect; "the latest version of X" no longer also searches the news (news results competed with
+  the release page; a question with today, this week or news still does); `--find-links` / `-f` / `find-links` to
+  anything but PyPI makes a project's Python packages private, like a custom index.
 - The search circuit breaker records two blocks that arrive at the same moment (parallel backends) as two: its
   read-modify-write is locked.
 - DuckDuckGo region codes that are not `<country>-<language>`: `ja-JP` is sent as `jp-jp` (was `jp-ja`), `ko-KR` as

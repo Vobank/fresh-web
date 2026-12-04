@@ -261,7 +261,6 @@ def _network_error(host: str, exc: Exception) -> FetchError:
     return FetchError("network", f"{host}: {exc}")
 
 
-
 def _accept_language(region: str) -> str:
     """"de-DE" -> "de-DE,de;q=0.9,en;q=0.5"; an English region has no second "en"."""
     lang = region.split("-")[0]

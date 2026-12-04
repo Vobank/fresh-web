@@ -528,7 +528,8 @@ def parse_go_mod(text: str) -> Iterable[Package]:
 _PUBLIC_PYPI_HOSTS = ("pypi.org", "pypi.python.org", "files.pythonhosted.org")
 _PUBLIC_NPM_HOSTS = ("registry.npmjs.org", "registry.yarnpkg.com")
 _INDEX_OPTION_LINE = re.compile(
-    r"^[ \t]*(?:-i[ \t]*|(?:--index-url|--extra-index-url|index[-_]url|extra[-_]index[-_]url)(?:[ \t]*[=:][ \t]*|[ \t]+))(\S{1,2000})",
+    r"^[ \t]*(?:-[if][ \t]*|(?:--index-url|--extra-index-url|--find-links|index[-_]url|extra[-_]index[-_]url|find[-_]links)"
+    r"(?:[ \t]*[=:][ \t]*|[ \t]+))(\S{1,2000})",
     re.IGNORECASE | re.MULTILINE)
 _NPMRC_REGISTRY = re.compile(r"^\s*(?:(@[A-Za-z0-9._~-]+):)?registry\s*=\s*(\S+)", re.IGNORECASE)
 # [tool.uv] / [[tool.uv.index]] / [[tool.poetry.source]] ... and the lines up to the next table header.
@@ -553,7 +554,8 @@ def private_pypi_index(kind: str, text: str) -> bool:
     """True when a requirements file, pip.conf or pyproject.toml declares an index other than PyPI. Fail closed:
     packages of a project with a custom index may be internal names, so none of them is sent anywhere."""
     low = text.lower()
-    if kind in ("requirements", "index-config") and ("index" in low or "-i" in low):
+    # --find-links / -f to wheels outside PyPI (a folder or a company host) counts too (review 19)
+    if kind in ("requirements", "index-config") and ("index" in low or "-i" in low or "find" in low or "-f" in low):
         # One pass in C over the whole text: a file of millions of blank lines costs next to nothing.
         for m in _INDEX_OPTION_LINE.finditer(text):
             if not _public(m.group(1), _PUBLIC_PYPI_HOSTS):

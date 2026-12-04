@@ -355,7 +355,7 @@ Per-language tables, the ablation and the review history: [docs/research-quality
 
 fresh-web has no telemetry and no accounts. It makes requests only on behalf of your tool calls:
 
-- Search: `html.duckduckgo.com` and `lite.duckduckgo.com` (web, tech), `www.bing.com` (news), `news.google.com` (news),
+- Search: `html.duckduckgo.com` and `lite.duckduckgo.com` (web, tech), `www.bing.com` (news; web when DuckDuckGo fails or answers thinly), `news.google.com` (news),
   `hn.algolia.com` (tech), `<lang>.wikipedia.org` (encyclopedic queries and fallback).
 - Optional, only when configured: `api.search.brave.com` (your Brave key), `api.tavily.com` (your Tavily key), your SearXNG URL.
 - Reading: the page URLs themselves, plus `/robots.txt` of each origin read.

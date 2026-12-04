@@ -1936,6 +1936,12 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual([k for k, _ in rt.search.calls], ["web"])  # an ordinary question stays on the web
         run_research(rt, "latest Python news", kind="web", max_sources=1)
         self.assertEqual([k for k, _ in rt.search.calls][-1], "web")  # an explicit kind is never widened
+        # "the latest version of X" asks for a release, not the news (review 19: news competed with the release page)
+        for question in ("What is the latest version of Python?", "latest stable release of nginx",
+                         "Какая последняя версия Python?"):
+            rt = FakeRuntime(self.results, self.pages)
+            run_research(rt, question, max_sources=1)
+            self.assertEqual([k for k, _ in rt.search.calls], ["web"], question)
 
         class WebFails(FakeSearch):
             def search(self, query, kind="web", freshness="any", max_results=8, include_domains=(), exclude_domains=()):

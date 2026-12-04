@@ -388,7 +388,7 @@ fresh-web не требует API-ключа и не имеет зависимо
 
 В fresh-web нет телеметрии и аккаунтов. Запросы выполняются только по вашим вызовам инструментов:
 
-- Поиск: `html.duckduckgo.com` и `lite.duckduckgo.com` (web, tech), `www.bing.com` (news), `news.google.com` (news),
+- Поиск: `html.duckduckgo.com` и `lite.duckduckgo.com` (web, tech), `www.bing.com` (news; web, когда DuckDuckGo не отвечает или даёт мало результатов), `news.google.com` (news),
   `hn.algolia.com` (tech), `<lang>.wikipedia.org` (энциклопедические запросы и запасной вариант).
 - Дополнительно, только при настройке: `api.search.brave.com` (ваш ключ Brave), `api.tavily.com` (ваш ключ Tavily), ваш URL SearXNG.
 - Чтение: сами URL страниц и `/robots.txt` каждого читаемого источника.

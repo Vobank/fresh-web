@@ -23,7 +23,7 @@ _OPERATORS = re.compile(r"(?<!\S)-?site:\S+|\bOR\b")
 # A result must contain at least a third of the query's content terms (and one at least): live, the pages
 # about "Firefox release this week" name the product but rarely "week"; decoys share none of the terms.
 MIN_TOPIC_SHARE = 1 / 3
-_REL = re.compile(r"^(\d+)\s*(minute|hour|day|week)s?\s+ago\b", re.IGNORECASE)
+_REL = re.compile(r"^(\d{1,4})\s*(minute|hour|day|week)s?\s+ago\b", re.IGNORECASE)  # bounded: a date never overflows
 _UNIT = {"minute": timedelta(minutes=1), "hour": timedelta(hours=1), "day": timedelta(days=1), "week": timedelta(weeks=1)}
 
 
@@ -34,7 +34,8 @@ def bing_web_target(href: str) -> Optional[str]:
         parts = urlsplit(href)
     except ValueError:
         return None
-    if (parts.hostname or "").lower().endswith("bing.com"):
+    host = (parts.hostname or "").lower()
+    if host == "bing.com" or host.endswith(".bing.com"):  # not dubbing.com or webbing.com
         token = parse_qs(parts.query).get("u", [""])[0]
         if not token.startswith("a1"):
             return None

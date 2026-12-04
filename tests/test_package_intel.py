@@ -64,7 +64,8 @@ class ParserTests(unittest.TestCase):
     def test_custom_index_makes_python_packages_private(self):
         names = "internal-lib==1.0\nrequests==2.19.0\n"
         for head in ("--index-url https://private/simple\n", "-i https://private/simple\n",
-                     "--extra-index-url=https://corp.example/simple\n", "index-url = https://private/simple\n"):
+                     "--extra-index-url=https://corp.example/simple\n", "index-url = https://private/simple\n",
+                     "--find-links https://corp.example/wheels\n", "-f ./wheels\n", "find-links = https://corp/w\n"):
             got = inv(("requirements.txt", head + names))
             self.assertEqual(got.packages, [], head)
             self.assertEqual(got.skipped.get(PRIVATE), 2, head)

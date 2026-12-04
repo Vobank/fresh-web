@@ -367,6 +367,15 @@ class BingWebTests(unittest.TestCase):
         self.assertIsNone(bing_web_target("https://www.bing.com/ck/a?u=a1bm90LWEtdXJs"))  # decodes to "not-a-url"
         self.assertIsNone(bing_web_target("https://www.bing.com/ck/a?u=zzz"))
         self.assertIsNone(bing_web_target("javascript:alert(1)"))
+        # a host that only ends in "bing.com" is not Bing (review 19)
+        self.assertEqual(bing_web_target("https://www.dubbing.com/page"), "https://www.dubbing.com/page")
+
+    def test_a_hostile_relative_date_does_not_break_the_page(self):
+        # "5000000 days ago" overflowed the date and dropped every result of the page (review 19)
+        from fresh_web.search.bing import _split_date
+        now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+        self.assertEqual(_split_date("5000000 days ago · hello", now), ("5000000 days ago · hello", None))
+        self.assertEqual(_split_date("2 days ago · hello", now)[1].date().isoformat(), "2026-12-02")
 
     def test_search_sends_market(self):
         fetcher = FakeFetcher({"https://www.bing.com/search": (200, HTML, fixture_bytes("bing_web.html"))})
