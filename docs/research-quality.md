@@ -99,7 +99,8 @@ names (код / code.org, правда / pravda.sk, сигнал / signal.org), 
 openai.com for чатгпт, epicgames.com for фортнайт) counts only on pages whose path names the product, also when the
 question names the maker itself («мозиллу» does not take Mozilla VPN's download page). A site name of
 one or two letters counts only on its known domain (go.dev, mi.com: not go.com or comune.mi.it). A platform of other
-people's pages (GitHub, Wikipedia, YouTube, Reddit, Steam, Discord, a store, a portal) is never a thing's own site; a
+people's pages (GitHub, Wikipedia, YouTube, Reddit, Steam, a store, a portal) is never a thing's own site, except the
+apps Discord and Figma on their own download and release pages (the owner's decision, 04.12); a
 forum, a mailing list or a bug tracker (discuss.*, discourse.*, mail.*, bugs.*, bugzilla.*, …/t5/…) and a blog post, a
 store, a marketplace, an app directory or a press release are never its release page, a page on another project's subdomain (kafka.apache.org, jdbc.postgresql.org, developer.nvidia.com) is not the thing's, and an install page counts on the site's own host only (not docs.python.org/3/installing/, "Installing Python Modules"); a title's numbers are read before the site's suffix ("What's New In Python 3.14 — Python 3.15.0 documentation" is about 3.14). The page must have every
 version-like number of the question ("3.14", "24.04", "PHP 8"; not a generic one such as "4K" or "на PC", nor a year
