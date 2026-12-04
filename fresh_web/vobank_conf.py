@@ -185,7 +185,7 @@ def load(section: str, prefix: str, known: FrozenSet[str], weakening: FrozenSet[
                     prof.notes.append(f"{where}: unknown key '{shown}' in [{section}]: ignored")
                 continue
             if any(not c.isprintable() for c in value.strip()):
-                prof.notes.append(f"{where}: '{k}' has a line break or control character in its value: ignored")
+                prof.notes.append(f"{where}: '{k}' has a line break or another non-printable character in its value: ignored")
                 continue
             if name in weakening and unsafe_file:
                 prof.notes.append(f"{where}: '{k}' can weaken safety but other users can write {p.name} or its folder: "
