@@ -1175,6 +1175,11 @@ _PLATFORM_SITES = frozenset("""wikipedia wikimedia wiktionary wikia fandom youtu
     pikabu rutube vimeo dailymotion twitch netlify vercel herokuapp readthedocs pages firebaseapp appspot glitch
     replit notion wix squarespace weebly gitbook hashnode archive imgur flickr soundcloud spotify steampowered
     steamcommunity apple microsoft roblox chatgpt figma discord""".split())
+# Platforms that are also an app with its own download and release pages (discord.com/download, figma.com/downloads,
+# figma.com/release-notes): their own site when the question names the platform itself («Как скачать дискорд»; the
+# owner's decision D-7, 04.12, after review 18). Their users' pages are never release pages (_release_page: a Figma
+# community file, a Discord server), so the platform rule above still keeps them from counting as a thing's page.
+_PLATFORM_APPS = frozenset("discord figma".split())
 # Users' pages on a thing's own site, where they ask, discuss and report: forums, mailing lists and bug trackers by
 # their subdomain (discuss.python.org, mail.python.org, bugs.python.org, bugzilla.kernel.org,
 # forums.developer.nvidia.com) or path (community.intel.com/t5/…, support.discord.com/hc/…/community/posts/…): never
@@ -1247,7 +1252,8 @@ def _named_site(groups: List[List[str]], anchors: List[int], cyrillic: Dict[int,
     every page of its site, is only required when there is another name or a number to test (review #14: «Как
     запустить Python скрипт в Docker на Windows» needs Docker and Windows on python.org/downloads/windows/)."""
     site = _site_words(url)
-    if not site or _site_label(url) in _PLATFORM_SITES or not _release_page(url):
+    label = _site_label(url)
+    if not site or (label in _PLATFORM_SITES and label not in _PLATFORM_APPS) or not _release_page(url):
         return None
     # "Node.js" is one term with its dot ("node.j"), its site's name has none ("nodej" for nodejs.org): Vue.js, Next.js
     named = {i for i in anchors if any((t in site or t.replace(".", "") in site or _LATIN_SITE_NAMES.get(t, frozenset()) & site)

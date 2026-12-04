@@ -795,9 +795,10 @@ class TextTests(unittest.TestCase):
                           ("гитхаба", "https://docs.github.io/"), ("википедии", "https://en.wikipedia.org/wiki/Python"),
                           ("ютуба", "https://www.youtube.com/@someone"), ("гугла", "https://support.google.com/accounts/"),
                           ("вікіпедії", "https://uk.wikipedia.org/wiki/Help:x"), ("стиме", "https://help.steampowered.com/"),
-                          ("гитхаба", "https://github.com/desktop/desktop/releases"), ("стима", "https://store.steampowered.com/download/"),
-                          ("дискорда", "https://discord.com/download")):
+                          ("гитхаба", "https://github.com/desktop/desktop/releases"), ("стима", "https://store.steampowered.com/download/")):
             self.assertFalse(named(term, url), (term, url))
+        # Discord and Figma are apps with their own download pages: their own site (the owner's decision D-7, 04.12)
+        self.assertTrue(named("дискорда", "https://discord.com/download"))
         # A name takes its singular case endings; the plural and a bare stem are where it meets the everyday word
         # (review #3): "андроиды" are robots, "перлы" pearls, "НОД" the greatest common divisor. "ноды", "ноди" are
         # mostly a cluster's or Blender's nodes (review #13; the genitive singular «версия ноды» is a known miss).
@@ -1127,12 +1128,15 @@ class TextTests(unittest.TestCase):
 
     def test_product_pages_of_platforms_and_announcement_lists(self):
         # A platform's release pages (review #7) and a project's announcement list (review #7) are judged as on any
-        # other site: a platform is never a thing's own site, a mailing list never its release page.
+        # other site: a platform is never a thing's own site, a mailing list never its release page — except the apps
+        # Discord and Figma on their own download and release pages (the owner's decision D-7, 04.12).
         for q, url, title, text in (
                 ("Какая последняя версия дискорда?", "https://discord.com/download", "Download Discord",
                  "Download Discord for Windows, Mac, Linux. Discord "),
                 ("Что нового в последней версии фигмы?", "https://www.figma.com/release-notes/", "Release notes | Figma",
-                 "Figma release notes. New in Figma: auto layout. "),
+                 "Figma release notes. New in Figma: auto layout. ")):
+            self.assertEqual(self._coverage(q, url, title, text * 3), 1.0, q)
+        for q, url, title, text in (
                 ("Как скачать роблокс на ПК?", "https://www.roblox.com/download", "Download Roblox",
                  "Download Roblox for Windows. Roblox "),
                 ("Какая последняя версия дебиана?", "https://lists.debian.org/debian-announce/2026/msg00005.html",
@@ -1142,9 +1146,11 @@ class TextTests(unittest.TestCase):
                  "https://mail.python.org/archives/list/python-announce-list@python.org/thread/X/",
                  "[RELEASE] Python 3.15.1 is now available", "Python 3.15.1 is now available. Python release team. ")):
             self._falls_back(q, url, title, text * 3)
-        for url in ("https://discord.com/download", "https://www.twitch.tv/downloads",
-                    "https://www.roblox.com/games/1/download-simulator"):
+        for url in ("https://www.twitch.tv/downloads", "https://www.roblox.com/games/1/download-simulator"):
             self.assertIsNone(_named_site([["скачать"], ["discord"]], [1], {}, url), url)
+        # a Discord server or a Figma community file is never a release page, so still not the app's own page
+        for url in ("https://discord.com/channels/123/456", "https://www.figma.com/community/file/123"):
+            self.assertIsNone(_named_site([["скачать"], ["discord"], ["figma"]], [1, 2], {}, url), url)
 
     def test_generic_number_with_cyrillic_letter(self):
         # Review #7: "4К" typed with the Cyrillic К (and "1080р") is generic like "4K".
