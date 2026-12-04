@@ -88,7 +88,9 @@ def _read(p: Path, prof: Profile) -> Optional[tuple]:
             return None
         if not os.path.lexists(p):
             return None
-        fd = os.open(str(p), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        # O_NONBLOCK: a FIFO named vobank.conf must not block the product's start (the type is checked right after)
+        fd = os.open(str(p), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_BINARY", 0))
     except OSError as exc:
         prof.notes.append(f"{p} cannot be opened ({exc.strerror or exc}): ignored")
         return None
@@ -123,8 +125,11 @@ def _line_numbers(text: str, section: str) -> Dict[str, int]:
     current = None
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
-        if line.startswith("[") and line.endswith("]"):
-            current = line[1:-1].strip().lower()
+        head = re.split(r"\s[#;]", line, 1)[0].rstrip()  # "[arms]  # note": configparser allows the comment
+        if head.startswith("[") and head.endswith("]"):
+            current = head[1:-1].strip().lower()
+        elif raw[:1].isspace():
+            continue  # a continuation line, not a key
         elif current == section and line and line[0] not in "#;":
             cut = min((i for i in (line.find("="), line.find(":")) if i >= 0), default=-1)
             if cut > 0:
@@ -159,6 +164,8 @@ def load(section: str, prefix: str, known: FrozenSet[str], weakening: FrozenSet[
     if parser.defaults():
         prof.notes.append(f"{p} has a defaults section that would apply to every product: ignored")
         return prof
+    if any(s.strip().lower() == "default" for s in parser.sections()):
+        prof.notes.append(f"{p}: a [DEFAULT] section is not used (each product reads only its own section)")
     names = [s for s in parser.sections() if s.strip().lower() == section]
     if not names:
         return prof
@@ -168,12 +175,17 @@ def load(section: str, prefix: str, known: FrozenSet[str], weakening: FrozenSet[
         for key, value in parser.items(name_):
             k = key.strip().lower()
             where = f"{p.name}:{lines.get(k, '?')}"
-            name = prefix + k.upper().replace("-", "_") if _KEY.match(k) else ""
+            # ASCII first: str.lower() folds the Kelvin sign to "k" and upper() "ſ" to "S"
+            name = prefix + k.upper().replace("-", "_") if key.strip().isascii() and _KEY.match(k) else ""
+            shown = "".join(c if c.isprintable() else "?" for c in k[:40])  # never echo control characters
             if name not in known:
                 if _SECRET.search(k.replace("-", "_")):
-                    prof.notes.append(f"{where}: '{k[:40]}' looks like a secret; secrets stay in the environment: ignored")
+                    prof.notes.append(f"{where}: '{shown}' looks like a secret; secrets stay in the environment: ignored")
                 else:
-                    prof.notes.append(f"{where}: unknown key '{k[:40]}' in [{section}]: ignored")
+                    prof.notes.append(f"{where}: unknown key '{shown}' in [{section}]: ignored")
+                continue
+            if any(not c.isprintable() for c in value.strip()):
+                prof.notes.append(f"{where}: '{k}' has a line break or control character in its value: ignored")
                 continue
             if name in weakening and unsafe_file:
                 prof.notes.append(f"{where}: '{k}' can weaken safety but other users can write {p.name} or its folder: "
