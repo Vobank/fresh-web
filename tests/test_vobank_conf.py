@@ -29,7 +29,8 @@ class LoaderTests(unittest.TestCase):
         if mode == "wb":
             p.write_bytes(text)
         else:
-            p.write_text(text, encoding="utf-8", newline="")
+            with open(p, "w", encoding="utf-8", newline="") as f:   # Path.write_text(newline=) is 3.10+
+                f.write(text)
         return p
 
     def load(self):
