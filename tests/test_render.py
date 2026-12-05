@@ -1680,7 +1680,7 @@ class RendererProcessTests(unittest.TestCase):
         past = time.time() - 7200
         for path in (old, plain):
             os.utime(path, (past, past))
-        if link:
+        if link and os.utime in os.supports_follow_symlinks:   # Windows cannot date a link itself
             os.utime(link, (past, past), follow_symlinks=False)
         calls = []
         real = render_mod._remove_tree
