@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
+First public release.
+
 ### Changed (launcher folder)
 - The launchers moved from `bin/` to `launcher/` (`launcher/fresh-web`, `launcher/fresh-web.cmd`): claude.ai refuses a
   plugin with files in `bin/` (`claude plugin validate --strict` now says so). The plugin itself starts the server
@@ -537,10 +541,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Multi-member gzip bodies are decoded completely.
 - Cancellations of finished or unknown requests are no longer kept in memory.
 - `web_read` with `start` past the end says so.
-
-## [0.1.0] - 2026-11-21
-
-First public release.
 
 ### Added
 - Stdio MCP server in pure Python standard library (3.9+), no API keys, no telemetry.
