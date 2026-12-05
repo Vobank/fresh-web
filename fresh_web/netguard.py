@@ -60,6 +60,9 @@ def embedded_ipv4(ip: IPAddress) -> Optional[ipaddress.IPv4Address]:
 
 def is_public_ip(ip: IPAddress) -> bool:
     """True only for globally routable unicast addresses."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        # ::ffff:a.b.c.d reaches a.b.c.d itself; Python 3.9-3.12 call the whole mapped range private
+        return is_public_ip(ip.ipv4_mapped)
     inner = embedded_ipv4(ip)
     if inner is not None and not is_public_ip(inner):
         return False
