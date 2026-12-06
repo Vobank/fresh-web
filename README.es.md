@@ -4,6 +4,8 @@
 
 [English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
+**Sitio web:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/es/index.html) — todos los plugins de Vobank para Claude Code en un solo lugar
+
 fresh-web es un plugin de Claude Code y un servidor [MCP](https://modelcontextprotocol.io) por stdio escrito solo con la biblioteca estándar de Python (3.9+). Da al modelo cinco herramientas para buscar en la web en vivo, leer páginas y devolver fragmentos textuales con citas numeradas y fechas.
 
 ## Instalación

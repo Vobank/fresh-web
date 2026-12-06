@@ -4,6 +4,8 @@
 
 [English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
+**Web sitesi:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/tr/index.html) — Claude Code için tüm Vobank eklentileri tek yerde
+
 fresh-web, yalnızca Python standart kütüphanesiyle (3.9+) yazılmış bir Claude Code eklentisi ve stdio üzerinden çalışan bir [MCP](https://modelcontextprotocol.io) sunucusudur. Modele beş araç sunar: canlı web'de arama yapmak, sayfaları okumak ve numaralı alıntılar ile tarihlerle birlikte birebir metin parçaları döndürmek.
 
 ## Kurulum

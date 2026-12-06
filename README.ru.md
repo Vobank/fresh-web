@@ -4,6 +4,8 @@
 
 [English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
+**Сайт:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/ru/index.html) — все плагины Vobank для Claude Code в одном месте
+
 fresh-web: плагин Claude Code, который добавляет пять инструментов: `web_search`, `web_read`, `web_research`, `web_verify` и `package_intel`. Написан на чистой стандартной библиотеке Python (3.9+) и работает как stdio-сервер [MCP](https://modelcontextprotocol.io), поэтому подходит и другим MCP-клиентам.
 
 | Инструмент | Что делает |
