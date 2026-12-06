@@ -2,7 +2,7 @@
 
 **Актуальний доступ до вебу з посиланнями на джерела для Claude Code. Без API-ключів, без облікових записів, без телеметрії, нічого встановлювати через `pip install`.**
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 fresh-web — це плагін для Claude Code і stdio-сервер [MCP](https://modelcontextprotocol.io), написаний лише на стандартній бібліотеці Python (3.9+). Він дає моделі п'ять інструментів для пошуку в живому вебі, читання сторінок і повернення дослівних уривків із нумерованими цитатами та датами.
 

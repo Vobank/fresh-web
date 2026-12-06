@@ -2,7 +2,7 @@
 
 **Claude Code를 위한 최신 웹 접근, 출처 인용 포함. API 키도, 계정도, 텔레메트리도 없고 `pip install`로 설치할 것도 없습니다.**
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 fresh-web은 Claude Code 플러그인이자 Python 표준 라이브러리(3.9+)만으로 작성된 stdio [MCP](https://modelcontextprotocol.io) 서버입니다. 모델에 다섯 가지 도구를 제공하여 실시간 웹 검색, 페이지 읽기, 번호가 매겨진 인용과 날짜가 포함된 원문 발췌 반환을 할 수 있게 합니다.
 

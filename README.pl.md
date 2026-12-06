@@ -2,7 +2,7 @@
 
 **Aktualny dostęp do sieci z cytowaniem źródeł dla Claude Code. Bez kluczy API, bez kont, bez telemetrii, nic do zainstalowania przez `pip install`.**
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 fresh-web to wtyczka do Claude Code i serwer [MCP](https://modelcontextprotocol.io) działający przez stdio, napisany wyłącznie w oparciu o bibliotekę standardową Pythona (3.9+). Udostępnia modelowi pięć narzędzi do przeszukiwania sieci na żywo, czytania stron i zwracania dosłownych fragmentów z numerowanymi cytatami i datami.
 

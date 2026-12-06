@@ -2,7 +2,7 @@
 
 **Acceso web actual y con citas para Claude Code. Sin claves de API, sin cuentas, sin telemetría, nada que instalar con `pip install`.**
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 fresh-web es un plugin de Claude Code y un servidor [MCP](https://modelcontextprotocol.io) por stdio escrito solo con la biblioteca estándar de Python (3.9+). Da al modelo cinco herramientas para buscar en la web en vivo, leer páginas y devolver fragmentos textuales con citas numeradas y fechas.
 

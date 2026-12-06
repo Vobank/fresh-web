@@ -2,7 +2,7 @@
 
 **Claude Code のための、最新で出典付きの Web アクセス。API キー不要、アカウント不要、テレメトリなし、`pip install` も不要。**
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 fresh-web は Claude Code プラグインであり、Python 標準ライブラリ（3.9+）のみで書かれた stdio 方式の [MCP](https://modelcontextprotocol.io) サーバーです。モデルに 5 つのツールを提供し、ライブ Web の検索、ページの読み取り、番号付き引用と日付を伴う原文どおりの抜粋の返却ができます。
 

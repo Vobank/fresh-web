@@ -2,7 +2,7 @@
 
 **为 Claude Code 提供实时、带引用的网络访问。无需 API 密钥，无需账号，无遥测，无需 `pip install`。**
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 fresh-web 是一个 Claude Code 插件，同时也是一个基于 stdio 的 [MCP](https://modelcontextprotocol.io) 服务器，完全使用 Python 标准库（3.9+）编写。它为模型提供五个工具，用于搜索实时网络、读取网页，并返回带编号引用和日期的原文片段。
 

@@ -2,7 +2,7 @@
 
 **Claude Code için güncel ve kaynak gösteren web erişimi. API anahtarı yok, hesap yok, telemetri yok, `pip install` ile kurulacak bir şey yok.**
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 fresh-web, yalnızca Python standart kütüphanesiyle (3.9+) yazılmış bir Claude Code eklentisi ve stdio üzerinden çalışan bir [MCP](https://modelcontextprotocol.io) sunucusudur. Modele beş araç sunar: canlı web'de arama yapmak, sayfaları okumak ve numaralı alıntılar ile tarihlerle birlikte birebir metin parçaları döndürmek.
 
