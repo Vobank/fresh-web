@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Vobank/fresh-web",
+  "title": "Fresh Web",
+  "description": "Keyless web search, clean page/PDF reading and cited research for AI agents",
+  "repository": {
+    "url": "https://github.com/Vobank/fresh-web",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/Vobank/fresh-web",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/Vobank/fresh-web/releases/download/v0.1.0/fresh-web-mcp.mcpb",
+      "version": "0.1.0",
+      "fileSha256": "69a5665515057a59292a52a07c91ddd2881699b3f3b0dc70a4c176bcdf036a25",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
