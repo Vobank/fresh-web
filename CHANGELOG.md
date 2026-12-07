@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - MCPB bundle for Claude Desktop (one click) and the MCP Registry: `tools/build_mcpb.py` builds it (same sources, same
   bytes), the release workflow attaches it, `server.json` describes it for the registry.
+- `Dockerfile`: the server in a container (python:3.12-slim, non-root, MCP over stdio) for MCP directories such as
+  Glama that start it and list its tools.
 
 ## [0.1.0] - 2026-12-05
 
