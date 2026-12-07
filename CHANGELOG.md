@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- MCPB bundle for Claude Desktop (one click) and the MCP Registry: `tools/build_mcpb.py` builds it (same sources, same
+  bytes), the release workflow attaches it, `server.json` describes it for the registry.
+
 ## [0.1.0] - 2026-12-05
 
 First public release.

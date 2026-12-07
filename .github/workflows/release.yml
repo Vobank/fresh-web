@@ -123,7 +123,9 @@ jobs:
                           z.writestr(info, fh.read())
           print("built", out)
           PY
-          (cd dist && sha256sum *.zip > SHA256SUMS && cat SHA256SUMS)
+          # The MCPB bundle (Claude Desktop, MCP Registry): same sources, same bytes, so server.json can pin its SHA-256
+          python -I tools/build_mcpb.py --out dist
+          (cd dist && sha256sum *.zip *.mcpb > SHA256SUMS && cat SHA256SUMS)
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,4 +133,4 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::release $TAG already exists; delete it (gh release delete $TAG) to publish again"; exit 1
           fi
-          gh release create "$TAG" dist/*.zip dist/SHA256SUMS --verify-tag --title "$TAG" --notes-file notes.md
+          gh release create "$TAG" dist/*.zip dist/*.mcpb dist/SHA256SUMS --verify-tag --title "$TAG" --notes-file notes.md
