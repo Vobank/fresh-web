@@ -83,10 +83,13 @@ Raw tool output and the command-line equivalents (`search`, `read`, `research`, 
 ### Claude Desktop (one click)
 
 Download `fresh-web-mcp.mcpb` from the [latest release](https://github.com/Vobank/fresh-web/releases/latest) and
-open it (or drag it into Claude Desktop's Settings → Extensions). It runs with your own Python 3.9+ (`py -3` on
-Windows, `python3` elsewhere; nothing is pip-installed). The same bundle is listed in the
-[MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.Vobank/fresh-web`, so registry-aware clients
-can find it too. Build it yourself with `python -I tools/build_mcpb.py` (writes `dist/fresh-web-mcp.mcpb`).
+open it (or drag it into Claude Desktop's Settings → Extensions). It runs with your own Python 3.9+: on Windows
+through the Python launcher `py` (the python.org installer adds it by default), on macOS and Linux as `python3`;
+nothing is pip-installed. Settings (`FRESH_WEB_*`, see [Configuration](#configuration)) can live in the Vobank
+profile `~/.claude/vobank.conf`, since a one-click extension has no environment of its own. `server.json` describes
+the bundle for the [MCP Registry](https://registry.modelcontextprotocol.io) (`io.github.Vobank/fresh-web`). Build it
+yourself with `python -I tools/build_mcpb.py` (writes `dist/fresh-web-mcp.mcpb`; the same sources give the same
+bytes on every OS).
 
 ### From a clone, as a plain MCP server
 

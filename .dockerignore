@@ -1,0 +1,8 @@
+# Only the package goes into the image (see Dockerfile); keep caches and local state out of the build context.
+**/__pycache__
+**/*.pyc
+.git
+dist
+tests
+bench
+.claude

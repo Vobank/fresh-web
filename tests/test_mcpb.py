@@ -40,19 +40,50 @@ class McpbBundle(unittest.TestCase):
         self.assertEqual(server["mcp_config"]["args"], ["-I", "${__dirname}/mcpb_entry.py"])
         self.assertEqual(server["mcp_config"]["platform_overrides"]["win32"]["command"], "py")
         self.assertIn(server["entry_point"], self.names)
+        self.assertEqual(m["description"], build_mcpb.SERVERS[self.plugin["name"]]["description"])
+        # Only keys the MCPB manifest schema (0.3, additionalProperties: false) knows.
+        allowed = {"$schema", "dxt_version", "manifest_version", "name", "display_name", "version", "description",
+                   "long_description", "author", "repository", "homepage", "documentation", "support", "icon",
+                   "icons", "screenshots", "localization", "server", "tools", "tools_generated", "prompts",
+                   "prompts_generated", "keywords", "license", "privacy_policies", "compatibility", "user_config",
+                   "_meta"}
+        self.assertLessEqual(set(m), allowed)
+        self.assertTrue(m["author"]["url"].startswith("https://"))
 
     def test_holds_the_package_and_nothing_compiled(self):
         pkg = build_mcpb.SERVERS[self.plugin["name"]]["package"]
         self.assertIn(pkg + "/__main__.py", self.names)
         self.assertIn("LICENSE", self.names)
+        self.assertNotIn("README.md", self.names)   # changes between releases without the code: not in the bundle
         self.assertFalse([n for n in self.names if n.endswith(".pyc") or "__pycache__" in n])
         self.assertFalse([n for n in self.names if n.startswith(("tests/", ".git", "dist/"))])
 
     def test_same_sources_same_bytes(self):
         with tempfile.TemporaryDirectory() as other:
             again = build_mcpb.build(other)
-            digest = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()   # noqa: E731
-            self.assertEqual(digest(again), digest(self.path))
+            self.assertEqual(self.digest(again), self.digest(self.path))
+
+    @staticmethod
+    def digest(path):
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def test_text_files_get_lf_whatever_the_checkout(self):
+        crlf, lf = b"\r\n", b"\n"
+        self.assertEqual(build_mcpb.normalised("pkg/a.py", b"x = 1" + crlf + b"y = 2" + crlf), b"x = 1\ny = 2\n")
+        self.assertEqual(build_mcpb.normalised("LICENSE", b"MIT" + crlf), b"MIT" + lf)
+        self.assertEqual(build_mcpb.normalised("pkg/icon.png", crlf), crlf)   # binary stays as it is
+        with zipfile.ZipFile(self.path) as z:
+            for n in self.names:
+                if n.endswith((".py", ".json")) or n == "LICENSE":
+                    self.assertNotIn(crlf, z.read(n), n)
+
+    def test_server_json_names_this_bundle_and_version(self):
+        pkg = build_mcpb.pinned()
+        self.assertEqual(pkg["identifier"].rsplit("/", 1)[-1], os.path.basename(self.path))
+        self.assertIn("/releases/download/v%s/" % self.plugin["version"], pkg["identifier"])
+        self.assertEqual(pkg["version"], self.plugin["version"])
+        self.assertRegex(pkg["fileSha256"], r"^[0-9a-f]{64}$")
 
     def test_the_bundle_starts_and_lists_its_tools(self):
         with tempfile.TemporaryDirectory() as out:

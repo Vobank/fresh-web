@@ -124,7 +124,7 @@ jobs:
           print("built", out)
           PY
           # The MCPB bundle (Claude Desktop, MCP Registry): same sources, same bytes, so server.json can pin its SHA-256
-          python -I tools/build_mcpb.py --out dist
+          python -I tools/build_mcpb.py --out dist --check   # fails if server.json does not pin exactly this bundle
           (cd dist && sha256sum *.zip *.mcpb > SHA256SUMS && cat SHA256SUMS)
       - name: Publish release
         env:
