@@ -393,7 +393,9 @@ Python 3.9 and 3.13, and starts each launcher with an MCP `initialize` request. 
 
 1. Bump `version` in `.claude-plugin/plugin.json`.
 2. In `CHANGELOG.md` rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (and add a fresh empty `[Unreleased]`).
-3. Commit, then create a signed tag: `git tag -s vX.Y.Z -m "vX.Y.Z"`.
+3. Also set the version in `.claude-plugin/marketplace.json`, `server.json` and `fresh_web/__init__.py`. Open the pull
+   request; the CI job "MCPB bundle hash" prints the bundle's SHA-256: put it into `server.json` (`fileSha256`),
+   or the release check stops. Merge, then create a signed tag: `git tag -s vX.Y.Z -m "vX.Y.Z"`.
 4. Push the tag: `git push origin vX.Y.Z`.
 
 The `release` workflow then runs the tests, checks that the tag equals the plugin version and that the changelog has

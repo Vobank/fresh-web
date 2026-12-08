@@ -1,7 +1,7 @@
 {
   "name": "fresh-web",
   "displayName": "Fresh Web",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Keyless, current web access for Claude Code: search (web, news, tech), clean page and PDF reading, multi-source research with dated citations, claim checking (web_verify) and dependency vulnerability and version checks (package_intel). Pure Python standard library, no API keys, no telemetry.",
   "author": { "name": "Vobank", "url": "https://github.com/Vobank" },
   "homepage": "https://github.com/Vobank/fresh-web",

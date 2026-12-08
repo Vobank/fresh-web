@@ -63,3 +63,22 @@ jobs:
         run: pip install ruff
       - name: Ruff check
         run: ruff check .
+
+  mcpb:
+    # The release builds the MCPB bundle on this same image and fails unless server.json pins its SHA-256. The hash
+    # depends on the build machine (zlib), so it cannot be computed on Windows: this job prints the hash CI gets,
+    # so it can be pinned in server.json before the tag is pushed. Informational: it does not fail the run.
+    name: MCPB bundle hash
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build the bundle and compare with server.json
+        run: |
+          if python -I tools/build_mcpb.py --out dist --check > mcpb.txt 2>&1; then ok=yes; else ok=no; fi
+          cat mcpb.txt
+          { echo "### MCPB bundle"; echo '```'; cat mcpb.txt; echo '```'; echo "server.json pins this build: $ok"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=MCPB bundle::$(grep '^sha256 ' mcpb.txt) (server.json pins it: $ok)"
