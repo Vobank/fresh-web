@@ -6,10 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-08
+
+### Fixed
+- `python -m fresh_web clear-cache` crashed with `UnboundLocalError` (a local `import os` in another branch of
+  `main()`); a test now runs it end to end.
+
+### Added
 - MCPB bundle for Claude Desktop (one click) and the MCP Registry: `tools/build_mcpb.py` builds it (same sources, same
   bytes), the release workflow attaches it, `server.json` describes it for the registry.
 - `Dockerfile`: the server in a container (python:3.12-slim, non-root, MCP over stdio) for MCP directories such as
   Glama that start it and list its tools.
+- CI runs ruff; the README shows a real `web_read` output.
 
 ## [0.1.0] - 2026-12-05
 
