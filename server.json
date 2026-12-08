@@ -14,7 +14,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/Vobank/fresh-web/releases/download/v0.1.2/fresh-web-mcp.mcpb",
       "version": "0.1.2",
-      "fileSha256": "7b249b54dbf82509dbc91a4e0fc303155c2a6398906c7d39a95b1b19eb1e302c",
+      "fileSha256": "4cd55a99fc52cbaee413b19aba8b22c7c6a03c1a7a687400a433ece4b8374029",
       "transport": {
         "type": "stdio"
       }
