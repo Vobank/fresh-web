@@ -257,7 +257,6 @@ class CacheSafetyTests(unittest.TestCase):
                 self.assertEqual(cache.clear(), 0)  # a namespace not ours is never listed
 
     def test_unlink_refuses_a_swapped_namespace(self):
-        from fresh_web import cache as cache_mod
         if not hasattr(os, "O_NOFOLLOW"):
             self.skipTest("POSIX")
         with temp_dir() as d, temp_dir() as outside:
@@ -411,7 +410,7 @@ class RobotsTests(unittest.TestCase):
         self.assertEqual(str(caught.exception), skipped)
         self.assertEqual(asked, [])
         with self.assertRaises(FetchError):
-            fetcher.get("https://in.test/page", check_robots=True, url_check=lambda url: out_of_scope(url))
+            fetcher.get("https://in.test/page", check_robots=True, url_check=lambda url: out_of_scope(url))  # noqa: F821  (called before the del below; ruff does not see that)
         self.assertEqual(asked, ["https://in.test/robots.txt"])
         del out_of_scope
         import gc

@@ -10,7 +10,6 @@ import sys
 import threading
 import time
 import subprocess
-import tempfile
 import unittest
 from unittest import mock
 from urllib.parse import quote
