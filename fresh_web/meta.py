@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from .dates import parse_date
-from .htmldom import Document, Node
+from .htmldom import Document
 from .sanitize import clean, collapse_ws, truncate
 
 _ARTICLE_TYPES = {

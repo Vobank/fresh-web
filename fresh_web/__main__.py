@@ -214,8 +214,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         tool_args = {"url": args.url, "max_chars": args.max_chars, "start": args.start, "links": args.links}
         text, err = call_tool(rt, "web_read", tool_args)
     elif command == "packages":
-        import os
-
         tool_args = {"path": os.path.abspath(args.path), "registry": not args.no_registry,
                      "max_lookups": args.max_lookups, "max_chars": args.max_chars}
         text, err = call_tool(rt, "package_intel", tool_args)
