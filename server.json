@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/Vobank/fresh-web",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/Vobank/fresh-web/releases/download/v0.1.1/fresh-web-mcp.mcpb",
-      "version": "0.1.1",
+      "identifier": "https://github.com/Vobank/fresh-web/releases/download/v0.1.2/fresh-web-mcp.mcpb",
+      "version": "0.1.2",
       "fileSha256": "7b249b54dbf82509dbc91a4e0fc303155c2a6398906c7d39a95b1b19eb1e302c",
       "transport": {
         "type": "stdio"

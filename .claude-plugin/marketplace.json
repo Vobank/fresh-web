@@ -11,7 +11,7 @@
       "name": "fresh-web",
       "source": "./",
       "description": "Free, keyless internet for Claude: date-aware search, clean page reading and quick cited research (pure Python stdlib MCP server).",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "name": "Vobank"
       },

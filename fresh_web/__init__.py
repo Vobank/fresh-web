@@ -3,5 +3,5 @@
 Pure Python standard library. Run the stdio MCP server with ``python -m fresh_web``.
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 __all__ = ["__version__"]
