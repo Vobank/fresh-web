@@ -58,7 +58,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_read` | Recupera un URL e restituisce Markdown pulito da HTML, RSS/Atom, JSON, testo semplice o PDF semplici, con data di pubblicazione/modifica. Le pagine lunghe vengono paginate con `start`. |
 | `web_research` | Una sola chiamata: cerca, legge in parallelo le fonti migliori e restituisce i passaggi **letterali** più pertinenti con citazioni `[n]` e data. Le fonti fuori tema vengono saltate e sostituite dal risultato successivo. Nessun riassunto con IA: la risposta la scrive Claude. |
 | `web_verify` | Verifica una singola affermazione fattuale con prove a favore e prove contrarie tratte dalle fonti, con data. |
-| `package_intel` | Controlla le dipendenze di un progetto (lockfile di Python, npm, Rust, Go): vulnerabilità note da OSV.dev con link datati agli advisory, ultima versione, indicatori «deprecated» / «yanked». Invia solo nomi e versioni dei pacchetti. Vedi [README.md](README.md#dependency-check) (in inglese). |
+| `package_intel` | Controlla le dipendenze di un progetto (lockfile di Python, npm, Rust, Go): vulnerabilità note da OSV.dev con link datati agli advisory, ultima versione, indicatori «deprecated» / «yanked». Invia solo nomi e versioni dei pacchetti. Vedi [README.md](docs/guide.md#dependency-check) (in inglese). |
 
 Gli stessi comandi sono disponibili da riga di comando: `search`, `read`, `research`, oltre a `doctor`, `clear-cache` e `--version`.
 

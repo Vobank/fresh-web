@@ -1,7 +1,7 @@
 name: release
 
 # New version: bump .claude-plugin/plugin.json, move [Unreleased] to [X.Y.Z] in CHANGELOG.md,
-# then git tag -s vX.Y.Z && git push origin vX.Y.Z (see "Releasing" in README.md).
+# then git tag -s vX.Y.Z && git push origin vX.Y.Z (see "Releasing" in docs/guide.md).
 # Runs the tests, checks the tag matches the plugin version and the changelog, builds the plugin zip
 # plus SHA256SUMS and publishes a GitHub Release with the changelog section as notes.
 on:

@@ -58,7 +58,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_read` | Bir URL'yi getirir ve HTML, RSS/Atom, JSON, düz metin veya basit PDF içeriğini yayın/değişiklik tarihleriyle birlikte temiz Markdown olarak döndürür. Uzun sayfalar `start` ile sayfalanır. |
 | `web_research` | Tek çağrıda: arar, en iyi kaynakları paralel okur ve en ilgili **birebir** pasajları `[n]` alıntıları ve tarihlerle döndürür. Konu dışı kaynaklar atlanır, yerine sıradaki sonuç alınır. Yapay zeka özeti yoktur: yanıtı Claude yazar. |
 | `web_verify` | Tek bir olgusal iddiayı doğrular: iddiayı destekleyen ve çelişen kaynakları arar, okur ve tarihli pasajlar döndürür. |
-| `package_intel` | Bir projenin bağımlılıklarını denetler (Python, npm, Rust, Go kilit dosyaları): OSV.dev'deki bilinen güvenlik açıkları ve tarihli bülten bağlantıları, en son sürüm, deprecated / yanked işaretleri. Yalnızca paket adlarını ve sürümlerini gönderir. Bkz. [README.md](README.md#dependency-check) (İngilizce). |
+| `package_intel` | Bir projenin bağımlılıklarını denetler (Python, npm, Rust, Go kilit dosyaları): OSV.dev'deki bilinen güvenlik açıkları ve tarihli bülten bağlantıları, en son sürüm, deprecated / yanked işaretleri. Yalnızca paket adlarını ve sürümlerini gönderir. Bkz. [README.md](docs/guide.md#dependency-check) (İngilizce). |
 
 Komut satırında da aynı `search`, `read`, `research` komutları ile `doctor`, `clear-cache` ve `--version` bulunur.
 

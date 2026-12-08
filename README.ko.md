@@ -58,7 +58,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_read` | URL을 가져와 HTML, RSS/Atom, JSON, 일반 텍스트, 단순 PDF를 깔끔한 Markdown으로 반환하며 게시/수정 날짜를 포함합니다. 긴 페이지는 `start`로 페이지를 나눕니다. |
 | `web_research` | 한 번의 호출로 검색하고, 상위 출처를 병렬로 읽어, 가장 관련성 높은 **원문 그대로의** 구절을 `[n]` 인용과 날짜와 함께 반환합니다. 주제와 무관한 출처는 건너뛰고 다음 결과로 대체합니다. AI 요약은 없으며, 답변은 Claude가 작성합니다. |
 | `web_verify` | 사실 주장 하나를 검증합니다. 찬반 출처를 검색해 읽고, 날짜가 포함된 구절을 반환합니다. |
-| `package_intel` | 프로젝트의 의존성(Python, npm, Rust, Go 잠금 파일)을 점검합니다. OSV.dev의 알려진 취약점과 날짜가 포함된 권고 링크, 최신 버전, deprecated / yanked 표시를 반환합니다. 패키지 이름과 버전만 전송합니다. [README.md](README.md#dependency-check)(영어)을 참고하세요. |
+| `package_intel` | 프로젝트의 의존성(Python, npm, Rust, Go 잠금 파일)을 점검합니다. OSV.dev의 알려진 취약점과 날짜가 포함된 권고 링크, 최신 버전, deprecated / yanked 표시를 반환합니다. 패키지 이름과 버전만 전송합니다. [README.md](docs/guide.md#dependency-check)(영어)을 참고하세요. |
 
 명령줄에도 같은 `search`, `read`, `research`가 있으며, `doctor`, `clear-cache`, `--version`도 제공됩니다.
 

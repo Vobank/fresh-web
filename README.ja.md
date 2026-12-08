@@ -58,7 +58,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_read` | URL を取得し、HTML、RSS/Atom、JSON、プレーンテキスト、簡易 PDF をクリーンな Markdown にして返します（公開日・更新日付き）。長いページは `start` でページ分割されます。 |
 | `web_research` | 1 回の呼び出しで、検索し、上位ソースを並列に読み、最も関連性の高い**原文どおり**の箇所を `[n]` 形式の引用と日付付きで返します。主題と無関係なソースはスキップされ、次の結果で置き換えられます。AI による要約は行いません。回答を書くのは Claude です。 |
 | `web_verify` | 事実に関する1つの主張を検証します。賛否両方の情報源を検索して読み、日付付きの抜粋を返します。 |
-| `package_intel` | プロジェクトの依存関係（Python、npm、Rust、Go のロックファイル）を確認します。OSV.dev の既知の脆弱性（日付付きのアドバイザリリンク）、最新バージョン、deprecated / yanked フラグを返します。送信するのはパッケージ名とバージョンのみです。[README.md](README.md#dependency-check)（英語）を参照。 |
+| `package_intel` | プロジェクトの依存関係（Python、npm、Rust、Go のロックファイル）を確認します。OSV.dev の既知の脆弱性（日付付きのアドバイザリリンク）、最新バージョン、deprecated / yanked フラグを返します。送信するのはパッケージ名とバージョンのみです。[README.md](docs/guide.md#dependency-check)（英語）を参照。 |
 
 コマンドラインにも同じ `search`、`read`、`research` があり、加えて `doctor`、`clear-cache`、`--version` が使えます。
 

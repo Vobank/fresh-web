@@ -58,7 +58,7 @@ PYTHONPATH=. python -m fresh_web doctor
 | `web_read` | 获取 URL，并返回 HTML、RSS/Atom、JSON、纯文本或简单 PDF 的干净 Markdown，附发布/修改日期。长页面通过 `start` 分页。 |
 | `web_research` | 一次调用：搜索、并行读取排名靠前的来源，返回最相关的**原文**片段，附 `[n]` 引用和日期。偏离主题的来源会被跳过，由下一条结果替补。不做 AI 摘要：由 Claude 撰写答案。 |
 | `web_verify` | 核查单个事实性论断：搜索支持与反驳的来源，阅读后返回带日期的片段。 |
-| `package_intel` | 检查项目的依赖（Python、npm、Rust、Go 的锁文件）：来自 OSV.dev 的已知漏洞及带日期的安全公告链接、最新版本、deprecated / yanked 标记。只发送包名和版本号。参见 [README.md](README.md#dependency-check)（英文）。 |
+| `package_intel` | 检查项目的依赖（Python、npm、Rust、Go 的锁文件）：来自 OSV.dev 的已知漏洞及带日期的安全公告链接、最新版本、deprecated / yanked 标记。只发送包名和版本号。参见 [README.md](docs/guide.md#dependency-check)（英文）。 |
 
 命令行中同样提供 `search`、`read`、`research`，另有 `doctor`、`clear-cache` 和 `--version`。
 
