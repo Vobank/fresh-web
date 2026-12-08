@@ -6,6 +6,8 @@
 
 **网站:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/zh-CN/index.html) — Vobank 全部 Claude Code 插件一览
 
+<p align="center"><img src="docs/screenshots/read-docs-page.png" alt="fresh-web reading the Python 3.14 What's New page: a dated header, then clean Markdown marked as untrusted web content" width="720"></p>
+
 ## 功能
 
 - 搜索实时网络（`web_search`），支持新闻、技术和时效性过滤；结果带有 ISO 日期。

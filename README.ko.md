@@ -6,6 +6,8 @@
 
 **웹사이트:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/ko/index.html) — Claude Code용 Vobank 플러그인을 한곳에서
 
+<p align="center"><img src="docs/screenshots/read-docs-page.png" alt="fresh-web reading the Python 3.14 What's New page: a dated header, then clean Markdown marked as untrusted web content" width="720"></p>
+
 ## 기능
 
 - 실시간 웹을 검색합니다(`web_search`). 뉴스, 기술, 최신성 필터를 지원하며 결과에는 ISO 날짜가 붙습니다.

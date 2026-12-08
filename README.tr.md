@@ -6,6 +6,8 @@
 
 **Web sitesi:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/tr/index.html) — Claude Code için tüm Vobank eklentileri tek yerde
 
+<p align="center"><img src="docs/screenshots/read-docs-page.png" alt="fresh-web reading the Python 3.14 What's New page: a dated header, then clean Markdown marked as untrusted web content" width="720"></p>
+
 ## Ne yapar
 
 - Canlı web'de arama yapar (`web_search`); haber, teknoloji ve güncellik filtreleri vardır, sonuçlar ISO tarihleri taşır.

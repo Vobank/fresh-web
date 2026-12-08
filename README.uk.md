@@ -6,6 +6,8 @@
 
 **Сайт:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/uk/index.html) — усі плагіни Vobank для Claude Code в одному місці
 
+<p align="center"><img src="docs/screenshots/read-docs-page.png" alt="fresh-web reading the Python 3.14 What's New page: a dated header, then clean Markdown marked as untrusted web content" width="720"></p>
+
 ## Що вміє
 
 - Шукає в живому вебі (`web_search`) з фільтрами за новинами, технологіями та свіжістю; результати мають дати ISO.
