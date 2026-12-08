@@ -6,6 +6,8 @@
 
 **Sitio web:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/es/index.html) — todos los plugins de Vobank para Claude Code en un solo lugar
 
+<p align="center"><img src="docs/screenshots/read-docs-page.png" alt="fresh-web reading the Python 3.14 What's New page: a dated header, then clean Markdown marked as untrusted web content" width="720"></p>
+
 ## Qué hace
 
 - Busca en la web en vivo (`web_search`) con filtros de noticias, tecnología y actualidad; los resultados incluyen fechas ISO.

@@ -6,6 +6,8 @@
 
 **ウェブサイト:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/ja/index.html) — Claude Code 向け Vobank プラグインをまとめて紹介
 
+<p align="center"><img src="docs/screenshots/read-docs-page.png" alt="fresh-web reading the Python 3.14 What's New page: a dated header, then clean Markdown marked as untrusted web content" width="720"></p>
+
 ## 機能
 
 - ライブ Web を検索します（`web_search`）。ニュース・技術・新しさのフィルターに対応し、結果には ISO 形式の日付が付きます。
